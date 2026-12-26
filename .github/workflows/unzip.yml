@@ -101,6 +101,19 @@ jobs:
           /tmp/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64 --headless --path . --import || \
           /tmp/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64 --headless --path . --editor --quit
 
+      - name: Check GDScript syntax before export
+        run: |
+          set -e
+          for s in \
+            res://scripts/world/construction_site.gd \
+            res://scripts/world/map_builder.gd \
+            res://scripts/player/player_controller.gd \
+            res://scripts/ui/hud.gd \
+            res://scripts/ui/main_menu.gd; do
+            echo "Checking $s"
+            /tmp/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64 --headless --path . --check-only --script "$s"
+          done
+
       - name: Export Android APK
         run: |
           /tmp/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64 --headless --path . --export-debug "Android" "build/${EXPORT_NAME}"
