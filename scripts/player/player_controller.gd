@@ -122,6 +122,9 @@ func _ready() -> void:
 	team = GameState.player_team
 	collision_layer = 2
 	collision_mask = 1 | 2 | 4
+	floor_snap_length = 0.38
+	floor_max_angle = deg_to_rad(52.0)
+	safe_margin = 0.01
 	_setup_body()
 	_init_weapons()
 	global_position = spawn_pos

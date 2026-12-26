@@ -87,6 +87,10 @@ var _current_hp: int = 100
 var _current_energy: int = 100
 var _fatigue_pulse: float = 0.0
 var _look_touch_id: int = -1
+var _steer_left_held: bool = false
+var _steer_right_held: bool = false
+var _gas_held: bool = false
+var _brake_held: bool = false
 var _last_look_pos: Vector2 = Vector2.ZERO
 var _hit_timer: float = 0.0
 var _dmg_timer: float = 0.0
@@ -275,18 +279,18 @@ func _build_ui() -> void:
 	root.add_child(_btn_shop_open)
 
 	# --- TOP-RIGHT: MENU ICON (≡) + WEAPON SELECTOR ICON + AMMO ---
-	_btn_pause = _make_icon_btn("menu", 60.0, Color(1, 1, 1, 0.95), Color(0.05, 0.07, 0.11, 0.52), Color(1, 1, 1, 0.65))
-	_place_fixed(_btn_pause, 1.0, 0.0, -70.0, 10.0, 60.0, 60.0)
+	_btn_pause = _make_icon_btn("menu", 74.0, Color(1, 1, 1, 0.95), Color(0.05, 0.07, 0.11, 0.52), Color(1, 1, 1, 0.65))
+	_place_fixed(_btn_pause, 1.0, 0.0, -84.0, 10.0, 74.0, 74.0)
 	_btn_pause.pressed.connect(_on_pause_pressed)
 	root.add_child(_btn_pause)
 
-	_weapon_btn = _make_icon_btn("w_pistol", 74.0, Color(1, 1, 1, 0.96), Color(0.05, 0.07, 0.11, 0.55), Color(0.98, 0.82, 0.28, 0.82))
-	_place_fixed(_weapon_btn, 1.0, 0.0, -154.0, 10.0, 74.0, 74.0)
+	_weapon_btn = _make_icon_btn("w_pistol", 88.0, Color(1, 1, 1, 0.96), Color(0.05, 0.07, 0.11, 0.55), Color(0.98, 0.82, 0.28, 0.82))
+	_place_fixed(_weapon_btn, 1.0, 0.0, -182.0, 10.0, 88.0, 88.0)
 	_weapon_btn.pressed.connect(_on_weapon_wheel_toggle)
 	root.add_child(_weapon_btn)
 
 	_lbl_ammo_top = UITheme.make_label("12/90", 13, UITheme.GOLD, HORIZONTAL_ALIGNMENT_CENTER)
-	_place_fixed(_lbl_ammo_top, 1.0, 0.0, -154.0, 86.0, 74.0, 20.0)
+	_place_fixed(_lbl_ammo_top, 1.0, 0.0, -176.0, 99.0, 76.0, 20.0)
 	_lbl_ammo_top.add_theme_color_override("font_outline_color", Color(0.02, 0.03, 0.05))
 	_lbl_ammo_top.add_theme_constant_override("outline_size", 3)
 	_lbl_ammo_top.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -401,70 +405,70 @@ func _build_ui() -> void:
 	_joy_base.add_child(_joy_knob)
 
 	# Clean medium secondary icons near joystick edge (never overlapping!)
-	var btn_sprint := _make_icon_btn("sprint", 68.0, Color(0.75, 1.0, 0.88))
-	_place_fixed(btn_sprint, 0.0, 1.0, 212.0, -124.0, 68.0, 68.0)
+	var btn_sprint := _make_icon_btn("sprint", 86.0, Color(0.75, 1.0, 0.88))
+	_place_fixed(btn_sprint, 0.0, 1.0, 258.0, -138.0, 86.0, 86.0)
 	btn_sprint.pressed.connect(_on_sprint_pressed)
 	_foot_group.add_child(btn_sprint)
 
-	var btn_bag := _make_icon_btn("bag", 64.0, Color(0.88, 0.80, 1.0))
-	_place_fixed(btn_bag, 0.0, 1.0, 22.0, -274.0, 64.0, 64.0)
+	var btn_bag := _make_icon_btn("bag", 78.0, Color(0.88, 0.80, 1.0))
+	_place_fixed(btn_bag, 0.0, 1.0, 22.0, -340.0, 78.0, 78.0)
 	btn_bag.pressed.connect(_on_bag_toggle)
 	_foot_group.add_child(btn_bag)
 
-	_btn_bandage = _make_icon_btn("bandage", 64.0, Color(0.45, 1.0, 0.65))
+	_btn_bandage = _make_icon_btn("bandage", 78.0, Color(0.45, 1.0, 0.65))
 	_btn_bandage.badge_text = "2"
-	_place_fixed(_btn_bandage, 0.0, 1.0, 98.0, -274.0, 64.0, 64.0)
+	_place_fixed(_btn_bandage, 0.0, 1.0, 114.0, -340.0, 78.0, 78.0)
 	_btn_bandage.pressed.connect(_on_bandage_pressed)
 	_foot_group.add_child(_btn_bandage)
 
 	# Right thumb arc (comfortable medium size, strictly non-overlapping!)
-	var btn_fire := _make_icon_btn("fire", 124.0, Color(1.0, 1.0, 1.0), Color(0.78, 0.16, 0.16, 0.58), Color(1.0, 0.88, 0.82, 0.92))
-	_place_fixed(btn_fire, 1.0, 1.0, -142.0, -154.0, 124.0, 124.0)
-	btn_fire.button_down.connect(_on_fire_down)
-	btn_fire.button_up.connect(_on_fire_up)
+	var btn_fire := _make_icon_btn("fire", 168.0, Color(1.0, 1.0, 1.0), Color(0.78, 0.16, 0.16, 0.58), Color(1.0, 0.88, 0.82, 0.92))
+	_place_fixed(btn_fire, 1.0, 1.0, -186.0, -190.0, 168.0, 168.0)
+	btn_fire.multi_press.connect(_on_fire_down)
+	btn_fire.multi_release.connect(_on_fire_up)
 	_foot_group.add_child(btn_fire)
 
-	var btn_ads := _make_icon_btn("ads", 82.0, Color(0.72, 0.90, 1.0))
-	_place_fixed(btn_ads, 1.0, 1.0, -238.0, -128.0, 82.0, 82.0)
+	var btn_ads := _make_icon_btn("ads", 104.0, Color(0.72, 0.90, 1.0))
+	_place_fixed(btn_ads, 1.0, 1.0, -304.0, -138.0, 104.0, 104.0)
 	btn_ads.pressed.connect(_on_ads_pressed)
 	_foot_group.add_child(btn_ads)
 
-	var btn_reload := _make_icon_btn("reload", 74.0, Color(1.0, 0.95, 0.75))
-	_place_fixed(btn_reload, 1.0, 1.0, -214.0, -220.0, 74.0, 74.0)
+	var btn_reload := _make_icon_btn("reload", 94.0, Color(1.0, 0.95, 0.75))
+	_place_fixed(btn_reload, 1.0, 1.0, -296.0, -264.0, 94.0, 94.0)
 	btn_reload.pressed.connect(_on_reload_pressed)
 	_foot_group.add_child(btn_reload)
 
-	var btn_jump := _make_icon_btn("jump", 80.0, Color(1.0, 1.0, 1.0))
-	_place_fixed(btn_jump, 1.0, 1.0, -108.0, -248.0, 80.0, 80.0)
+	var btn_jump := _make_icon_btn("jump", 102.0, Color(1.0, 1.0, 1.0))
+	_place_fixed(btn_jump, 1.0, 1.0, -130.0, -306.0, 102.0, 102.0)
 	btn_jump.pressed.connect(_on_jump_pressed)
 	_foot_group.add_child(btn_jump)
 
-	var btn_crouch := _make_icon_btn("crouch", 72.0, Color(0.88, 0.92, 1.0))
-	_place_fixed(btn_crouch, 1.0, 1.0, -324.0, -96.0, 72.0, 72.0)
+	var btn_crouch := _make_icon_btn("crouch", 90.0, Color(0.88, 0.92, 1.0))
+	_place_fixed(btn_crouch, 1.0, 1.0, -408.0, -108.0, 90.0, 90.0)
 	btn_crouch.pressed.connect(_on_crouch_pressed)
 	_foot_group.add_child(btn_crouch)
 
-	_btn_grenade = _make_icon_btn("grenade", 72.0, Color(1.0, 0.76, 0.36))
+	_btn_grenade = _make_icon_btn("grenade", 90.0, Color(1.0, 0.76, 0.36))
 	_btn_grenade.badge_text = "3"
-	_place_fixed(_btn_grenade, 1.0, 1.0, -300.0, -186.0, 72.0, 72.0)
+	_place_fixed(_btn_grenade, 1.0, 1.0, -404.0, -238.0, 90.0, 90.0)
 	_btn_grenade.pressed.connect(_on_grenade_pressed)
 	_foot_group.add_child(_btn_grenade)
 
 	# --- CONTEXT ICON BUTTONS (car door / open door / bomb) ---
 	_btn_enter = _make_icon_btn("car_enter", 72.0, Color(1.0, 0.92, 0.42), Color(0.06, 0.16, 0.10, 0.72), Color(0.42, 0.98, 0.56, 0.95))
-	_place_fixed(_btn_enter, 1.0, 1.0, -108.0, -342.0, 80.0, 80.0)
+	_place_fixed(_btn_enter, 1.0, 1.0, -108.0, -404.0, 80.0, 80.0)
 	_btn_enter.visible = false
 	_btn_enter.pressed.connect(_on_vehicle_interact)
 	root.add_child(_btn_enter)
 
 	_btn_door = _make_icon_btn("door", 64.0, Color(1.0, 0.85, 0.45), Color(0.14, 0.10, 0.05, 0.68), Color(1.0, 0.72, 0.28, 0.92))
-	_place_fixed(_btn_door, 1.0, 1.0, -104.0, -338.0, 74.0, 74.0)
+	_place_fixed(_btn_door, 1.0, 1.0, -104.0, -400.0, 74.0, 74.0)
 	_btn_door.visible = false
 	_btn_door.pressed.connect(_on_door_interact)
 	root.add_child(_btn_door)
 
 	_btn_bomb = _make_icon_btn("bomb", 66.0, Color(1.0, 0.45, 0.40), Color(0.20, 0.06, 0.06, 0.75), Color(1.0, 0.35, 0.30, 0.95))
-	_place_fixed(_btn_bomb, 1.0, 1.0, -104.0, -338.0, 74.0, 74.0)
+	_place_fixed(_btn_bomb, 1.0, 1.0, -104.0, -400.0, 74.0, 74.0)
 	_btn_bomb.visible = false
 	_btn_bomb.pressed.connect(_on_bomb_interact)
 	root.add_child(_btn_bomb)
@@ -508,78 +512,76 @@ func _build_ui() -> void:
 	_steer_arrows_group.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_veh_group.add_child(_steer_arrows_group)
 
-	var v_left := _make_icon_btn("steer_left", 100.0, Color(1, 1, 1, 0.95), Color(0.06, 0.08, 0.12, 0.56))
-	_place_fixed(v_left, 0.0, 1.0, 22.0, -138.0, 100.0, 100.0)
-	v_left.button_down.connect(_on_steer_left_down)
-	v_left.button_up.connect(_on_steer_release)
-	v_left.gui_input.connect(_on_steer_left_input)
+	var v_left := _make_icon_btn("steer_left", 136.0, Color(1, 1, 1, 0.95), Color(0.06, 0.08, 0.12, 0.56))
+	_place_fixed(v_left, 0.0, 1.0, 22.0, -162.0, 136.0, 136.0)
+	v_left.multi_press.connect(_on_steer_left_down)
+	v_left.multi_release.connect(_on_steer_left_up)
 	_steer_arrows_group.add_child(v_left)
 
-	var v_right := _make_icon_btn("steer_right", 100.0, Color(1, 1, 1, 0.95), Color(0.06, 0.08, 0.12, 0.56))
-	_place_fixed(v_right, 0.0, 1.0, 138.0, -138.0, 100.0, 100.0)
-	v_right.button_down.connect(_on_steer_right_down)
-	v_right.button_up.connect(_on_steer_release)
-	v_right.gui_input.connect(_on_steer_right_input)
+	var v_right := _make_icon_btn("steer_right", 136.0, Color(1, 1, 1, 0.95), Color(0.06, 0.08, 0.12, 0.56))
+	_place_fixed(v_right, 0.0, 1.0, 174.0, -162.0, 136.0, 136.0)
+	v_right.multi_press.connect(_on_steer_right_down)
+	v_right.multi_release.connect(_on_steer_right_up)
 	_steer_arrows_group.add_child(v_right)
 
 	# Left: Interactive draggable Steering Wheel
 	_steer_wheel = SteeringWheelControl.new()
-	_place_fixed(_steer_wheel, 0.0, 1.0, 22.0, -214.0, 192.0, 192.0)
+	_place_fixed(_steer_wheel, 0.0, 1.0, 20.0, -264.0, 240.0, 240.0)
 	_steer_wheel.steer_changed.connect(_on_wheel_steer_changed)
 	_veh_group.add_child(_steer_wheel)
 
 	# Top-right vehicle icons: Exit Door + Camera Lens toggle + Live Steering Mode toggle (Wheel <-> Arrows)
-	var v_exit := _make_icon_btn("car_exit", 62.0, Color(1.0, 0.72, 0.36), Color(0.16, 0.08, 0.04, 0.65), Color(1.0, 0.62, 0.22, 0.90))
-	_place_fixed(v_exit, 1.0, 0.0, -72.0, 122.0, 62.0, 62.0)
+	var v_exit := _make_icon_btn("car_exit", 74.0, Color(1.0, 0.72, 0.36), Color(0.16, 0.08, 0.04, 0.65), Color(1.0, 0.62, 0.22, 0.90))
+	_place_fixed(v_exit, 1.0, 0.0, -84.0, 122.0, 74.0, 74.0)
 	v_exit.pressed.connect(_on_vehicle_interact)
 	_veh_group.add_child(v_exit)
 
-	_veh_cam_btn = _make_icon_btn("camera", 60.0, Color(0.66, 0.92, 1.0), Color(0.05, 0.10, 0.16, 0.62), Color(0.45, 0.85, 1.0, 0.85))
-	_place_fixed(_veh_cam_btn, 1.0, 0.0, -144.0, 122.0, 60.0, 60.0)
+	_veh_cam_btn = _make_icon_btn("camera", 74.0, Color(0.66, 0.92, 1.0), Color(0.05, 0.10, 0.16, 0.62), Color(0.45, 0.85, 1.0, 0.85))
+	_place_fixed(_veh_cam_btn, 1.0, 0.0, -170.0, 122.0, 74.0, 74.0)
 	_veh_cam_btn.pressed.connect(_on_vehicle_cam_toggle)
 	_veh_group.add_child(_veh_cam_btn)
 
-	_veh_steer_toggle_btn = _make_icon_btn("steer_toggle", 58.0, Color(1.0, 0.92, 0.45), Color(0.06, 0.10, 0.16, 0.62), Color(0.98, 0.82, 0.28, 0.85))
-	_place_fixed(_veh_steer_toggle_btn, 1.0, 0.0, -214.0, 122.0, 58.0, 58.0)
+	_veh_steer_toggle_btn = _make_icon_btn("steer_toggle", 74.0, Color(1.0, 0.92, 0.45), Color(0.06, 0.10, 0.16, 0.62), Color(0.98, 0.82, 0.28, 0.85))
+	_place_fixed(_veh_steer_toggle_btn, 1.0, 0.0, -256.0, 122.0, 74.0, 74.0)
 	_veh_steer_toggle_btn.pressed.connect(_on_toggle_steering_mode)
 	_veh_group.add_child(_veh_steer_toggle_btn)
 
 	# Bottom-right driving pedals & utility icons (comfortable medium size, strictly spaced!)
-	var v_gas := _make_icon_btn("gas", 118.0, Color(0.46, 1.0, 0.64), Color(0.06, 0.18, 0.10, 0.62), Color(0.35, 0.95, 0.56, 0.88))
-	_place_fixed(v_gas, 1.0, 1.0, -138.0, -184.0, 118.0, 118.0)
-	v_gas.button_down.connect(_on_gas_down)
-	v_gas.button_up.connect(_on_throttle_release)
+	var v_gas := _make_icon_btn("gas", 162.0, Color(0.46, 1.0, 0.64), Color(0.06, 0.18, 0.10, 0.62), Color(0.35, 0.95, 0.56, 0.88))
+	_place_fixed(v_gas, 1.0, 1.0, -182.0, -238.0, 162.0, 162.0)
+	v_gas.multi_press.connect(_on_gas_down)
+	v_gas.multi_release.connect(_on_gas_up)
 	_veh_group.add_child(v_gas)
 
-	var v_brk := _make_icon_btn("brake", 96.0, Color(1.0, 0.45, 0.42), Color(0.20, 0.06, 0.06, 0.62), Color(1.0, 0.36, 0.34, 0.88))
-	_place_fixed(v_brk, 1.0, 1.0, -246.0, -124.0, 96.0, 96.0)
-	v_brk.button_down.connect(_on_brake_down)
-	v_brk.button_up.connect(_on_throttle_release)
+	var v_brk := _make_icon_btn("brake", 132.0, Color(1.0, 0.45, 0.42), Color(0.20, 0.06, 0.06, 0.62), Color(1.0, 0.36, 0.34, 0.88))
+	_place_fixed(v_brk, 1.0, 1.0, -328.0, -152.0, 132.0, 132.0)
+	v_brk.multi_press.connect(_on_brake_down)
+	v_brk.multi_release.connect(_on_brake_up)
 	_veh_group.add_child(v_brk)
 
-	_veh_reverse_btn = _make_icon_btn("reverse", 60.0, Color(0.86, 0.72, 1.0))
-	_place_fixed(_veh_reverse_btn, 1.0, 1.0, -98.0, -66.0, 60.0, 60.0)
+	_veh_reverse_btn = _make_icon_btn("reverse", 76.0, Color(0.86, 0.72, 1.0))
+	_place_fixed(_veh_reverse_btn, 1.0, 1.0, -112.0, -76.0, 76.0, 76.0)
 	_veh_reverse_btn.pressed.connect(_on_reverse_toggle_pressed)
 	_veh_group.add_child(_veh_reverse_btn)
 
-	var v_turbo := _make_icon_btn("nitro", 62.0, Color(0.40, 0.86, 1.0))
-	_place_fixed(v_turbo, 1.0, 1.0, -196.0, -184.0, 62.0, 62.0)
-	v_turbo.button_down.connect(_on_turbo_down)
-	v_turbo.button_up.connect(_on_turbo_up)
+	var v_turbo := _make_icon_btn("nitro", 80.0, Color(0.40, 0.86, 1.0))
+	_place_fixed(v_turbo, 1.0, 1.0, -276.0, -250.0, 80.0, 80.0)
+	v_turbo.multi_press.connect(_on_turbo_down)
+	v_turbo.multi_release.connect(_on_turbo_up)
 	_veh_group.add_child(v_turbo)
 
-	var v_seat := _make_icon_btn("seat", 56.0, Color(0.85, 0.92, 1.0))
-	_place_fixed(v_seat, 1.0, 1.0, -280.0, -114.0, 56.0, 56.0)
+	var v_seat := _make_icon_btn("seat", 72.0, Color(0.85, 0.92, 1.0))
+	_place_fixed(v_seat, 1.0, 1.0, -412.0, -104.0, 72.0, 72.0)
 	v_seat.pressed.connect(_on_seat_switch)
 	_veh_group.add_child(v_seat)
 
-	var v_horn := _make_icon_btn("horn", 56.0, Color(1.0, 0.92, 0.50))
-	_place_fixed(v_horn, 1.0, 1.0, -268.0, -182.0, 56.0, 56.0)
+	var v_horn := _make_icon_btn("horn", 72.0, Color(1.0, 0.92, 0.50))
+	_place_fixed(v_horn, 1.0, 1.0, -386.0, -246.0, 72.0, 72.0)
 	v_horn.pressed.connect(_on_horn_pressed)
 	_veh_group.add_child(v_horn)
 
 	var v_repair := _make_icon_btn("repair", 56.0, Color(0.45, 1.0, 0.72))
-	_place_fixed(v_repair, 1.0, 1.0, -96.0, -234.0, 56.0, 56.0)
+	_place_fixed(v_repair, 1.0, 1.0, -84.0, -312.0, 62.0, 62.0)
 	v_repair.pressed.connect(_on_repair_pressed)
 	_veh_group.add_child(v_repair)
 
@@ -728,17 +730,17 @@ func _build_ui() -> void:
 	cb_fps.toggled.connect(_on_toggle_fps)
 	pv.add_child(cb_fps)
 
-	var btn_res := Button.new(); btn_res.text = "متابعة اللعب"; btn_res.custom_minimum_size = Vector2(0, 42)
+	var btn_res := Button.new(); btn_res.text = "متابعة اللعب"; btn_res.custom_minimum_size = Vector2(0, 52)
 	UITheme.style_button(btn_res, UITheme.EMERALD)
 	btn_res.pressed.connect(_on_resume_pressed)
 	pv.add_child(btn_res)
 
-	var btn_restart := Button.new(); btn_restart.text = "إعادة الجولة"; btn_restart.custom_minimum_size = Vector2(0, 40)
+	var btn_restart := Button.new(); btn_restart.text = "إعادة الجولة"; btn_restart.custom_minimum_size = Vector2(0, 50)
 	UITheme.style_button(btn_restart, UITheme.BLUE)
 	btn_restart.pressed.connect(_on_play_again)
 	pv.add_child(btn_restart)
 
-	var btn_quit := Button.new(); btn_quit.text = "العودة للقائمة الرئيسية"; btn_quit.custom_minimum_size = Vector2(0, 40)
+	var btn_quit := Button.new(); btn_quit.text = "العودة للقائمة الرئيسية"; btn_quit.custom_minimum_size = Vector2(0, 50)
 	UITheme.style_button(btn_quit, UITheme.CRIMSON)
 	btn_quit.pressed.connect(_on_quit_to_menu)
 	pv.add_child(btn_quit)
@@ -1078,39 +1080,53 @@ func _on_door_interact() -> void:
 func _on_bomb_interact() -> void:
 	if player: player.interact_bomb()
 
+func _sync_vehicle_inputs() -> void:
+	if player == null:
+		return
+	if _steer_left_held and not _steer_right_held:
+		player.vehicle_steer = -1.0
+	elif _steer_right_held and not _steer_left_held:
+		player.vehicle_steer = 1.0
+	else:
+		player.vehicle_steer = 0.0
+	if _gas_held and not _brake_held:
+		player.vehicle_throttle = 1.0
+	elif _brake_held and not _gas_held:
+		player.vehicle_throttle = -0.9
+	else:
+		player.vehicle_throttle = 0.0
+
 func _on_steer_left_down() -> void:
-	if player: player.vehicle_steer = -1.0
+	_steer_left_held = true
+	_sync_vehicle_inputs()
+
+func _on_steer_left_up() -> void:
+	_steer_left_held = false
+	_sync_vehicle_inputs()
 
 func _on_steer_right_down() -> void:
-	if player: player.vehicle_steer = 1.0
+	_steer_right_held = true
+	_sync_vehicle_inputs()
 
-func _on_steer_release() -> void:
-	if player: player.vehicle_steer = 0.0
-
-func _on_steer_left_input(event: InputEvent) -> void:
-	if player == null:
-		return
-	if event is InputEventScreenTouch:
-		player.vehicle_steer = -1.0 if event.pressed else 0.0
-	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
-		player.vehicle_steer = -1.0 if event.pressed else 0.0
-
-func _on_steer_right_input(event: InputEvent) -> void:
-	if player == null:
-		return
-	if event is InputEventScreenTouch:
-		player.vehicle_steer = 1.0 if event.pressed else 0.0
-	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
-		player.vehicle_steer = 1.0 if event.pressed else 0.0
+func _on_steer_right_up() -> void:
+	_steer_right_held = false
+	_sync_vehicle_inputs()
 
 func _on_gas_down() -> void:
-	if player: player.vehicle_throttle = 1.0
+	_gas_held = true
+	_sync_vehicle_inputs()
+
+func _on_gas_up() -> void:
+	_gas_held = false
+	_sync_vehicle_inputs()
 
 func _on_brake_down() -> void:
-	if player: player.vehicle_throttle = -0.8
+	_brake_held = true
+	_sync_vehicle_inputs()
 
-func _on_throttle_release() -> void:
-	if player: player.vehicle_throttle = 0.0
+func _on_brake_up() -> void:
+	_brake_held = false
+	_sync_vehicle_inputs()
 
 func _on_seat_switch() -> void:
 	if player: player.switch_vehicle_seat()
@@ -1573,16 +1589,48 @@ func _handle_back_action() -> void:
 # ==============================================================================
 
 class HudIconButton extends Button:
+	signal multi_press
+	signal multi_release
 	var icon_kind: String = "fire"
 	var icon_color: Color = Color(1, 1, 1, 0.94)
 	var bg_color: Color = Color(0.05, 0.07, 0.11, 0.44)
 	var ring_color: Color = Color(1, 1, 1, 0.62)
 	var badge_text: String = ""
+	var _touch_ids: Array[int] = []
+
+	func _gui_input(event: InputEvent) -> void:
+		if event is InputEventScreenTouch:
+			if event.pressed:
+				if not _touch_ids.has(event.index):
+					_touch_ids.append(event.index)
+					if _touch_ids.size() == 1:
+						multi_press.emit()
+						queue_redraw()
+			else:
+				if _touch_ids.has(event.index):
+					_touch_ids.erase(event.index)
+					if _touch_ids.is_empty():
+						multi_release.emit()
+						queue_redraw()
+		elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+			if event.pressed and _touch_ids.is_empty():
+				multi_press.emit()
+				queue_redraw()
+			elif not event.pressed and _touch_ids.is_empty():
+				multi_release.emit()
+				queue_redraw()
+
+	func _input(event: InputEvent) -> void:
+		if event is InputEventScreenTouch and not event.pressed and _touch_ids.has(event.index):
+			_touch_ids.erase(event.index)
+			if _touch_ids.is_empty():
+				multi_release.emit()
+				queue_redraw()
 
 	func _draw() -> void:
 		var c: Vector2 = size * 0.5
 		var r: float = minf(size.x, size.y) * 0.5 - 2.0
-		var down: bool = is_pressed()
+		var down: bool = is_pressed() or not _touch_ids.is_empty()
 		var fill: Color = bg_color.lightened(0.22) if down else bg_color
 		if disabled:
 			fill.a *= 0.45

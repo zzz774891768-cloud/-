@@ -100,21 +100,21 @@ func _setup_environment() -> void:
 			sun.rotation_degrees = Vector3(-52, 35, 0)
 			sun.light_color = Color(0.56, 0.68, 0.96)
 			sun.light_energy = 0.65
-		_: # Clear Desert Day
-			sky_mat.sky_top_color = Color(0.26, 0.52, 0.86)
-			sky_mat.sky_horizon_color = Color(0.84, 0.88, 0.92)
-			sky_mat.ground_horizon_color = Color(0.82, 0.76, 0.62)
-			sky_mat.ground_bottom_color = Color(0.45, 0.38, 0.28)
-			env.ambient_light_color = Color(0.84, 0.82, 0.78)
-			env.ambient_light_energy = 0.44
-			env.fog_light_color = Color(0.82, 0.80, 0.74)
-			env.fog_density = 0.0014
-			sun.rotation_degrees = Vector3(-48, -32, 0)
-			sun.light_color = Color(1.0, 0.96, 0.88)
-			sun.light_energy = 1.15
+		_: # Clear Desert Day (vivid crisp azure sky, neutral clean desert contrast)
+			sky_mat.sky_top_color = Color(0.16, 0.48, 0.90)
+			sky_mat.sky_horizon_color = Color(0.76, 0.88, 0.96)
+			sky_mat.ground_horizon_color = Color(0.82, 0.74, 0.58)
+			sky_mat.ground_bottom_color = Color(0.48, 0.39, 0.28)
+			env.ambient_light_color = Color(0.88, 0.86, 0.82)
+			env.ambient_light_energy = 0.46
+			env.fog_light_color = Color(0.82, 0.85, 0.88)
+			env.fog_density = 0.0011
+			sun.rotation_degrees = Vector3(-46, -34, 0)
+			sun.light_color = Color(1.0, 0.97, 0.90)
+			sun.light_energy = 1.22
 			env.adjustment_enabled = true
-			env.adjustment_contrast = 1.12
-			env.adjustment_saturation = 1.08
+			env.adjustment_contrast = 1.14
+			env.adjustment_saturation = 1.10
 
 	if GameState.graphics_quality >= 1:
 		var sky := Sky.new()
@@ -322,23 +322,49 @@ func _build_street_lights() -> void:
 		positions.append(Vector3(lane_x, 0, -82.0))
 		positions.append(Vector3(lane_x, 0, 82.0))
 	for p in positions:
+		# Concrete pedestal base rooted cleanly in ground
+		var base := MeshInstance3D.new()
+		var bcm := CylinderMesh.new()
+		bcm.top_radius = 0.20; bcm.bottom_radius = 0.26; bcm.height = 0.42
+		base.mesh = bcm
+		base.material_override = _mat_curb
+		base.position = p + Vector3(0, 0.21, 0)
+		add_child(base)
+
 		var pole := MeshInstance3D.new()
 		var cm := CylinderMesh.new()
-		cm.top_radius = 0.09
-		cm.bottom_radius = 0.12
-		cm.height = 5.8
+		cm.top_radius = 0.075
+		cm.bottom_radius = 0.11
+		cm.height = 5.7
 		pole.mesh = cm
 		pole.material_override = pole_mat
-		pole.position = p + Vector3(0, 2.9, 0)
+		pole.position = p + Vector3(0, 3.05, 0)
 		add_child(pole)
 
+		# Horizontal streetlamp arm facing inward toward road
+		var arm_dir: float = -1.0 if p.x > 0.0 else 1.0
+		var arm := MeshInstance3D.new()
+		var abm := BoxMesh.new()
+		abm.size = Vector3(1.15, 0.08, 0.09)
+		arm.mesh = abm
+		arm.material_override = pole_mat
+		arm.position = p + Vector3(arm_dir * 0.52, 5.82, 0)
+		add_child(arm)
+
+		var hood := MeshInstance3D.new()
+		var hbm := BoxMesh.new()
+		hbm.size = Vector3(0.46, 0.10, 0.26)
+		hood.mesh = hbm
+		hood.material_override = pole_mat
+		hood.position = p + Vector3(arm_dir * 1.05, 5.82, 0)
+		add_child(hood)
+
 		var lamp := MeshInstance3D.new()
-		var sm := SphereMesh.new()
-		sm.radius = 0.24
-		sm.height = 0.48
-		lamp.mesh = sm
+		var lbm := BoxMesh.new()
+		lbm.size = Vector3(0.36, 0.05, 0.18)
+		lamp.mesh = lbm
 		lamp.material_override = bulb_mat
-		lamp.position = p + Vector3(0, 5.9, 0)
+		lamp.position = p + Vector3(arm_dir * 1.05, 5.75, 0)
 		add_child(lamp)
 
 		if GameState.time_of_day >= 1 and GameState.graphics_quality >= 2:
@@ -369,16 +395,38 @@ func _build_map_backdrop() -> void:
 						ModelUtils.fit_to_height(inst, 28.0, true)
 						add_child(inst)
 	else:
-		# Integrate desert_horizon.glb as distant desert mountains backdrop
-		var d_path := "res://assets/models/environment/desert_horizon.glb"
-		if ResourceLoader.exists(d_path):
-			var sc: PackedScene = load(d_path)
-			if sc:
-				var inst := sc.instantiate() as Node3D
-				if inst:
-					inst.position = Vector3(0, -14.0, -238.0)
-					ModelUtils.fit_to_height(inst, 58.0, false)
-					add_child(inst)
+		# Clean natural sandstone mountain & desert dune ridges framing all 4 horizons (no cartoon cactus blobs!)
+		var ridge_colors: Array[Color] = [
+			Color(0.76, 0.62, 0.44),
+			Color(0.68, 0.52, 0.36),
+			Color(0.72, 0.58, 0.42),
+		]
+		for side_cfg in [
+			{"base": Vector3(0, 0, -172), "yaw": 0.0},
+			{"base": Vector3(0, 0, 172),  "yaw": 180.0},
+			{"base": Vector3(-172, 0, 0), "yaw": 90.0},
+			{"base": Vector3(172, 0, 0),  "yaw": -90.0},
+		]:
+			var s_root := Node3D.new()
+			s_root.position = side_cfg["base"]
+			s_root.rotation_degrees = Vector3(0, float(side_cfg["yaw"]), 0)
+			add_child(s_root)
+			for idx in range(-4, 5):
+				var peak := MeshInstance3D.new()
+				var pm := CylinderMesh.new()
+				var h_val: float = 16.0 + float((abs(idx * 7) % 18))
+				var r_bot: float = 28.0 + float((abs(idx * 5) % 14))
+				pm.top_radius = r_bot * 0.28
+				pm.bottom_radius = r_bot
+				pm.height = h_val
+				pm.radial_segments = 7
+				peak.mesh = pm
+				var rmat := StandardMaterial3D.new()
+				rmat.albedo_color = ridge_colors[abs(idx) % ridge_colors.size()]
+				rmat.roughness = 0.96
+				peak.material_override = rmat
+				peak.position = Vector3(float(idx) * 38.0, h_val * 0.42 - 1.5, -float((abs(idx) % 3) * 14))
+				s_root.add_child(peak)
 
 func _build_enterable_houses() -> void:
 	# Four core houses plus four mid-district houses create a larger connected town.
@@ -451,19 +499,22 @@ func _build_simple_walk_in_house(origin: Vector3, rot_deg: float, tint: Color) -
 	add_part.call(Vector3(5.1, 1.75, 0), Vector3(0.30, 3.5, 8.5), wall_mat, true)
 	add_part.call(Vector3(-3.0, 1.75, 4.1), Vector3(4.3, 3.5, 0.30), wall_mat, true)
 	add_part.call(Vector3(3.0, 1.75, 4.1), Vector3(4.3, 3.5, 0.30), wall_mat, true)
-	add_part.call(Vector3(0, 3.55, 4.1), Vector3(1.8, 0.55, 0.30), wall_mat, true)
+	add_part.call(Vector3(0, 3.00, 4.1), Vector3(1.9, 1.05, 0.32), wall_mat, true)
 	add_part.call(Vector3(0, 3.55, 0), Vector3(11.1, 0.28, 9.1), roof_mat, true)
+	# Interior dividing wall creating 2 rooms with open passage
+	add_part.call(Vector3(-2.6, 1.75, 0.0), Vector3(4.8, 3.5, 0.22), wall_mat, true)
+	add_part.call(Vector3(3.4, 1.75, 0.0), Vector3(3.2, 3.5, 0.22), wall_mat, true)
 	# Roof parapets finish the flat roof silhouette.
 	add_part.call(Vector3(0, 4.0, -4.4), Vector3(11.0, 0.8, 0.25), wall_mat, true)
 	add_part.call(Vector3(-5.4, 4.0, 0), Vector3(0.25, 0.8, 8.8), wall_mat, true)
 	add_part.call(Vector3(5.4, 4.0, 0), Vector3(0.25, 0.8, 8.8), wall_mat, true)
 	add_part.call(Vector3(0, 4.0, 4.4), Vector3(11.0, 0.8, 0.25), wall_mat, true)
-	# Interactive door uses the same network-aware controller as the original homes.
+	# Sealed full-width interactive door matching the 1.80m doorway opening.
 	var entry_door := DoorController.new()
 	entry_door.door_id = _next_door_id
 	_doors[_next_door_id] = entry_door
 	_next_door_id += 1
-	entry_door.position = Vector3(-0.82, 0.0, 4.0)
+	entry_door.position = Vector3(-0.90, 0.0, 4.10)
 	house.add_child(entry_door)
 	# Front windows and a simple interior partition/furniture silhouette.
 	add_part.call(Vector3(-3.25, 2.05, 4.27), Vector3(1.10, 0.85, 0.06), glass_mat, false)
@@ -527,7 +578,30 @@ func _build_single_enterable_house(origin: Vector3, rot_deg: float) -> void:
 	# Front wall with doorway opening
 	add_local.call(Vector3(-3.2, h / 2, d / 2), Vector3(4.6, h, t), _mat_wall)
 	add_local.call(Vector3(3.2, h / 2, d / 2), Vector3(4.6, h, t), _mat_wall)
-	add_local.call(Vector3(0, 3.0, d / 2), Vector3(1.8, 1.2, t), _mat_wall)
+	add_local.call(Vector3(0, 3.14, d / 2), Vector3(1.9, 0.92, t), _mat_wall)
+	# Interior dividing wall (living room + bedroom) with open doorway
+	add_local.call(Vector3(-2.6, h / 2, -0.4), Vector3(5.2, h, 0.22), _mat_wall)
+	add_local.call(Vector3(3.6, h / 2, -0.4), Vector3(3.4, h, 0.22), _mat_wall)
+	# Terracotta architectural cornice trim along first-floor roofline
+	var trim_mat := StandardMaterial3D.new()
+	trim_mat.albedo_color = Color(0.68, 0.42, 0.28)
+	trim_mat.roughness = 0.82
+	add_local.call(Vector3(0.0, h - 0.16, d / 2.0 + 0.12), Vector3(w + 0.45, 0.24, 0.22), trim_mat)
+	# Second-floor penthouse room on roof (open balcony terrace in front!)
+	var h2 := 3.1
+	add_local.call(Vector3(0.0, h + h2, -1.6), Vector3(8.4, 0.26, 5.4), _mat_roof)
+	# Rooftop water tank & AC silhouette for realistic desert skyline
+	var tank_mat := StandardMaterial3D.new()
+	tank_mat.albedo_color = Color(0.84, 0.86, 0.88)
+	tank_mat.roughness = 0.45
+	add_local.call(Vector3(2.8, h + h2 + 0.72, -2.6), Vector3(1.2, 1.35, 1.2), tank_mat)
+	add_local.call(Vector3(-2.6, h + h2 + 0.42, -2.8), Vector3(1.1, 0.72, 0.85), _mat_curb)
+	add_local.call(Vector3(0.0, h + h2 * 0.5, -4.15), Vector3(8.2, h2, 0.28), _mat_wall)
+	add_local.call(Vector3(-3.95, h + h2 * 0.5, -1.6), Vector3(0.28, h2, 5.2), _mat_wall)
+	add_local.call(Vector3(3.95, h + h2 * 0.5, -1.6), Vector3(0.28, h2, 5.2), _mat_wall)
+	add_local.call(Vector3(-2.35, h + h2 * 0.5, 0.95), Vector3(3.2, h2, 0.28), _mat_wall)
+	add_local.call(Vector3(2.35, h + h2 * 0.5, 0.95), Vector3(3.2, h2, 0.28), _mat_wall)
+	add_local.call(Vector3(0.0, h + h2 - 0.36, 0.95), Vector3(1.7, 0.72, 0.28), _mat_wall)
 
 	# Doorway threshold ramp (smoothly climbs 0.20m floor lip!)
 	var door_ramp_sb := StaticBody3D.new()
@@ -556,7 +630,7 @@ func _build_single_enterable_house(origin: Vector3, rot_deg: float) -> void:
 	stair_ramp_sb.collision_layer = 1
 	var sr_col := CollisionShape3D.new()
 	var sr_box := BoxShape3D.new()
-	sr_box.size = Vector3(2.2, 0.14, 9.2)
+	sr_box.size = Vector3(2.5, 0.16, 9.4)
 	sr_col.shape = sr_box
 	# Bottom edge starts BELOW y=0.0 so CharacterBody3D glides up effortlessly with zero lip!
 	stair_ramp_sb.position = Vector3(-w / 2.0 - 1.0, 1.62, -0.95)
@@ -569,7 +643,7 @@ func _build_single_enterable_house(origin: Vector3, rot_deg: float) -> void:
 	door.door_id = _next_door_id
 	_doors[_next_door_id] = door
 	_next_door_id += 1
-	door.position = Vector3(-0.62, 0.2, d / 2)
+	door.position = Vector3(-0.90, 0.2, d / 2)
 	root.add_child(door)
 
 	var lamp_light := OmniLight3D.new()
@@ -667,8 +741,8 @@ func _build_scenic_town_and_cover() -> void:
 		Vector3(-132, 0, 0), Vector3(132, 0, 0), Vector3(0, 0, -132), Vector3(0, 0, 132)
 	]
 	for pp in palms:
-		_place_glb_fitted(self, "res://assets/models/props/palm_tree.glb", pp, Vector3(0, randf() * 360.0, 0), 7.8, true, false)
-		_add_collider_only(pp + Vector3(0, 2.5, 0), Vector3(0.8, 5.0, 0.8))
+		_spawn_clean_palm(pp, randf_range(0.90, 1.20))
+		_add_collider_only(pp + Vector3(0, 2.5, 0), Vector3(0.65, 5.0, 0.65))
 
 	var rocks := [
 		Vector3(-134, 0, -134), Vector3(134, 0, -134), Vector3(-134, 0, 134), Vector3(134, 0, 134),
@@ -694,7 +768,7 @@ func _build_cover_bushes_and_beacons() -> void:
 		Vector3(14, 0, 26),   Vector3(-14, 0, -26),
 	]
 	var bush_mat := StandardMaterial3D.new()
-	bush_mat.albedo_color = Color(0.16, 0.34, 0.14)
+	bush_mat.albedo_color = Color(0.22, 0.42, 0.18)
 	bush_mat.roughness = 0.92
 	for bp in bush_spots:
 		var bnode := Node3D.new()
@@ -748,23 +822,42 @@ func _spawn_vehicles() -> void:
 	var specs := [
 		{
 			"id": "pickup", "name": "بيك أب شاص", "model": "res://assets/models/vehicles/pickup_truck.glb",
-			"pos": Vector3(-3.2, 0.1, 16.0), "rot": 0.0, "target_h": 1.85, "speed": 22.0, "hp": 260,
+			"tint": Color(0.76, 0.66, 0.46), "pos": Vector3(-3.2, 0.1, 16.0), "rot": 0.0, "target_h": 1.85, "speed": 22.0, "hp": 260,
 			"seats": [Vector3(-0.48, 0.72, 0.25), Vector3(0.48, 0.72, 0.25), Vector3(-0.48, 0.78, -1.15), Vector3(0.48, 0.78, -1.15)]
 		},
 		{
 			"id": "suv", "name": "دفع رباعي SUV", "model": "res://assets/models/vehicles/suv.glb",
-			"pos": Vector3(3.2, 0.1, -16.0), "rot": 180.0, "target_h": 1.72, "speed": 20.0, "hp": 300,
+			"tint": Color(0.92, 0.92, 0.90), "pos": Vector3(3.2, 0.1, -16.0), "rot": 180.0, "target_h": 1.72, "speed": 20.0, "hp": 300,
 			"seats": [Vector3(-0.48, 0.68, 0.2), Vector3(0.48, 0.68, 0.2), Vector3(-0.48, 0.68, -0.95), Vector3(0.48, 0.68, -0.95)]
 		},
 		{
 			"id": "buggy", "name": "عربة صحراوية", "model": "res://assets/models/vehicles/buggy.glb",
-			"pos": Vector3(14.0, 0.1, 3.0), "rot": -90.0, "target_h": 1.40, "speed": 26.0, "hp": 180,
+			"tint": Color(0.84, 0.42, 0.14), "pos": Vector3(14.0, 0.1, 3.0), "rot": -90.0, "target_h": 1.40, "speed": 26.0, "hp": 180,
 			"seats": [Vector3(-0.35, 0.58, 0.0), Vector3(0.35, 0.58, 0.0)]
 		},
 		{
 			"id": "motorcycle", "name": "دراجة نارية", "model": "res://assets/models/vehicles/motorcycle.glb",
 			"pos": Vector3(-14.0, 0.1, -3.0), "rot": 90.0, "target_h": 1.35, "speed": 28.0, "hp": 130,
-			"seats": [Vector3(0.0, 0.75, 0.0), Vector3(0.0, 0.78, -0.55)]
+			"tint": Color(0.84, 0.16, 0.14),
+			"seats": [Vector3(0.0, 0.78, 0.0), Vector3(0.0, 0.80, -0.52)]
+		},
+		{
+			"id": "pickup", "name": "بيك أب أزرق", "model": "res://assets/models/vehicles/pickup_truck.glb",
+			"pos": Vector3(-42.0, 0.1, -24.0), "rot": 90.0, "target_h": 1.85, "speed": 22.0, "hp": 260,
+			"tint": Color(0.18, 0.34, 0.58),
+			"seats": [Vector3(-0.48, 0.72, 0.25), Vector3(0.48, 0.72, 0.25), Vector3(-0.48, 0.78, -1.15), Vector3(0.48, 0.78, -1.15)]
+		},
+		{
+			"id": "suv", "name": "دفع رباعي عسكري", "model": "res://assets/models/vehicles/suv.glb",
+			"pos": Vector3(42.0, 0.1, 24.0), "rot": -90.0, "target_h": 1.72, "speed": 20.0, "hp": 300,
+			"tint": Color(0.28, 0.36, 0.24),
+			"seats": [Vector3(-0.48, 0.68, 0.2), Vector3(0.48, 0.68, 0.2), Vector3(-0.48, 0.68, -0.95), Vector3(0.48, 0.68, -0.95)]
+		},
+		{
+			"id": "motorcycle", "name": "دراجة رياضية", "model": "res://assets/models/vehicles/motorcycle.glb",
+			"pos": Vector3(18.0, 0.1, -18.0), "rot": 0.0, "target_h": 1.35, "speed": 29.0, "hp": 130,
+			"tint": Color(0.14, 0.42, 0.82),
+			"seats": [Vector3(0.0, 0.78, 0.0), Vector3(0.0, 0.80, -0.52)]
 		}
 	]
 	for sp in specs:
@@ -775,6 +868,8 @@ func _spawn_vehicles() -> void:
 		v.target_height = float(sp["target_h"])
 		v.max_speed = float(sp["speed"])
 		v.max_hp = int(sp["hp"])
+		if sp.has("tint"):
+			v.body_tint = sp["tint"]
 		var s_arr: Array[Vector3] = []
 		for sv in sp["seats"]:
 			s_arr.append(sv)

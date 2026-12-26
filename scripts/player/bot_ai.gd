@@ -57,6 +57,9 @@ func _ready() -> void:
 	spawn_pos = global_position
 	collision_layer = 2
 	collision_mask = 1 | 2 | 4
+	floor_snap_length = 0.35
+	floor_max_angle = deg_to_rad(50.0)
+	safe_margin = 0.01
 	_setup_collider_and_model()
 	_pick_new_patrol()
 	GameState.noise_emitted.connect(_on_noise_heard)
@@ -87,7 +90,16 @@ func _setup_collider_and_model() -> void:
 
 	# Tactical Helmet, Visor, Shoulders & Held Gun for realistic armed soldiers
 	if not is_zombie:
-		var helm_col: Color = GameState.get_team_color(team).darkened(0.42)
+		var sc_var := randf_range(0.92, 1.08)
+		_model_root.scale = Vector3(sc_var, sc_var, sc_var)
+		var helm_palette: Array[Color] = [
+			Color(0.12, 0.24, 0.42), Color(0.18, 0.30, 0.24), Color(0.16, 0.18, 0.22)
+		] if team == "blue" else ([
+			Color(0.38, 0.14, 0.12), Color(0.46, 0.32, 0.18), Color(0.22, 0.16, 0.15)
+		] if team == "red" else [
+			Color(0.24, 0.30, 0.18), Color(0.38, 0.34, 0.20), Color(0.20, 0.22, 0.20)
+		])
+		var helm_col: Color = helm_palette[randi() % helm_palette.size()]
 		var helm_mat := StandardMaterial3D.new()
 		helm_mat.albedo_color = helm_col
 		helm_mat.roughness = 0.62
@@ -209,7 +221,7 @@ func _smooth_turn_toward(dir: Vector3, delta: float, rate: float = 6.5) -> void:
 	rotation.y = lerp_angle(rotation.y, desired_yaw, minf(1.0, delta * rate))
 
 func _get_detection_range_for(n: Node3D) -> float:
-	var base: float = 54.0 if is_zombie else float([38.0, 46.0, 56.0][clampi(GameState.difficulty, 0, 2)])
+	var base: float = 68.0 if is_zombie else float([58.0, 66.0, 76.0][clampi(GameState.difficulty, 0, 2)])
 	if GameState.time_of_day == 2:
 		base *= 0.72
 	match GameState.weather:
@@ -369,7 +381,7 @@ func _physics_process(delta: float) -> void:
 	_target_scan_timer -= delta
 	if _target_scan_timer <= 0.0 or not is_instance_valid(_cached_target) or (_cached_target != null and "is_dead" in _cached_target and _cached_target.is_dead):
 		_cached_target = _find_nearest_enemy()
-		_target_scan_timer = 0.30 if not is_zombie else 0.22
+		_target_scan_timer = 0.22 if not is_zombie else 0.18
 	var target := _cached_target
 
 	# Calm, natural speeds (no manic nonstop sprinting)
@@ -542,6 +554,7 @@ func _physics_process(delta: float) -> void:
 
 	move_and_slide()
 	_apply_slide_collision_physics(delta)
+	_try_open_nearby_door()
 
 func _avoid_wall_ahead(desired_dir: Vector3) -> Vector3:
 	if desired_dir.length_squared() < 0.01:
@@ -667,8 +680,26 @@ func _has_line_of_sight(target: Node3D) -> bool:
 	return hit.is_empty()
 
 func _pick_new_patrol() -> void:
-	_patrol_timer = randf_range(6.0, 12.0)
-	_patrol_target = spawn_pos + Vector3(randf_range(-18.0, 18.0), 0.0, randf_range(-18.0, 18.0))
+	_patrol_timer = randf_range(4.5, 8.5)
+	var best_e: Node3D = null
+	var best_d := INF
+	for n in get_tree().get_nodes_in_group("combatants"):
+		if n == self or not (n is Node3D):
+			continue
+		if "is_dead" in n and n.is_dead:
+			continue
+		if "team" in n and n.team == team:
+			continue
+		var dd := global_position.distance_to(n.global_position)
+		if dd < best_d:
+			best_d = dd
+			best_e = n
+	if best_e != null and randf() < 0.78:
+		# Advance tactically toward enemy squad area with flanking offset
+		_patrol_target = best_e.global_position + Vector3(randf_range(-10.0, 10.0), 0.0, randf_range(-10.0, 10.0))
+	else:
+		# Roam toward town crossroads where firefights break out
+		_patrol_target = Vector3(randf_range(-28.0, 28.0), 0.0, randf_range(-28.0, 28.0))
 	_patrol_target.y = global_position.y
 
 func _find_nearest_enemy() -> Node3D:
@@ -775,3 +806,12 @@ func respawn() -> void:
 	global_position = spawn_pos + Vector3(randf_range(-2.5, 2.5), 0.2, randf_range(-2.5, 2.5))
 	_pick_new_patrol()
 	_play_anim("Idle_Gun")
+
+func _try_open_nearby_door() -> void:
+	if is_zombie or _seated_vehicle != null:
+		return
+	for dr in get_tree().get_nodes_in_group("doors"):
+		if dr is DoorController and not dr.is_open:
+			if global_position.distance_to(dr.global_position) < 2.6:
+				dr.set_open(true, true, false)
+				break

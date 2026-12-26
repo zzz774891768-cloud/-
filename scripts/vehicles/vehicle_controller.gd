@@ -16,6 +16,7 @@ extends CharacterBody3D
 	Vector3(0.48, 0.86, -1.25)
 ]
 @export var max_hp: int = 240
+@export var body_tint: Color = Color(1, 1, 1, 1)
 
 var hp: int = 240
 var max_fuel: float = 100.0
@@ -38,6 +39,9 @@ func _ready() -> void:
 	add_to_group("vehicles")
 	collision_layer = 4
 	collision_mask = 1 | 2 | 4
+	floor_snap_length = 0.45
+	floor_max_angle = deg_to_rad(42.0)
+	safe_margin = 0.02
 	hp = max_hp
 	spawn_transform = global_transform
 	seats.resize(seat_offsets.size())
@@ -63,7 +67,9 @@ func _build_visual_and_collision() -> void:
 
 	_mesh_root = Node3D.new()
 	add_child(_mesh_root)
-	if ResourceLoader.exists(model_path):
+	if vehicle_id == "motorcycle":
+		_build_procedural_motorcycle(_mesh_root)
+	elif ResourceLoader.exists(model_path):
 		var scene: PackedScene = load(model_path)
 		if scene:
 			var inst := scene.instantiate() as Node3D
@@ -72,6 +78,8 @@ func _build_visual_and_collision() -> void:
 				# Center horizontally around origin
 				inst.position.x -= (aabb.position.x + aabb.size.x * 0.5)
 				inst.position.z -= (aabb.position.z + aabb.size.z * 0.5)
+				if body_tint != Color(1, 1, 1, 1):
+					_apply_body_tint(inst, body_tint)
 				_mesh_root.add_child(inst)
 	else:
 		var fallback := MeshInstance3D.new()
@@ -232,7 +240,8 @@ func _physics_process(delta: float) -> void:
 			elif collider is StaticBody3D or collider is CSGShape3D or collider is VehicleController:
 				# Realistic wall/vehicle crash bounce, shake, audio & hull damage
 				var crash_spd: float = absf(current_speed)
-				var bounce_dir: Vector3 = Vector3(n.x, 0.0, n.z).normalized()
+				var bounce_raw := Vector3(n.x, 0.0, n.z)
+				var bounce_dir: Vector3 = bounce_raw.normalized() if bounce_raw.length_squared() > 0.001 else -transform.basis.z.normalized()
 				velocity.x = bounce_dir.x * minf(crash_spd * 0.35, 6.0)
 				velocity.z = bounce_dir.z * minf(crash_spd * 0.35, 6.0)
 				current_speed = -current_speed * 0.22 if crash_spd > 9.0 else current_speed * 0.45
