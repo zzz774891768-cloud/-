@@ -459,3 +459,93 @@ func get_camera_world_transform(mode: int) -> Transform3D:
 		final_pos = hp + back_dir * 0.45
 	var target := global_position + fwd * 6.0 + Vector3(0.0, 1.15, 0.0)
 	return Transform3D(Basis.looking_at((target - final_pos).normalized(), up), final_pos)
+
+func _apply_body_tint(node: Node, tint: Color) -> void:
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		for s in range(mi.get_surface_override_material_count()):
+			var mat: Material = mi.get_active_material(s)
+			if mat is StandardMaterial3D:
+				var sm := mat as StandardMaterial3D
+				var c := sm.albedo_color
+				# Keep dark tires, glass & chrome untouched; tint painted body panels
+				var lum := c.r * 0.3 + c.g * 0.59 + c.b * 0.11
+				if lum > 0.24 and sm.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED:
+					var dup := sm.duplicate() as StandardMaterial3D
+					dup.albedo_color = tint
+					dup.metallic = 0.28
+					dup.roughness = 0.38
+					mi.set_surface_override_material(s, dup)
+	for ch in node.get_children():
+		_apply_body_tint(ch, tint)
+
+func _build_procedural_motorcycle(parent: Node3D) -> void:
+	var paint_col: Color = body_tint if body_tint != Color(1, 1, 1, 1) else Color(0.84, 0.16, 0.14)
+	var tire_mat := StandardMaterial3D.new()
+	tire_mat.albedo_color = Color(0.08, 0.08, 0.09)
+	tire_mat.roughness = 0.88
+	var rim_mat := StandardMaterial3D.new()
+	rim_mat.albedo_color = Color(0.76, 0.78, 0.82)
+	rim_mat.metallic = 0.80
+	rim_mat.roughness = 0.28
+	var frame_mat := StandardMaterial3D.new()
+	frame_mat.albedo_color = Color(0.16, 0.18, 0.21)
+	frame_mat.metallic = 0.60
+	frame_mat.roughness = 0.42
+	var paint_mat := StandardMaterial3D.new()
+	paint_mat.albedo_color = paint_col
+	paint_mat.metallic = 0.35
+	paint_mat.roughness = 0.32
+	var seat_mat := StandardMaterial3D.new()
+	seat_mat.albedo_color = Color(0.12, 0.10, 0.09)
+	seat_mat.roughness = 0.82
+	var head_mat := StandardMaterial3D.new()
+	head_mat.albedo_color = Color(1.0, 0.96, 0.80)
+	head_mat.emission_enabled = true
+	head_mat.emission = Color(1.0, 0.92, 0.68)
+	head_mat.emission_energy_multiplier = 2.0
+	var tail_mat := StandardMaterial3D.new()
+	tail_mat.albedo_color = Color(0.95, 0.12, 0.10)
+	tail_mat.emission_enabled = true
+	tail_mat.emission = Color(0.95, 0.12, 0.10)
+	tail_mat.emission_energy_multiplier = 1.6
+
+	# Front & Rear tires + alloy rims
+	for wz in [-0.78, 0.78]:
+		var tire := MeshInstance3D.new()
+		var tm := CylinderMesh.new()
+		tm.top_radius = 0.34; tm.bottom_radius = 0.34; tm.height = 0.16
+		tire.mesh = tm
+		tire.material_override = tire_mat
+		tire.position = Vector3(0.0, 0.34, wz)
+		tire.rotation_degrees = Vector3(0, 0, 90)
+		parent.add_child(tire)
+		var rim := MeshInstance3D.new()
+		var rm := CylinderMesh.new()
+		rm.top_radius = 0.21; rm.bottom_radius = 0.21; rm.height = 0.18
+		rim.mesh = rm
+		rim.material_override = rim_mat
+		rim.position = Vector3(0.0, 0.34, wz)
+		rim.rotation_degrees = Vector3(0, 0, 90)
+		parent.add_child(rim)
+
+	# Chassis, engine block, tank, seat, tail, exhaust, fork & handlebars
+	for part in [
+		[Vector3(0.0, 0.56, 0.0), Vector3(0.24, 0.32, 1.05), frame_mat, Vector3.ZERO],
+		[Vector3(0.0, 0.79, 0.24), Vector3(0.32, 0.22, 0.62), paint_mat, Vector3(-8, 0, 0)],
+		[Vector3(0.0, 0.78, -0.34), Vector3(0.24, 0.13, 0.58), seat_mat, Vector3(4, 0, 0)],
+		[Vector3(0.0, 0.80, -0.78), Vector3(0.22, 0.14, 0.42), paint_mat, Vector3(14, 0, 0)],
+		[Vector3(0.16, 0.42, -0.36), Vector3(0.07, 0.07, 0.82), rim_mat, Vector3(-10, 0, 0)],
+		[Vector3(0.0, 0.64, 0.62), Vector3(0.12, 0.64, 0.10), rim_mat, Vector3(-24, 0, 0)],
+		[Vector3(0.0, 0.96, 0.48), Vector3(0.66, 0.06, 0.06), frame_mat, Vector3.ZERO],
+		[Vector3(0.0, 0.86, 0.66), Vector3(0.18, 0.14, 0.10), head_mat, Vector3.ZERO],
+		[Vector3(0.0, 0.82, -0.98), Vector3(0.16, 0.07, 0.06), tail_mat, Vector3.ZERO],
+	]:
+		var mi := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = part[1]
+		mi.mesh = bm
+		mi.material_override = part[2]
+		mi.position = part[0]
+		mi.rotation_degrees = part[3]
+		parent.add_child(mi)

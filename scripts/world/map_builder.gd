@@ -1226,3 +1226,61 @@ func _attach_weather_particles(target: Node3D) -> void:
 	pm.material = mat
 	cp.mesh = pm
 	target.add_child(cp)
+
+func _spawn_clean_palm(pos: Vector3, scale_f: float = 1.0) -> void:
+	var root := Node3D.new()
+	root.position = pos
+	root.rotation_degrees = Vector3(0, randf() * 360.0, 0)
+	add_child(root)
+
+	# Stone ground planter ring so every palm sits intentionally & never floats
+	var ring := MeshInstance3D.new()
+	var rm := CylinderMesh.new()
+	rm.top_radius = 1.05; rm.bottom_radius = 1.15; rm.height = 0.24
+	ring.mesh = rm
+	ring.material_override = _mat_curb
+	ring.position = Vector3(0, 0.12, 0)
+	root.add_child(ring)
+
+	var trunk_mat := StandardMaterial3D.new()
+	trunk_mat.albedo_color = Color(0.42, 0.28, 0.16)
+	trunk_mat.roughness = 0.92
+	var leaf_dark := StandardMaterial3D.new()
+	leaf_dark.albedo_color = Color(0.18, 0.42, 0.16)
+	leaf_dark.roughness = 0.78
+	var leaf_bright := StandardMaterial3D.new()
+	leaf_bright.albedo_color = Color(0.28, 0.56, 0.20)
+	leaf_bright.roughness = 0.74
+
+	# Gently curved 5-segment trunk rooted below ground (y=-0.1)
+	var top_pos := Vector3.ZERO
+	for seg in range(5):
+		var h_s: float = 1.25 * scale_f
+		var seg_m := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.bottom_radius = (0.30 - float(seg) * 0.032) * scale_f
+		cm.top_radius = (0.27 - float(seg) * 0.032) * scale_f
+		cm.height = h_s
+		seg_m.mesh = cm
+		seg_m.material_override = trunk_mat
+		var bend_x: float = float(seg) * 0.08 * scale_f
+		seg_m.position = Vector3(bend_x, -0.05 + (float(seg) + 0.5) * (h_s * 0.94), 0.0)
+		seg_m.rotation_degrees = Vector3(0, 0, -4.5)
+		root.add_child(seg_m)
+		top_pos = Vector3(bend_x + 0.08 * scale_f, (float(seg) + 1.0) * (h_s * 0.94), 0.0)
+
+	# Two-tier radiating lush palm crown (7 drooping fronds)
+	for i in range(7):
+		var ang := float(i) * (TAU / 7.0)
+		var frond_piv := Node3D.new()
+		frond_piv.position = top_pos
+		frond_piv.rotation = Vector3(0, ang, 0)
+		root.add_child(frond_piv)
+		var frond := MeshInstance3D.new()
+		var fbm := BoxMesh.new()
+		fbm.size = Vector3(0.58 * scale_f, 0.08 * scale_f, 3.0 * scale_f)
+		frond.mesh = fbm
+		frond.material_override = leaf_dark if (i % 2 == 0) else leaf_bright
+		frond.position = Vector3(0, 0.25 * scale_f, 1.38 * scale_f)
+		frond.rotation_degrees = Vector3(24.0 if (i % 2 == 0) else 8.0, 0, 0)
+		frond_piv.add_child(frond)
