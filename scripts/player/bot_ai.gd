@@ -266,15 +266,7 @@ func _physics_process(delta: float) -> void:
 						_play_anim("Walk")
 						if not is_on_floor():
 							velocity.y -= gravity * delta
-						# Smooth visual crouch height (when NOT seated in a vehicle)
-	if _model_root and _seated_vehicle == null:
-		var target_my: float = -0.22 if is_crouching else 0.0
-		var target_sy: float = 0.80 if is_crouching else 1.0
-		_model_root.position.y = lerpf(_model_root.position.y, target_my, minf(1.0, delta * 9.0))
-		_model_root.scale.y = lerpf(_model_root.scale.y, target_sy, minf(1.0, delta * 9.0))
-
-	move_and_slide()
-	_apply_slide_collision_physics(delta)
+						move_and_slide()
 						return
 
 	if not is_on_floor():
@@ -465,7 +457,15 @@ func _physics_process(delta: float) -> void:
 					velocity.z = 0.0
 					_play_anim("ZombieIdle" if is_zombie else "Idle_Gun")
 
+	# Smooth visual crouch height (when NOT seated in a vehicle)
+	if _model_root and _seated_vehicle == null:
+		var target_my: float = -0.22 if is_crouching else 0.0
+		var target_sy: float = 0.80 if is_crouching else 1.0
+		_model_root.position.y = lerpf(_model_root.position.y, target_my, minf(1.0, delta * 9.0))
+		_model_root.scale.y = lerpf(_model_root.scale.y, target_sy, minf(1.0, delta * 9.0))
+
 	move_and_slide()
+	_apply_slide_collision_physics(delta)
 
 func _avoid_wall_ahead(desired_dir: Vector3) -> Vector3:
 	if desired_dir.length_squared() < 0.01:
