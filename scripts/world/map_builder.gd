@@ -1,5 +1,7 @@
 extends Node3D
 
+const ConstructionSiteScript = preload("res://scripts/world/construction_site.gd")
+
 var _player: PlayerController = null
 var _hud: CanvasLayer = null
 var _match_timer_accum: float = 0.0
@@ -9,7 +11,7 @@ var _doors: Dictionary = {} # door_id -> DoorController
 var _next_door_id: int = 0
 var _bomb_ring_mat: StandardMaterial3D = null
 var _bomb_site_pos := Vector3(0, 0.1, -24)
-var _construction: ConstructionSiteManager = null
+var _construction: Node3D = null
 
 var _mat_sand: StandardMaterial3D
 var _mat_road: StandardMaterial3D
@@ -813,8 +815,11 @@ func _spawn_random_loot() -> void:
 		add_child(lp)
 
 func _setup_construction_site() -> void:
-	_construction = ConstructionSiteManager.new()
-	_construction.setup(Vector3(14.0, 0.0, -9.0), _doors)
+	if ConstructionSiteScript == null:
+		return
+	_construction = ConstructionSiteScript.new()
+	if _construction.has_method("setup"):
+		_construction.call("setup", Vector3(14.0, 0.0, -9.0), _doors)
 	add_child(_construction)
 
 func _spawn_new_world_props() -> void:
@@ -998,8 +1003,8 @@ func _on_kill_net(killer_team: String, killer_name: String, victim_name: String)
 	GameState.add_kill(killer_team, killer_name, victim_name)
 
 func _on_build_order_net(plot_id: int, tier: int, buyer_name: String) -> void:
-	if _construction != null and is_instance_valid(_construction):
-		_construction.start_build_order(plot_id, tier, buyer_name)
+	if _construction != null and is_instance_valid(_construction) and _construction.has_method("start_build_order"):
+		_construction.call("start_build_order", plot_id, tier, buyer_name)
 
 func _process(delta: float) -> void:
 	if not GameState.match_active:
@@ -1043,7 +1048,7 @@ func _tick_domination() -> void:
 		var best_n := 0
 		var tie := false
 		for tk in counts.keys():
-			var nv := int(counts[tk])
+			var nv: int = int(counts[tk])
 			if nv > best_n:
 				best_n = nv
 				best_t = str(tk)
@@ -1055,7 +1060,7 @@ func _tick_domination() -> void:
 			z["team"] = best_t
 			var tc := GameState.get_team_color(best_t)
 			mat.albedo_color = Color(tc.r, tc.g, tc.b, 0.45)
-		var ar := "محايد" if z["team"] == "neutral" else GameState.get_team_name(str(z["team"]))
+		var ar: String = "محايد" if str(z["team"]) == "neutral" else GameState.get_team_name(str(z["team"]))
 		status_parts.append("%s: %s" % [z["name"], ar])
 		if active.has(str(z["team"])):
 			GameState.add_zone_point(str(z["team"]))

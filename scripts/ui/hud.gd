@@ -1,5 +1,7 @@
 extends CanvasLayer
 
+const ConstructionSiteScript = preload("res://scripts/world/construction_site.gd")
+
 var player: PlayerController = null
 
 # Top HUD
@@ -174,7 +176,7 @@ func _build_ui() -> void:
 	for ti in range(active_t.size()):
 		if ti == half:
 			hbox.add_child(_lbl_timer)
-		var tname := active_t[ti]
+		var tname: String = str(active_t[ti])
 		var lbl := UITheme.make_label("%s: 0" % GameState.get_team_name(tname), 16, GameState.get_team_color(tname))
 		_score_labels[tname] = lbl
 		hbox.add_child(lbl)
@@ -1069,7 +1071,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif event.index == _look_touch_id:
 			var delta := event.position - _last_look_pos
 			_last_look_pos = event.position
-			player.look_delta(delta.x, delta.y)
+			player.look_delta(clampf(delta.x, -85.0, 85.0), clampf(delta.y, -85.0, 85.0))
 
 func _process(delta: float) -> void:
 	if _toast_timer > 0.0:
@@ -1426,7 +1428,7 @@ func _refresh_shop_items() -> void:
 			var row := HBoxContainer.new()
 			row.add_theme_constant_override("separation", 10)
 			_shop_weapons_box.add_child(row)
-			var lbl := UITheme.make_label("%s  (ضرر: %d | مخزن: %d)" % [str(w["name_ar"]), int(w["damage"]), int(w["mag_size"])], 15, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
+			var lbl: Label = UITheme.make_label("%s  (ضرر: %d | مخزن: %d)" % [str(w["name_ar"]), int(w["damage"]), int(w["mag_size"])], 15, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
 			lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			row.add_child(lbl)
 			var btn := Button.new()
@@ -1453,7 +1455,7 @@ func _refresh_shop_items() -> void:
 			var srow := HBoxContainer.new()
 			srow.add_theme_constant_override("separation", 10)
 			_shop_weapons_box.add_child(srow)
-			var slbl := UITheme.make_label(str(sp["name"]), 15, Color(0.92, 0.94, 0.98), HORIZONTAL_ALIGNMENT_RIGHT)
+			var slbl: Label = UITheme.make_label(str(sp["name"]), 15, Color(0.92, 0.94, 0.98), HORIZONTAL_ALIGNMENT_RIGHT)
 			slbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			srow.add_child(slbl)
 			var sbtn := Button.new()
@@ -1469,16 +1471,16 @@ func _refresh_shop_items() -> void:
 		var info_lbl := UITheme.make_label("اختر نوع البيت ليبدأ العمال بالبناء أمامك فوراً على أقرب أرض جاهزة (تقدر تدخل وتتحصن أنت وأصحابك!)", 14, Color(0.75, 0.92, 1.0), HORIZONTAL_ALIGNMENT_RIGHT)
 		info_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_shop_build_box.add_child(info_lbl)
-		for t in ConstructionSiteManager.TIER_INFO:
+		for t in ConstructionSiteScript.TIER_INFO:
 			var brow := HBoxContainer.new()
 			brow.add_theme_constant_override("separation", 10)
 			_shop_build_box.add_child(brow)
 			var bcol := VBoxContainer.new()
 			bcol.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			brow.add_child(bcol)
-			var bname := UITheme.make_label(str(t["name_ar"]), 16, UITheme.GOLD, HORIZONTAL_ALIGNMENT_RIGHT)
+			var bname: Label = UITheme.make_label(str(t["name_ar"]), 16, UITheme.GOLD, HORIZONTAL_ALIGNMENT_RIGHT)
 			bcol.add_child(bname)
-			var bdesc := UITheme.make_label(str(t["desc_ar"]), 13, Color(0.84, 0.88, 0.94), HORIZONTAL_ALIGNMENT_RIGHT)
+			var bdesc: Label = UITheme.make_label(str(t["desc_ar"]), 13, Color(0.84, 0.88, 0.94), HORIZONTAL_ALIGNMENT_RIGHT)
 			bcol.add_child(bdesc)
 			var bbtn := Button.new()
 			bbtn.custom_minimum_size = Vector2(155, 48)
@@ -1507,6 +1509,22 @@ func _on_order_build_pressed(tier: int) -> void:
 	if nodes.is_empty():
 		GameState.show_toast("موقع البناء غير متاح حالياً", Color(1.0, 0.45, 0.35))
 		return
-	var cm := nodes[0] as ConstructionSiteManager
-	if cm and cm.request_build_by_player(tier):
+	var cm: Node3D = nodes[0] as Node3D
+	if cm and cm.has_method("request_build_by_player") and bool(cm.call("request_build_by_player", tier)):
 		_on_shop_close()
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		_handle_back_action()
+
+func _handle_back_action() -> void:
+	if _shop_panel and _shop_panel.visible:
+		_on_shop_close()
+		return
+	if _bag_panel and _bag_panel.visible:
+		_bag_panel.visible = false
+		return
+	if _pause_panel and _pause_panel.visible:
+		_on_resume_pressed()
+		return
+	_on_pause_pressed()

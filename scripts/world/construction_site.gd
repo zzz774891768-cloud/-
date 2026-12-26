@@ -114,7 +114,7 @@ func start_build_order(plot_id: int, tier: int, buyer_name: String) -> void:
 
 	var lbl: Label3D = p["label"] as Label3D
 	if lbl:
-		lbl.text = "جاري البناء 0%%"
+		lbl.text = "جاري البناء 0%"
 		lbl.modulate = Color(1.0, 0.88, 0.28)
 		lbl.visible = true
 
@@ -374,7 +374,7 @@ func _spawn_step_piece(plot: Dictionary, step: Dictionary) -> void:
 		# Accent GLB trim for rich modular look
 		var gpath: String = str(step.get("glb", ""))
 		if gpath != "" and ResourceLoader.exists(gpath) and stype == "wall":
-			var accent := _place_glb(piece, gpath, Vector3(0, -sz.y * 0.5, 0), Vector3(0, float(step.get("rot", 0.0)), 0), minf(sz.y, 2.8), true, false)
+			var accent: Node3D = _place_glb(piece, gpath, Vector3(0, -sz.y * 0.5, 0), Vector3(0, float(step.get("rot", 0.0)), 0), minf(sz.y, 2.8), true, false)
 			if accent:
 				accent.scale *= Vector3(1.0, 1.0, 1.02)
 	elif stype == "door":
@@ -417,7 +417,8 @@ func _spawn_step_piece(plot: Dictionary, step: Dictionary) -> void:
 	tw.set_trans(Tween.TRANS_BACK)
 	tw.set_ease(Tween.EASE_OUT)
 	tw.tween_property(piece, "scale", Vector3.ONE, 0.28)
-	AudioManager.play_3d("ui_click", piece.global_position, -3.0, randf_range(0.85, 1.15))
+	if piece.is_inside_tree():
+		AudioManager.play_3d("ui_click", piece.global_position, -3.0, randf_range(0.85, 1.15))
 
 func _process(delta: float) -> void:
 	# Build step timer
@@ -516,7 +517,7 @@ func _place_glb(parent: Node3D, path: String, pos: Vector3, rot_deg: Vector3, ta
 	var inst := scn.instantiate() as Node3D
 	if not inst:
 		return null
-	var aabb: AABB
+	var aabb: AABB = AABB()
 	if by_height:
 		aabb = ModelUtils.fit_to_height(inst, target_size, true)
 	else:

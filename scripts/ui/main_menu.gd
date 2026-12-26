@@ -108,7 +108,7 @@ func _build_menu() -> void:
 	var nav_h := HBoxContainer.new()
 	nav_h.add_theme_constant_override("separation", 10)
 	root_v.add_child(nav_h)
-	var tab_titles := ["المعركة", "العتاد والشخصية", "الشبكة (Wi-Fi)", "الإعدادات"]
+	var tab_titles: Array[String] = ["المعركة", "العتاد والشخصية", "الشبكة (Wi-Fi)", "الإعدادات"]
 	for i in range(tab_titles.size()):
 		var tb := Button.new()
 		tb.text = tab_titles[i]
@@ -144,7 +144,7 @@ func _build_menu() -> void:
 		_tab_pages.append(p)
 
 	# Subtle footer credit
-	var credit := UITheme.make_label("تطوير عبدالرحمن الراشدي — 774891768  |  الإصدار v1.8.0", 12, UITheme.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+	var credit := UITheme.make_label("تطوير عبدالرحمن الراشدي — 774891768  |  الإصدار v1.9.1", 12, UITheme.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER)
 	root_v.add_child(credit)
 
 func _build_tab_play() -> Control:
@@ -307,7 +307,7 @@ func _build_tab_lan() -> Control:
 
 	v.add_child(UITheme.make_label("لعب جماعي أوفلاين عبر Wi-Fi أو نقطة الاتصال (Hotspot)", 21, UITheme.GOLD, HORIZONTAL_ALIGNMENT_CENTER))
 	var ips := NetworkManager.get_local_ips()
-	var ip_str := "عنوان جهازك على الشبكة: " + (ips[0] if ips.size() > 0 else "غير متصل بشبكة واي فاي")
+	var ip_str: String = "عنوان جهازك على الشبكة: " + (str(ips[0]) if ips.size() > 0 else "غير متصل بشبكة واي فاي")
 	v.add_child(UITheme.make_label(ip_str, 16, Color(0.55, 0.85, 1.0), HORIZONTAL_ALIGNMENT_CENTER))
 
 	var host_row := HBoxContainer.new()
@@ -386,7 +386,7 @@ func _build_tab_settings() -> Control:
 	nav.add_theme_constant_override("separation", 7)
 	nav_panel.add_child(nav)
 	nav.add_child(UITheme.make_label("أقسام الإعدادات", 17, UITheme.GOLD, HORIZONTAL_ALIGNMENT_CENTER))
-	var category_names := ["الملف الشخصي", "الرسومات والشاشة", "الصوت", "التحكم", "أسلوب اللعب", "الإحصائيات"]
+	var category_names: Array[String] = ["الملف الشخصي", "الرسومات والشاشة", "الصوت", "التحكم", "أسلوب اللعب", "الإحصائيات"]
 	_settings_nav_buttons.clear()
 	for i in range(category_names.size()):
 		var btn := Button.new()
@@ -737,3 +737,8 @@ func _on_lobby_updated(players: Array) -> void:
 	for p in players:
 		var t := str(p.get("team", "blue"))
 		_lobby_box.add_child(UITheme.make_label("• %s — %s" % [str(p.get("name", "لاعب")), GameState.get_team_name(t)], 13, GameState.get_team_color(t)))
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		if _active_tab != 0:
+			_select_tab(0)
