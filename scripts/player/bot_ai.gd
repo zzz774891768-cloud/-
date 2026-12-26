@@ -92,13 +92,13 @@ func _setup_collider_and_model() -> void:
 	if not is_zombie:
 		var sc_var := randf_range(0.92, 1.08)
 		_model_root.scale = Vector3(sc_var, sc_var, sc_var)
-		var helm_palette: Array[Color] = [
-			Color(0.12, 0.24, 0.42), Color(0.18, 0.30, 0.24), Color(0.16, 0.18, 0.22)
-		] if team == "blue" else ([
-			Color(0.38, 0.14, 0.12), Color(0.46, 0.32, 0.18), Color(0.22, 0.16, 0.15)
-		] if team == "red" else [
-			Color(0.24, 0.30, 0.18), Color(0.38, 0.34, 0.20), Color(0.20, 0.22, 0.20)
-		])
+		var helm_palette: Array[Color] = []
+		if team == "blue":
+			helm_palette.assign([Color(0.12, 0.24, 0.42), Color(0.18, 0.30, 0.24), Color(0.16, 0.18, 0.22)])
+		elif team == "red":
+			helm_palette.assign([Color(0.38, 0.14, 0.12), Color(0.46, 0.32, 0.18), Color(0.22, 0.16, 0.15)])
+		else:
+			helm_palette.assign([Color(0.24, 0.30, 0.18), Color(0.38, 0.34, 0.20), Color(0.20, 0.22, 0.20)])
 		var helm_col: Color = helm_palette[randi() % helm_palette.size()]
 		var helm_mat := StandardMaterial3D.new()
 		helm_mat.albedo_color = helm_col
