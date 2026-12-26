@@ -782,7 +782,7 @@ func _build_weapon_wheel(root: Control) -> void:
 	_weapon_wheel.add_child(btn_center_close)
 
 	_wheel_weapon_btns.clear()
-	var total := WeaponData.WEAPONS.size()
+	var total: int = WeaponData.WEAPONS.size()
 	var radius := 98.0
 	for i in range(total):
 		var angle := -PI * 0.5 + (TAU * float(i) / float(maxi(1, total)))
@@ -812,8 +812,8 @@ func _on_weapon_wheel_toggle() -> void:
 func _refresh_weapon_wheel() -> void:
 	for i in range(_wheel_weapon_btns.size()):
 		var b: HudIconButton = _wheel_weapon_btns[i]
-		var owned := GameState.has_weapon(i)
-		var is_cur := (i == _current_weapon_idx)
+		var owned: bool = GameState.has_weapon(i)
+		var is_cur: bool = (i == _current_weapon_idx)
 		if is_cur:
 			b.bg_color = Color(0.76, 0.56, 0.12, 0.86)
 			b.ring_color = Color(1.0, 0.92, 0.36, 1.0)
@@ -1806,12 +1806,12 @@ class SteeringWheelControl extends Control:
 		draw_arc(c, r, 0.0, TAU, 40, Color(0.92, 0.95, 1.0, 0.85), 9.0, true)
 		draw_arc(c, r, 0.0, TAU, 40, Color(0.18, 0.22, 0.28, 0.75), 3.0, true)
 		# Top alignment notch
-		var notch_ang := _angle - PI * 0.5
-		var n_pos := c + Vector2(cos(notch_ang), sin(notch_ang)) * r
+		var notch_ang: float = _angle - PI * 0.5
+		var n_pos: Vector2 = c + Vector2(cos(notch_ang), sin(notch_ang)) * r
 		draw_circle(n_pos, 5.5, Color(0.98, 0.80, 0.22, 0.95))
 		# 3 spokes rotated by _angle
 		for base_a in [0.0, PI, PI * 0.5]:
-			var a := _angle + base_a
+			var a: float = _angle + float(base_a)
 			draw_line(c, c + Vector2(cos(a), sin(a)) * (r - 4.0), Color(0.88, 0.92, 0.98, 0.80), 6.0, true)
 		draw_circle(c, r * 0.28, Color(0.10, 0.14, 0.20, 0.90))
 		draw_arc(c, r * 0.28, 0.0, TAU, 24, Color(0.98, 0.80, 0.22, 0.82), 2.2, true)
