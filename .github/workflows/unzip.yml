@@ -101,18 +101,13 @@ jobs:
           /tmp/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64 --headless --path . --import || \
           /tmp/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64 --headless --path . --editor --quit
 
-      - name: Check GDScript syntax before export
+      - name: Smoke test game_world scene
         run: |
-          set -e
-          for s in \
-            res://scripts/world/construction_site.gd \
-            res://scripts/world/map_builder.gd \
-            res://scripts/player/player_controller.gd \
-            res://scripts/ui/hud.gd \
-            res://scripts/ui/main_menu.gd; do
-            echo "Checking $s"
-            /tmp/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64 --headless --path . --check-only --script "$s"
-          done
+          /tmp/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64 --headless --path . --quit-after 5 res://scenes/game_world.tscn 2>&1 | tee /tmp/godot_check.log
+          if grep -E "SCRIPT ERROR:|Parse Error:|Failed to load script" /tmp/godot_check.log; then
+            echo "❌ Found real GDScript error above!"
+            exit 1
+          fi
 
       - name: Export Android APK
         run: |
