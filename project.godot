@@ -6,8 +6,8 @@ config_version=5
 
 [application]
 
-config/name="الفرقة الحديدية"
-config/description="لعبة تصويب وقتال فرق تكتيكي أوفلاين بالواي فاي مع سيارات وبيوت قابلة للدخول — تطوير عبدالرحمن الراشدي"
+config/name="لعبة الراشدي"
+config/description="لعبة تصويب وقتال تكتيكي بعالم مفتوح موسّع ومنازل قابلة للاستكشاف ومركبات ونظام بقاء وإصابات — Godot 4.3"
 run/main_scene="res://scenes/main_menu.tscn"
 config/features=PackedStringArray("4.3", "GL Compatibility")
 config/icon="res://icon.png"

@@ -1,55 +1,114 @@
 class_name PlayerController
 extends CharacterBody3D
 
-signal stats_changed(hp: int, armor: int, ammo: int, reserve: int, weapon_name: String)
-signal hit_confirmed(killed: bool)
-signal context_changed(prompt_text: String, can_vehicle: bool, can_door: bool, in_vehicle: bool, seat_idx: int)
+signal stats_changed(hp: int, armor: int, energy: int, ammo: int, reserve: int, weapon_name: String, grenades: int, bandages: int, reloading: bool, weapon_idx: int)
+signal hit_confirmed(killed: bool, headshot: bool)
+signal damaged(amount: int)
+signal reload_progress(ratio: float, active: bool)
+signal sniper_scope_changed(active: bool)
+signal streak_achieved(label: String)
+signal context_changed(prompt_text: String, can_vehicle: bool, can_door: bool, can_bomb: bool, in_vehicle: bool, seat_idx: int)
+signal shop_proximity_changed(near_shop: bool)
+signal vehicle_hud_updated(visible: bool, speed_kmh: int, hp: int, max_hp: int)
+signal stealth_changed(is_hidden: bool, label: String)
+signal inventory_changed(medkits: int, bandages: int, drinks: int, repair_kits: int, smokes: int, grenades: int, bleeding: bool)
+signal vehicle_fuel_updated(fuel_pct: int, turbo: bool)
 signal player_died()
+signal survival_changed(hydration: int, hunger: int)
+signal supplies_changed(water_bottles: int, rations: int)
 
 var display_name: String = "أنت"
 var team: String = "blue"
 var max_hp: int = 100
 var hp: int = 100
 var armor: int = 50
+var max_energy: float = 100.0
+var energy: float = 100.0
+var _energy_regen_delay: float = 0.0
+var _last_air_vy: float = 0.0
+var _was_on_floor: bool = true
+
+var grenades: int = 3
+var max_grenades: int = 5
+var bandages: int = 2
+var max_bandages: int = 5
+var medkits: int = 1
+var max_medkits: int = 3
+var energy_drinks: int = 1
+var max_energy_drinks: int = 4
+var repair_kits: int = 1
+var max_repair_kits: int = 3
+var smoke_grenades: int = 1
+var max_smoke_grenades: int = 3
+var water_bottles: int = 2
+var max_water_bottles: int = 5
+var rations: int = 2
+var max_rations: int = 5
+var hydration: float = 100.0
+var hunger: float = 100.0
+var _survival_tick_timer: float = 0.0
+var _survival_damage_timer: float = 0.0
+var is_bleeding: bool = false
+var bleeding_severity: int = 0
+var _bleed_tick_timer: float = 0.0
+var _cover_sources: Dictionary = {}
+var _boost_timer: float = 0.0
 var is_dead: bool = false
 var _respawn_timer: float = 0.0
+var _kill_streak: int = 0
 
 var move_speed: float = 7.2
-var sprint_speed: float = 10.0
+var sprint_speed: float = 10.6
 var jump_velocity: float = 7.2
 var gravity: float = 20.0
 var is_crouching: bool = false
+var is_sprinting: bool = false
+var is_hidden: bool = false
+var in_cover_zone: bool = false
+var is_indoors: bool = false
+var lean_dir: float = 0.0
+var _stealth_timer: float = 0.0
+var _last_stealth_label: String = ""
 var is_ads: bool = false
 var is_firing: bool = false
+var _fire_released: bool = true
+var _aiming_at_enemy: bool = false
 
-# Touch input states fed by HUD
 var move_input: Vector2 = Vector2.ZERO
 var vehicle_throttle: float = 0.0
 var vehicle_steer: float = 0.0
+var vehicle_reverse_mode: bool = false
 
-# Nodes
+var _body_col: CollisionShape3D = null
 var head: Node3D
 var camera: Camera3D
 var weapon_pivot: Node3D
 var current_weapon_node: Node3D = null
 var muzzle_flash: MeshInstance3D = null
+var muzzle_light: OmniLight3D = null
 var _flash_timer: float = 0.0
+var _bob_phase: float = 0.0
+var _shake_amount: float = 0.0
 
-# Weapons state
 var weapon_idx: int = 0
 var mag_ammo: Array[int] = []
 var reserve_ammo: Array[int] = []
 var _fire_cooldown: float = 0.0
 var _reloading: bool = false
 var _reload_timer: float = 0.0
+var _reload_duration: float = 1.5
 var _step_timer: float = 0.0
+var _net_sync_timer: float = 0.0
+var _grenade_cooldown: float = 0.0
+var _stats_emit_timer: float = 0.0
 
-# Vehicle & Door interaction
 var current_vehicle: VehicleController = null
 var current_seat: int = -1
 var _nearby_vehicle: VehicleController = null
 var _nearby_door: DoorController = null
-var spawn_pos: Vector3 = Vector3(0, 1.5, 22)
+var _near_shop: bool = false
+var _near_bomb: bool = false
+var spawn_pos: Vector3 = Vector3(0, 1.5, 24)
 
 func _ready() -> void:
 	add_to_group("players")
@@ -61,44 +120,53 @@ func _ready() -> void:
 	_setup_body()
 	_init_weapons()
 	global_position = spawn_pos
+	NetworkManager.peer_damage_received.connect(_on_peer_damage_received)
 	_emit_stats()
 
 func _setup_body() -> void:
-	var col := CollisionShape3D.new()
+	_body_col = CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()
 	cap.radius = 0.42
 	cap.height = 1.78
-	col.shape = cap
-	col.position = Vector3(0, 0.9, 0)
-	add_child(col)
+	_body_col.shape = cap
+	_body_col.position = Vector3(0, 0.9, 0)
+	add_child(_body_col)
 
 	head = Node3D.new()
 	head.position = Vector3(0, 1.58, 0)
 	add_child(head)
 
 	camera = Camera3D.new()
-	camera.fov = 72.0
+	camera.fov = GameState.fov
 	camera.current = true
 	head.add_child(camera)
 
 	weapon_pivot = Node3D.new()
-	weapon_pivot.position = Vector3(0.32, -0.26, -0.58)
+	weapon_pivot.position = Vector3(0.28, -0.27, -0.52)
 	camera.add_child(weapon_pivot)
 
 	muzzle_flash = MeshInstance3D.new()
 	var sm := SphereMesh.new()
-	sm.radius = 0.1
-	sm.height = 0.2
+	sm.radius = 0.09
+	sm.height = 0.18
 	muzzle_flash.mesh = sm
 	var fm := StandardMaterial3D.new()
 	fm.albedo_color = Color(1.0, 0.85, 0.3)
 	fm.emission_enabled = true
 	fm.emission = Color(1.0, 0.72, 0.15)
-	fm.emission_energy_multiplier = 4.0
+	fm.emission_energy_multiplier = 4.5
 	muzzle_flash.material_override = fm
-	muzzle_flash.position = Vector3(0, 0.04, -0.65)
+	muzzle_flash.position = Vector3(0, 0.04, -0.55)
 	muzzle_flash.visible = false
 	weapon_pivot.add_child(muzzle_flash)
+
+	muzzle_light = OmniLight3D.new()
+	muzzle_light.light_color = Color(1.0, 0.78, 0.32)
+	muzzle_light.light_energy = 3.2
+	muzzle_light.omni_range = 7.0
+	muzzle_light.position = Vector3(0, 0.05, -0.6)
+	muzzle_light.visible = false
+	weapon_pivot.add_child(muzzle_light)
 
 func _init_weapons() -> void:
 	mag_ammo.clear()
@@ -106,11 +174,18 @@ func _init_weapons() -> void:
 	for w in WeaponData.WEAPONS:
 		mag_ammo.append(int(w["mag_size"]))
 		reserve_ammo.append(int(w["reserve_max"]))
-	equip_weapon(GameState.selected_weapon_idx)
+	var start_idx: int = GameState.selected_weapon_idx
+	if not GameState.has_weapon(start_idx):
+		start_idx = 4
+	equip_weapon(start_idx)
 
 func equip_weapon(idx: int) -> void:
-	weapon_idx = clamp(idx, 0, WeaponData.WEAPONS.size() - 1)
+	var target_idx: int = clampi(idx, 0, WeaponData.WEAPONS.size() - 1)
+	if not GameState.has_weapon(target_idx):
+		target_idx = 4
+	weapon_idx = target_idx
 	_reloading = false
+	reload_progress.emit(0.0, false)
 	if current_weapon_node != null:
 		current_weapon_node.queue_free()
 		current_weapon_node = null
@@ -119,37 +194,213 @@ func equip_weapon(idx: int) -> void:
 	if ResourceLoader.exists(mpath):
 		var scene: PackedScene = load(mpath)
 		if scene:
-			var inst := scene.instantiate()
-			var sc: float = float(w["scale"])
-			inst.scale = Vector3.ONE * sc
-			inst.rotation_degrees = Vector3(0, 180, 0)
-			weapon_pivot.add_child(inst)
-			current_weapon_node = inst
+			var inst := scene.instantiate() as Node3D
+			if inst:
+				var desired_len: float = float(w.get("desired_len", 0.56))
+				ModelUtils.fit_to_max_dim(inst, desired_len, true, false)
+				inst.rotation_degrees = Vector3(0, 90, 0)
+				weapon_pivot.add_child(inst)
+				current_weapon_node = inst
+	_update_sniper_scope()
 	_emit_stats()
 
 func next_weapon() -> void:
-	equip_weapon((weapon_idx + 1) % WeaponData.WEAPONS.size())
+	var owned: Array[int] = GameState.get_owned_weapon_indices()
+	if owned.size() <= 1:
+		GameState.show_toast("اجمع أسلحة أو اشترِ من المتجر", Color(1.0, 0.85, 0.35))
+		return
+	var pos: int = owned.find(weapon_idx)
+	var next_i: int = owned[(pos + 1) % owned.size()]
+	equip_weapon(next_i)
 
 func look_delta(dx: float, dy: float) -> void:
 	if is_dead:
 		return
-	var sens := GameState.look_sensitivity * (0.55 if is_ads else 1.0)
+	var sens := GameState.look_sensitivity * (0.48 if is_ads else 1.0)
+	if GameState.aim_assist and _aiming_at_enemy:
+		sens *= 0.58 # Smart magnetic slowdown over enemy!
 	rotate_y(-dx * sens)
-	head.rotation.x = clamp(head.rotation.x - dy * sens, deg_to_rad(-75.0), deg_to_rad(75.0))
+	head.rotation.x = clampf(head.rotation.x - dy * sens, deg_to_rad(-75.0), deg_to_rad(75.0))
 
 func jump() -> void:
 	if current_vehicle != null or is_dead:
 		return
-	if is_on_floor():
+	if is_on_floor() and energy >= 10.0:
+		is_crouching = false
 		velocity.y = jump_velocity
+		_drain_energy(12.0, 0.8)
 
 func toggle_crouch() -> void:
 	if current_vehicle != null:
 		return
 	is_crouching = not is_crouching
+	if is_crouching:
+		is_sprinting = false
+
+func toggle_sprint() -> void:
+	if current_vehicle != null:
+		return
+	if not is_sprinting and energy < 18.0:
+		return
+	is_sprinting = not is_sprinting
+	if is_sprinting:
+		is_crouching = false
 
 func toggle_ads() -> void:
 	is_ads = not is_ads
+	if is_ads:
+		is_sprinting = false
+	_update_sniper_scope()
+
+func use_bandage() -> void:
+	if is_dead or bandages <= 0:
+		return
+	if hp >= max_hp and energy >= max_energy - 2.0 and not is_bleeding:
+		return
+	bandages -= 1
+	var stopped := is_bleeding
+	is_bleeding = false
+	bleeding_severity = 0
+	hp = mini(max_hp, hp + 35)
+	energy = minf(max_energy, energy + 35.0)
+	AudioManager.play("bandage", -1.0)
+	GameState.vibrate(25)
+	streak_achieved.emit("ضمادة: +35 صحة • توقف النزيف!" if stopped else "ضمادة: +35 صحة • +35 طاقة")
+	_emit_stats()
+
+func use_medkit() -> void:
+	if is_dead or medkits <= 0:
+		return
+	if hp >= max_hp and energy >= max_energy - 2.0 and not is_bleeding:
+		return
+	medkits -= 1
+	is_bleeding = false
+	bleeding_severity = 0
+	hp = mini(max_hp, hp + 65)
+	energy = minf(max_energy, energy + 50.0)
+	AudioManager.play("bandage", 0.0, 0.9)
+	GameState.vibrate(35)
+	streak_achieved.emit("حقيبة إسعاف: +65 صحة • توقف النزيف!")
+	_emit_stats()
+
+func use_energy_drink() -> void:
+	if is_dead or energy_drinks <= 0:
+		return
+	energy_drinks -= 1
+	energy = minf(max_energy, energy + 60.0)
+	hp = mini(max_hp, hp + 12)
+	_boost_timer = 10.0
+	AudioManager.play("drink", -1.0)
+	GameState.vibrate(20)
+	streak_achieved.emit("مشروب طاقة: +60 طاقة • نشاط 10ث!")
+	_emit_stats()
+
+func use_water_bottle() -> void:
+	if is_dead or water_bottles <= 0 or hydration >= 98.0:
+		return
+	water_bottles -= 1
+	hydration = minf(100.0, hydration + 55.0)
+	energy = minf(max_energy, energy + 12.0)
+	AudioManager.play("drink", -1.0, 0.9)
+	streak_achieved.emit("ماء: استعادة الترطيب والطاقة")
+	_emit_stats()
+
+func use_ration() -> void:
+	if is_dead or rations <= 0 or hunger >= 98.0:
+		return
+	rations -= 1
+	hunger = minf(100.0, hunger + 50.0)
+	energy = minf(max_energy, energy + 10.0)
+	AudioManager.play("pickup", -2.0, 0.85)
+	streak_achieved.emit("وجبة ميدانية: استعادة التغذية")
+	_emit_stats()
+
+func use_repair_kit() -> void:
+	if is_dead or repair_kits <= 0:
+		return
+	var target_v: VehicleController = current_vehicle if current_vehicle != null else _nearby_vehicle
+	if target_v == null or target_v.is_destroyed:
+		streak_achieved.emit("اقترب من مركبة لإصلاحها!")
+		return
+	repair_kits -= 1
+	target_v.repair_and_refuel(120, 60.0)
+	GameState.vibrate(35)
+	streak_achieved.emit("تم إصلاح المركبة والتزود بالوقود!")
+	_emit_stats()
+
+func throw_smoke_grenade() -> void:
+	if is_dead or smoke_grenades <= 0 or get_tree().current_scene == null:
+		return
+	smoke_grenades -= 1
+	AudioManager.play("smoke_hiss", -1.0)
+	GameState.emit_noise(global_position, 14.0, team)
+	var pos := global_position + (-global_transform.basis.z * 5.0)
+	pos.y = maxf(0.8, pos.y)
+	var cloud := Node3D.new()
+	cloud.position = pos
+	var smat := StandardMaterial3D.new()
+	smat.albedo_color = Color(0.82, 0.84, 0.86, 0.72)
+	smat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	for off in [Vector3.ZERO, Vector3(1.5, 0.4, 0.6), Vector3(-1.4, 0.3, -0.8), Vector3(0.2, 1.3, 0.0)]:
+		var mi := MeshInstance3D.new()
+		var sp := SphereMesh.new()
+		sp.radius = 2.4
+		sp.height = 4.2
+		mi.mesh = sp
+		mi.material_override = smat
+		mi.position = off
+		cloud.add_child(mi)
+	var area := Area3D.new()
+	area.collision_layer = 0
+	area.collision_mask = 2
+	var acol := CollisionShape3D.new()
+	var ashp := SphereShape3D.new()
+	ashp.radius = 4.2
+	acol.shape = ashp
+	area.add_child(acol)
+	var smoke_area_id := area.get_instance_id()
+	area.body_entered.connect(func(b):
+		if b is PlayerController: b.set_cover_zone(true, smoke_area_id)
+	)
+	area.body_exited.connect(func(b):
+		if b is PlayerController: b.set_cover_zone(false, smoke_area_id)
+	)
+	cloud.add_child(area)
+	get_tree().current_scene.add_child(cloud)
+	get_tree().create_timer(10.0).timeout.connect(func():
+		for combatant in get_tree().get_nodes_in_group("players"):
+			if is_instance_valid(combatant):
+				combatant.set_cover_zone(false, smoke_area_id)
+		if is_instance_valid(cloud): cloud.queue_free()
+	)
+	streak_achieved.emit("تم إطلاق قنبلة دخان!")
+	_emit_stats()
+
+func set_vehicle_turbo(active: bool) -> void:
+	if current_vehicle != null and current_seat == 0:
+		current_vehicle.set_turbo(active)
+
+func set_lean(dir: float) -> void:
+	lean_dir = clampf(dir, -1.0, 1.0)
+
+func toggle_lean_left() -> void:
+	lean_dir = 0.0 if lean_dir < -0.5 else -1.0
+
+func toggle_lean_right() -> void:
+	lean_dir = 0.0 if lean_dir > 0.5 else 1.0
+
+func set_cover_zone(inside: bool, source_id: int = -1) -> void:
+	# Track each cover volume independently so leaving smoke cannot cancel a nearby bush/house cover.
+	if inside:
+		_cover_sources[source_id] = true
+	else:
+		_cover_sources.erase(source_id)
+	in_cover_zone = not _cover_sources.is_empty()
+
+func set_firing(active: bool) -> void:
+	is_firing = active
+	if not active:
+		_fire_released = true
 
 func start_reload() -> void:
 	if _reloading or is_dead:
@@ -159,8 +410,158 @@ func start_reload() -> void:
 	if mag_ammo[weapon_idx] >= mag_max or reserve_ammo[weapon_idx] <= 0:
 		return
 	_reloading = true
-	_reload_timer = float(w["reload_time"])
+	_reload_duration = float(w["reload_time"])
+	_reload_timer = _reload_duration
 	AudioManager.play(str(w["sfx_reload"]), -2.0)
+	_emit_stats()
+
+func _drain_energy(amount: float, delay: float = 0.8) -> void:
+	energy = maxf(0.0, energy - amount)
+	_energy_regen_delay = maxf(_energy_regen_delay, delay)
+	if energy <= 4.0 and is_sprinting:
+		is_sprinting = false
+
+func _update_sniper_scope() -> void:
+	var w: Dictionary = WeaponData.WEAPONS[weapon_idx]
+	var show_scope := is_ads and str(w["id"]) == "sniper" and current_vehicle == null
+	sniper_scope_changed.emit(show_scope)
+	weapon_pivot.visible = (not show_scope) and (current_vehicle == null or current_seat != 0)
+
+func throw_grenade() -> void:
+	if is_dead or grenades <= 0 or _grenade_cooldown > 0.0:
+		return
+	if current_vehicle != null and current_seat == 0:
+		return
+	if get_tree().current_scene == null:
+		return
+	grenades -= 1
+	_grenade_cooldown = 1.0
+	GameState.emit_noise(global_position, 22.0, team)
+	_drain_energy(10.0, 0.7)
+	AudioManager.play("ui_click", -3.0, 0.7)
+	GameState.vibrate(30)
+	_emit_stats()
+
+	var g := RigidBody3D.new()
+	g.collision_layer = 8
+	g.collision_mask = 1 | 2 | 4
+	var col := CollisionShape3D.new()
+	var sp := SphereShape3D.new()
+	sp.radius = 0.16
+	col.shape = sp
+	g.add_child(col)
+
+	var mpath := "res://assets/models/weapons/grenade.glb"
+	if ResourceLoader.exists(mpath):
+		var sc: PackedScene = load(mpath)
+		if sc:
+			var inst := sc.instantiate() as Node3D
+			if inst:
+				ModelUtils.fit_to_max_dim(inst, 0.30, true, false)
+				g.add_child(inst)
+
+	get_tree().current_scene.add_child(g)
+	var fwd := -camera.global_transform.basis.z.normalized()
+	g.global_position = camera.global_position + fwd * 0.9 + Vector3(0, 0.1, 0)
+	g.linear_velocity = fwd * 17.5 + Vector3(0, 5.2, 0)
+	g.angular_velocity = Vector3(randf_range(-8, 8), randf_range(-8, 8), randf_range(-8, 8))
+
+	get_tree().create_timer(2.0).timeout.connect(func():
+		if is_instance_valid(g):
+			_detonate_grenade(g.global_position)
+			g.queue_free()
+	)
+
+func _detonate_grenade(pos: Vector3) -> void:
+	AudioManager.play_3d("explosion", pos, 6.0)
+	if global_position.distance_to(pos) < 16.0:
+		_shake_amount = maxf(_shake_amount, 0.14)
+		GameState.vibrate(90)
+	if get_tree().current_scene:
+		var fx := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = 3.5
+		sm.height = 7.0
+		fx.mesh = sm
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = Color(1.0, 0.58, 0.14, 0.78)
+		mat.emission_enabled = true
+		mat.emission = Color(1.0, 0.42, 0.06)
+		mat.emission_energy_multiplier = 4.2
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		fx.material_override = mat
+		get_tree().current_scene.add_child(fx)
+		fx.global_position = pos
+		get_tree().create_timer(0.32).timeout.connect(fx.queue_free)
+
+	var any_hit := false
+	var any_kill := false
+	for c in get_tree().get_nodes_in_group("combatants"):
+		if c is Node3D and is_instance_valid(c):
+			var d := pos.distance_to(c.global_position)
+			if d < 9.0:
+				# Solid cover absorbs the blast; this prevents damage through intact walls.
+				var blast_space := get_world_3d().direct_space_state
+				var blast_origin := pos + Vector3(0, 0.35, 0)
+				var target_point := c.global_position + Vector3(0, 0.9, 0)
+				var blast_query := PhysicsRayQueryParameters3D.create(blast_origin, target_point)
+				blast_query.collision_mask = 1
+				blast_query.exclude = [self]
+				if not blast_space.intersect_ray(blast_query).is_empty():
+					continue
+				var falloff := 1.0 - (d / 9.0)
+				var dmg := int(130.0 * falloff)
+				if c == self:
+					take_damage(int(dmg * 0.45), self)
+				elif ("team" in c and c.team == team):
+					continue
+				elif c.has_method("take_damage_check"):
+					var killed: bool = c.take_damage_check(dmg, self)
+					any_hit = true
+					if killed:
+						any_kill = true
+						_register_kill_streak()
+						var g_is_zombie: bool = ("team" in c and str(c.team) == "zombie")
+						GameState.add_money(60 if g_is_zombie else 100, "قتل بالقنبلة")
+				elif c.has_method("take_damage"):
+					c.take_damage(dmg, self)
+					any_hit = true
+	if any_hit:
+		AudioManager.play("hit_marker", -1.0, 1.25 if any_kill else 1.0)
+		hit_confirmed.emit(any_kill, false)
+
+func _register_kill_streak() -> void:
+	_kill_streak += 1
+	if _kill_streak == 2:
+		streak_achieved.emit("قتل مزدوج! ×2")
+	elif _kill_streak == 3:
+		streak_achieved.emit("ثلاثية نارية! ×3")
+	elif _kill_streak == 5:
+		streak_achieved.emit("لا يُقهر! ×5")
+	elif _kill_streak >= 7 and _kill_streak % 2 == 1:
+		streak_achieved.emit("أسطورة المعركة! ×%d" % _kill_streak)
+
+func _check_crosshair_enemy() -> bool:
+	if current_vehicle != null and current_seat == 0:
+		return false
+	var space := get_world_3d().direct_space_state
+	var origin := camera.global_position
+	var fwd := -camera.global_transform.basis.z.normalized()
+	var w: Dictionary = WeaponData.WEAPONS[weapon_idx]
+	var q := PhysicsRayQueryParameters3D.create(origin, origin + fwd * float(w["range"]))
+	q.exclude = [self]
+	if current_vehicle != null:
+		q.exclude.append(current_vehicle)
+	var hit := space.intersect_ray(q)
+	if hit.size() > 0:
+		var col_obj = hit["collider"]
+		if col_obj != null and col_obj.is_in_group("combatants") and col_obj != self:
+			if "is_dead" in col_obj and col_obj.is_dead:
+				return false
+			if "team" in col_obj and col_obj.team == team:
+				return false
+			return true
+	return false
 
 func _physics_process(delta: float) -> void:
 	if is_dead:
@@ -169,70 +570,260 @@ func _physics_process(delta: float) -> void:
 			respawn()
 		return
 
-	# Handle muzzle flash fade
+	_read_keyboard_fallback()
+
+	if _grenade_cooldown > 0.0:
+		_grenade_cooldown -= delta
+
 	if _flash_timer > 0.0:
 		_flash_timer -= delta
-		if _flash_timer <= 0.0 and muzzle_flash:
-			muzzle_flash.visible = false
+		if _flash_timer <= 0.0:
+			if muzzle_flash: muzzle_flash.visible = false
+			if muzzle_light: muzzle_light.visible = false
 
-	# Smooth ADS FOV & weapon hip/aim position
+	# Smooth camera shake decay
+	if _shake_amount > 0.001:
+		camera.h_offset = randf_range(-_shake_amount, _shake_amount)
+		camera.v_offset = randf_range(-_shake_amount, _shake_amount)
+		_shake_amount = lerpf(_shake_amount, 0.0, 14.0 * delta)
+	else:
+		camera.h_offset = 0.0
+		camera.v_offset = 0.0
+
+	# Smart aim-assist & auto-fire detection
+	_aiming_at_enemy = _check_crosshair_enemy()
+
+	# Smooth ADS / Sprint FOV & weapon bobbing
 	var w: Dictionary = WeaponData.WEAPONS[weapon_idx]
-	var target_fov: float = float(w["ads_fov"]) if is_ads else 72.0
+	var base_fov: float = GameState.fov + (6.0 if (is_sprinting and move_input.length() > 0.1) else 0.0)
+	var target_fov: float = float(w["ads_fov"]) if is_ads else base_fov
 	camera.fov = lerpf(camera.fov, target_fov, 10.0 * delta)
-	var target_wp := Vector3(0.0, -0.17, -0.45) if is_ads else Vector3(0.32, -0.26, -0.58)
+
+	var bob_x := 0.0
+	var bob_y := 0.0
+	if current_vehicle == null and not is_ads:
+		if move_input.length() > 0.1 and is_on_floor():
+			_bob_phase += delta * (13.0 if is_sprinting else 8.8)
+			bob_x = cos(_bob_phase) * 0.016
+			bob_y = absf(sin(_bob_phase)) * 0.016
+		else:
+			_bob_phase += delta * 2.0
+			bob_y = sin(_bob_phase) * 0.004
+
+	var target_wp := Vector3(0.0, -0.17, -0.44) if is_ads else Vector3(0.28 + bob_x, -0.27 + bob_y, -0.52)
 	weapon_pivot.position = weapon_pivot.position.lerp(target_wp, 12.0 * delta)
 
-	# Smooth crouch eye height
-	var target_eye: float = 1.08 if is_crouching else 1.58
+	var target_eye: float = 0.68 if current_vehicle != null else (1.08 if is_crouching else 1.58)
 	head.position.y = lerpf(head.position.y, target_eye, 10.0 * delta)
+	var eff_lean := 0.0 if current_vehicle != null else lean_dir
+	head.position.x = lerpf(head.position.x, eff_lean * 0.44, 11.0 * delta)
+	head.rotation_degrees.z = lerpf(head.rotation_degrees.z, -eff_lean * 8.5, 11.0 * delta)
+	_stealth_timer -= delta
+	if _stealth_timer <= 0.0:
+		_stealth_timer = 0.22
+		_update_stealth_state()
 
-	# Reload timer
+	# Reload progress
 	if _reloading:
 		_reload_timer -= delta
+		var ratio := clampf(1.0 - (_reload_timer / maxf(0.01, _reload_duration)), 0.0, 1.0)
+		reload_progress.emit(ratio, true)
 		if _reload_timer <= 0.0:
 			_finish_reload()
 
-	# Firing cooldown
+	# Firing (manual button OR smart auto-fire when crosshair is on an enemy!)
 	if _fire_cooldown > 0.0:
 		_fire_cooldown -= delta
-	if is_firing and _fire_cooldown <= 0.0 and not _reloading:
+	var is_auto: bool = bool(w.get("auto", true))
+	var manual_pull := is_firing and (is_auto or _fire_released)
+	var auto_pull := GameState.auto_fire and _aiming_at_enemy
+	if (manual_pull or auto_pull) and _fire_cooldown <= 0.0 and not _reloading:
+		_fire_released = false
 		_try_fire()
 
-	# On-foot movement vs inside vehicle
+	# Energy drain & natural regeneration
+	if _energy_regen_delay > 0.0:
+		_energy_regen_delay -= delta
+	if _boost_timer > 0.0:
+		_boost_timer -= delta
+		energy = minf(max_energy, energy + 8.0 * delta)
+	if is_bleeding and not is_dead:
+		_bleed_tick_timer -= delta
+		if _bleed_tick_timer <= 0.0:
+			_bleed_tick_timer = maxf(1.15, 2.2 - float(bleeding_severity) * 0.28)
+			var bleed_damage := 1 + bleeding_severity
+			hp = maxi(0, hp - bleed_damage)
+			energy = maxf(0.0, energy - float(3 + bleeding_severity * 2))
+			AudioManager.play("bleed_tick", -3.0)
+			damaged.emit(bleed_damage)
+			if hp <= 0:
+				_die_raw("نزيف", "red" if team == "blue" else "blue")
+			_emit_stats()
+
+	# Survival supplies are active in the zombie endurance mode. They drain slowly,
+	# while sandstorms increase water consumption and starvation/dehydration weaken the player.
+	if GameState.game_mode == GameState.GameMode.ZOMBIE:
+		_survival_tick_timer += delta
+		if _survival_tick_timer >= 1.0:
+			_survival_tick_timer -= 1.0
+			var water_drain := 0.11 * (1.35 if GameState.weather == 1 else 1.0)
+			hydration = maxf(0.0, hydration - water_drain)
+			hunger = maxf(0.0, hunger - 0.055)
+			if hydration <= 0.0 or hunger <= 0.0:
+				_survival_damage_timer += 1.0
+				if _survival_damage_timer >= 9.0:
+					_survival_damage_timer = 0.0
+					_apply_damage_raw(1, "الجوع والعطش", "environment")
+			else:
+				_survival_damage_timer = 0.0
+			_emit_stats()
+
+	# Movement vs vehicle
 	if current_vehicle != null:
-		weapon_pivot.visible = (current_seat != 0) # Passengers can shoot!
+		weapon_pivot.visible = (current_seat != 0)
 		velocity = Vector3.ZERO
+		if _body_col:
+			_body_col.disabled = true
+		if _energy_regen_delay <= 0.0:
+			energy = minf(max_energy, energy + 15.0 * delta)
+		vehicle_hud_updated.emit(
+			true,
+			int(roundf(absf(current_vehicle.current_speed) * 3.6)),
+			current_vehicle.hp,
+			current_vehicle.max_hp
+		)
+		vehicle_fuel_updated.emit(int(roundf((current_vehicle.fuel / maxf(1.0, current_vehicle.max_fuel)) * 100.0)), current_vehicle.turbo_active)
 	else:
-		weapon_pivot.visible = true
-		if not is_on_floor():
+		_update_sniper_scope()
+		if _body_col:
+			_body_col.disabled = false
+		vehicle_hud_updated.emit(false, 0, 0, 1)
+
+		var on_fl := is_on_floor()
+		if not on_fl:
 			velocity.y -= gravity * delta
-		var speed := move_speed * (0.58 if is_crouching else 1.0)
+			_last_air_vy = velocity.y
+		elif not _was_on_floor:
+			# Realistic fall damage when landing hard from rooftops!
+			if _last_air_vy < -13.5:
+				var fall_dmg := int(clampf((absf(_last_air_vy) - 13.0) * 5.5, 8.0, 55.0))
+				take_damage(fall_dmg, null)
+			_last_air_vy = 0.0
+		_was_on_floor = on_fl
+
+		# Auto-sprint when pushing joystick fully forward
+		var moving := move_input.length() > 0.08
+		if is_sprinting and moving and energy > 0.0:
+			_drain_energy(18.0 * delta, 0.9)
+		elif _energy_regen_delay <= 0.0:
+			var regen_rate := 14.5 if not moving else 7.5
+			if GameState.game_mode == GameState.GameMode.ZOMBIE:
+				if hydration < 25.0: regen_rate *= 0.72
+				if hunger < 25.0: regen_rate *= 0.82
+			energy = minf(max_energy, energy + regen_rate * delta)
+
+		# Fatigue / injury / weather movement penalty.
+		var speed := move_speed
+		if is_crouching:
+			speed *= 0.58
+		elif is_sprinting and energy > 5.0:
+			speed = sprint_speed
+		if energy < 25.0:
+			speed *= 0.78
+		elif hp < 30:
+			speed *= 0.86
+		if is_bleeding:
+			speed *= 1.0 - minf(0.20, float(bleeding_severity) * 0.055)
+		if GameState.weather == 1:
+			speed *= 0.94
+		if GameState.game_mode == GameState.GameMode.ZOMBIE:
+			if hydration < 15.0 or hunger < 15.0: speed *= 0.84
+
 		var dir := (transform.basis * Vector3(move_input.x, 0.0, move_input.y))
 		if dir.length() > 1.0:
 			dir = dir.normalized()
 		if dir.length() > 0.08:
 			velocity.x = dir.x * speed
 			velocity.z = dir.z * speed
-			if is_on_floor():
+			if on_fl:
 				_step_timer -= delta
 				if _step_timer <= 0.0:
-					_step_timer = 0.42 if not is_crouching else 0.58
+					_step_timer = 0.28 if is_sprinting else (0.58 if is_crouching else 0.42)
 					AudioManager.play("footstep", -10.0, randf_range(0.9, 1.12))
 		else:
 			velocity.x = move_toward(velocity.x, 0.0, 24.0 * delta)
 			velocity.z = move_toward(velocity.z, 0.0, 24.0 * delta)
 		move_and_slide()
 
+	# Periodically sync energy bar to HUD
+	_stats_emit_timer += delta
+	if _stats_emit_timer >= 0.12:
+		_stats_emit_timer = 0.0
+		_emit_stats()
+
+	if GameState.is_multiplayer:
+		_net_sync_timer += delta
+		if _net_sync_timer >= 0.066:
+			_net_sync_timer = 0.0
+			NetworkManager.broadcast_player_state(global_position, rotation.y, hp, team, display_name)
+
 	_update_context_interactions()
+
+func _read_keyboard_fallback() -> void:
+	var kb := Vector2.ZERO
+	if Input.is_physical_key_pressed(KEY_W): kb.y -= 1.0
+	if Input.is_physical_key_pressed(KEY_S): kb.y += 1.0
+	if Input.is_physical_key_pressed(KEY_A): kb.x -= 1.0
+	if Input.is_physical_key_pressed(KEY_D): kb.x += 1.0
+	if kb.length() > 0.01:
+		move_input = kb.normalized()
+		vehicle_throttle = -kb.y
+		vehicle_steer = kb.x
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if is_dead:
+		return
+	if event is InputEventKey and event.pressed and not event.echo:
+		match event.keycode:
+			KEY_SPACE: jump()
+			KEY_R: start_reload()
+			KEY_G: throw_grenade()
+			KEY_B: throw_smoke_grenade()
+			KEY_H: use_bandage()
+			KEY_J: use_medkit()
+			KEY_K: use_water_bottle()
+			KEY_N: use_ration()
+			KEY_C: toggle_crouch()
+			KEY_Q: toggle_lean_left()
+			KEY_V: toggle_lean_right()
+			KEY_SHIFT: toggle_sprint()
+			KEY_E, KEY_F:
+				if _near_bomb: interact_bomb()
+				elif _nearby_door: interact_door()
+				else: interact_vehicle()
+			KEY_TAB: switch_vehicle_seat()
+			KEY_T: honk_vehicle()
+			KEY_X: toggle_vehicle_reverse()
+			KEY_1: equip_weapon(0)
+			KEY_2: equip_weapon(1)
+			KEY_3: equip_weapon(2)
+			KEY_4: equip_weapon(3)
+			KEY_5: equip_weapon(4)
+	elif event is InputEventKey and not event.pressed:
+		if event.keycode in [KEY_W, KEY_S, KEY_A, KEY_D]:
+			move_input = Vector2.ZERO
+			vehicle_throttle = 0.0
+			vehicle_steer = 0.0
 
 func _update_context_interactions() -> void:
 	_nearby_vehicle = null
 	_nearby_door = null
+	_near_bomb = false
 	var prompt := ""
 	if current_vehicle != null:
 		var seat_txt := "السائق" if current_seat == 0 else "راكب %d" % current_seat
 		prompt = "%s — %s" % [current_vehicle.display_name_ar, seat_txt]
-		context_changed.emit(prompt, false, false, true, current_seat)
+		context_changed.emit(prompt, false, false, false, true, current_seat)
 		return
 
 	var best_v_dist := 4.8
@@ -243,7 +834,7 @@ func _update_context_interactions() -> void:
 				best_v_dist = d
 				_nearby_vehicle = v
 
-	var best_d_dist := 3.2
+	var best_d_dist := 3.4
 	for dr in get_tree().get_nodes_in_group("doors"):
 		if dr is DoorController:
 			var d := global_position.distance_to(dr.global_position)
@@ -251,38 +842,103 @@ func _update_context_interactions() -> void:
 				best_d_dist = d
 				_nearby_door = dr
 
-	if _nearby_vehicle != null:
+	if GameState.game_mode == GameState.GameMode.BOMB:
+		var bomb_nodes := get_tree().get_nodes_in_group("bomb_site")
+		if bomb_nodes.size() > 0 and bomb_nodes[0] is Node3D:
+			if global_position.distance_to((bomb_nodes[0] as Node3D).global_position) < 4.0:
+				_near_bomb = true
+
+	if _near_bomb:
+		if GameState.bomb_state == "idle":
+			prompt = "موقع القنبلة — جاهز للزرع"
+		elif GameState.bomb_state == "planted":
+			prompt = "القنبلة مزروعة! (%.0f ث) — إبطال" % GameState.bomb_time_left
+	elif _nearby_vehicle != null:
 		prompt = "ركوب: %s" % _nearby_vehicle.display_name_ar
 	elif _nearby_door != null:
 		prompt = "إغلاق الباب" if _nearby_door.is_open else "فتح الباب"
-	context_changed.emit(prompt, _nearby_vehicle != null, _nearby_door != null, false, -1)
+	var near_s := false
+	for sh in get_tree().get_nodes_in_group("shop_hub"):
+		if sh is Node3D and global_position.distance_to(sh.global_position) < 9.0:
+			near_s = true
+			break
+	if near_s != _near_shop:
+		_near_shop = near_s
+		shop_proximity_changed.emit(_near_shop)
+	if near_s and prompt == "":
+		prompt = "اضغط متجر لشراء أسلحة أو طلب عمال بناء"
+	context_changed.emit(prompt, _nearby_vehicle != null, _nearby_door != null, _near_bomb, false, -1)
+
+func interact_bomb() -> void:
+	if _near_bomb and get_tree().current_scene and get_tree().current_scene.has_method("trigger_bomb_interact"):
+		get_tree().current_scene.trigger_bomb_interact(team)
 
 func interact_vehicle() -> void:
 	if current_vehicle != null:
 		var exit_pos := current_vehicle.exit_seat(self)
 		current_vehicle = null
 		current_seat = -1
+		vehicle_reverse_mode = false
+		if _body_col:
+			_body_col.disabled = false
 		global_position = exit_pos
+		_update_sniper_scope()
 		return
 	if _nearby_vehicle != null:
 		var seat := _nearby_vehicle.try_enter(self)
 		if seat != -1:
 			current_vehicle = _nearby_vehicle
 			current_seat = seat
+			vehicle_reverse_mode = false
 			vehicle_throttle = 0.0
 			vehicle_steer = 0.0
+			is_crouching = false
+			is_sprinting = false
+			is_ads = false
+			_update_sniper_scope()
 
 func switch_vehicle_seat() -> void:
 	if current_vehicle != null:
 		current_seat = current_vehicle.switch_seat(self)
+		vehicle_reverse_mode = false
+
+func toggle_vehicle_reverse() -> void:
+	if current_vehicle == null or current_seat != 0:
+		return
+	vehicle_reverse_mode = not vehicle_reverse_mode
+	AudioManager.play("ui_click", -5.0, 0.85 if vehicle_reverse_mode else 1.05)
+	streak_achieved.emit("تم تعشيق ترس الرجوع" if vehicle_reverse_mode else "تم تعشيق السير الأمامي")
 
 func honk_vehicle() -> void:
 	if current_vehicle != null:
 		current_vehicle.honk()
 
+func _update_stealth_state() -> void:
+	if current_vehicle != null:
+		is_hidden = false
+		if _last_stealth_label != "مكشوف (مركبة)":
+			_last_stealth_label = "مكشوف (مركبة)"
+			stealth_changed.emit(false, _last_stealth_label)
+		return
+	var space := get_world_3d().direct_space_state
+	var rq := PhysicsRayQueryParameters3D.create(global_position + Vector3(0, 1.4, 0), global_position + Vector3(0, 5.2, 0))
+	rq.collision_mask = 1
+	rq.exclude = [self]
+	is_indoors = not space.intersect_ray(rq).is_empty()
+	var moving_fast := Vector2(velocity.x, velocity.z).length() > 6.0
+	var hidden_now := (in_cover_zone and not is_firing) or (is_crouching and is_indoors and not is_firing) or (is_crouching and not moving_fast and GameState.time_of_day == 2 and not is_firing)
+	is_hidden = hidden_now
+	var lbl := "متخفّي (ساتر)" if in_cover_zone and not is_firing else ("متخفّي (داخل بيت)" if hidden_now and is_indoors else ("متخفّي (ظلام)" if hidden_now else ("حذر (منحني)" if is_crouching else "ظاهر")))
+	if lbl != _last_stealth_label:
+		_last_stealth_label = lbl
+		stealth_changed.emit(is_hidden, lbl)
+
 func interact_door() -> void:
 	if _nearby_door != null:
-		_nearby_door.toggle()
+		if is_sprinting:
+			_nearby_door.kick_open(team)
+		else:
+			_nearby_door.toggle(team, false)
 
 func get_vehicle_input() -> Vector2:
 	return Vector2(vehicle_steer, vehicle_throttle)
@@ -290,45 +946,54 @@ func get_vehicle_input() -> Vector2:
 func force_eject_from_vehicle(exit_pos: Vector3) -> void:
 	current_vehicle = null
 	current_seat = -1
+	vehicle_reverse_mode = false
+	if _body_col:
+		_body_col.disabled = false
 	global_position = exit_pos
 
 func _finish_reload() -> void:
 	_reloading = false
+	reload_progress.emit(1.0, false)
 	var w: Dictionary = WeaponData.WEAPONS[weapon_idx]
 	var mag_max: int = int(w["mag_size"])
 	var need: int = mag_max - mag_ammo[weapon_idx]
-	var take: int = min(need, reserve_ammo[weapon_idx])
+	var take: int = mini(need, reserve_ammo[weapon_idx])
 	mag_ammo[weapon_idx] += take
 	reserve_ammo[weapon_idx] -= take
 	_emit_stats()
 
 func _try_fire() -> void:
-	# Drivers cannot fire while steering
 	if current_vehicle != null and current_seat == 0:
 		return
 	var w: Dictionary = WeaponData.WEAPONS[weapon_idx]
 	if mag_ammo[weapon_idx] <= 0:
-		start_reload()
+		if GameState.auto_reload:
+			start_reload()
 		return
 	mag_ammo[weapon_idx] -= 1
+	GameState.emit_noise(global_position, 34.0 if str(w["name_ar"]).contains("قناص") else 28.0, team)
 	_fire_cooldown = float(w["fire_rate"])
 	AudioManager.play(str(w["sfx_shot"]), -1.5, randf_range(0.95, 1.06))
-	if muzzle_flash:
-		muzzle_flash.visible = true
-		_flash_timer = 0.055
-	# Subtle kick
-	head.rotation.x = clamp(head.rotation.x + float(w["recoil"]) * (0.55 if is_ads else 1.0), deg_to_rad(-75.0), deg_to_rad(75.0))
+	GameState.vibrate(16)
+	if muzzle_flash: muzzle_flash.visible = true
+	if muzzle_light: muzzle_light.visible = true
+	_flash_timer = 0.055
+	var rec := float(w["recoil"]) * (0.50 if is_ads else 1.0)
+	head.rotation.x = clampf(head.rotation.x + rec, deg_to_rad(-75.0), deg_to_rad(75.0))
+	_shake_amount = maxf(_shake_amount, rec * 1.25)
 
 	var space := get_world_3d().direct_space_state
 	var origin := camera.global_position
 	var fwd := -camera.global_transform.basis.z.normalized()
 	var pellets: int = int(w["pellets"])
-	var spread: float = float(w["spread"]) * (0.35 if is_ads else 1.0)
+	var spread: float = float(w["spread"]) * (0.28 if is_ads else 1.0)
 	var rng_dist: float = float(w["range"])
-	var dmg: int = int(w["damage"])
+	var base_dmg: int = int(w["damage"])
 
 	var any_hit := false
 	var any_kill := false
+	var any_headshot := false
+	var tracer_end := origin + fwd * minf(rng_dist, 75.0)
 	for p in range(pellets):
 		var dir := (fwd + Vector3(randf_range(-spread, spread), randf_range(-spread, spread), randf_range(-spread, spread))).normalized()
 		var q := PhysicsRayQueryParameters3D.create(origin, origin + dir * rng_dist)
@@ -337,25 +1002,73 @@ func _try_fire() -> void:
 			q.exclude.append(current_vehicle)
 		var res := space.intersect_ray(q)
 		if res.size() > 0:
+			var hit_pos: Vector3 = res["position"]
+			tracer_end = hit_pos
 			var col_obj = res["collider"]
 			if col_obj != null and col_obj.has_method("take_damage"):
 				var was_enemy := true
 				if "team" in col_obj and col_obj.team == team:
 					was_enemy = false
 				if was_enemy:
+					# Headshots apply consistently to bots and networked human players.
+					var is_hs := col_obj is Node3D and col_obj.is_in_group("combatants") and (hit_pos.y - col_obj.global_position.y >= 1.34)
+					var range_factor := clampf(1.0 - maxf(0.0, origin.distance_to(hit_pos) - rng_dist * 0.42) / maxf(1.0, rng_dist * 1.35), 0.58, 1.0)
+					var dmg := maxi(1, int(roundf(float(base_dmg) * range_factor * (2.0 if is_hs else 1.0))))
 					var killed := false
 					if col_obj.has_method("take_damage_check"):
 						killed = col_obj.take_damage_check(dmg, self)
 					else:
 						col_obj.take_damage(dmg, self)
 					any_hit = true
+					if is_hs:
+						any_headshot = true
 					if killed:
 						any_kill = true
-			_spawn_impact_dot(res["position"])
+						var f_is_zombie: bool = ("team" in col_obj and str(col_obj.team) == "zombie")
+						if is_hs:
+							GameState.match_headshots += 1
+							GameState.total_headshots += 1
+							streak_achieved.emit("إصابة رأسية! ×2")
+							GameState.add_money(110 if f_is_zombie else 150, "إصابة رأسية!")
+						else:
+							_register_kill_streak()
+							GameState.add_money(60 if f_is_zombie else 100, "قتل زومبي" if f_is_zombie else "قتل عدو")
+			_spawn_impact_dot(hit_pos)
+	if muzzle_flash:
+		_spawn_tracer(muzzle_flash.global_position, tracer_end)
+	if GameState.is_multiplayer:
+		NetworkManager.broadcast_shot(muzzle_flash.global_position if muzzle_flash else origin, tracer_end)
 	if any_hit:
-		AudioManager.play("hit_marker", -1.0, 1.25 if any_kill else 1.0)
-		hit_confirmed.emit(any_kill)
+		AudioManager.play("hit_marker", -1.0, 1.35 if any_headshot else (1.2 if any_kill else 1.0))
+		hit_confirmed.emit(any_kill, any_headshot)
+		if any_kill:
+			GameState.vibrate(55)
 	_emit_stats()
+
+func _spawn_tracer(start_p: Vector3, end_p: Vector3) -> void:
+	if get_tree().current_scene == null:
+		return
+	var dist := start_p.distance_to(end_p)
+	if dist < 0.8:
+		return
+	var mesh := MeshInstance3D.new()
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 0.012
+	cyl.bottom_radius = 0.012
+	cyl.height = minf(dist, 55.0)
+	mesh.mesh = cyl
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(1.0, 0.90, 0.45, 0.72)
+	mat.emission_enabled = true
+	mat.emission = Color(1.0, 0.78, 0.25)
+	mat.emission_energy_multiplier = 3.0
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mesh.material_override = mat
+	get_tree().current_scene.add_child(mesh)
+	mesh.global_position = (start_p + end_p) * 0.5
+	mesh.look_at(end_p, Vector3.UP)
+	mesh.rotate_object_local(Vector3.RIGHT, PI * 0.5)
+	get_tree().create_timer(0.05).timeout.connect(mesh.queue_free)
 
 func _spawn_impact_dot(pos: Vector3) -> void:
 	if get_tree().current_scene == null:
@@ -372,34 +1085,63 @@ func _spawn_impact_dot(pos: Vector3) -> void:
 	dot.material_override = mat
 	get_tree().current_scene.add_child(dot)
 	dot.global_position = pos
-	get_tree().create_timer(0.18).timeout.connect(dot.queue_free)
+	get_tree().create_timer(0.16).timeout.connect(dot.queue_free)
+
+func _on_peer_damage_received(target_peer_id: int, amount: int, attacker_name: String, attacker_team: String) -> void:
+	if target_peer_id == NetworkManager.get_my_peer_id():
+		_apply_damage_raw(amount, attacker_name, attacker_team)
 
 func take_damage(amount: int, attacker: Node = null) -> void:
+	var k_name := "سقوط مرتفع" if attacker == null else "العدو"
+	var k_team := "red" if team == "blue" else "blue"
+	if attacker != null and "display_name" in attacker:
+		k_name = str(attacker.display_name)
+	if attacker != null and "team" in attacker:
+		k_team = str(attacker.team)
+	_apply_damage_raw(amount, k_name, k_team)
+
+func _apply_damage_raw(amount: int, attacker_name: String, attacker_team: String) -> void:
 	if is_dead or GameState.game_mode == GameState.GameMode.FREE_ROAM:
 		return
 	var rem := amount
 	if armor > 0:
-		var absorb: int = min(armor, int(rem * 0.6))
+		var absorb: int = mini(armor, int(rem * 0.6))
 		armor -= absorb
 		rem -= absorb
 	hp -= rem
+	# REALISTIC: Taking a hit directly drains player Energy/Stamina and can cause Bleeding!
+	_drain_energy(float(amount) * 0.65, 1.3)
+	var bleed_chance := (0.32 if armor <= 0 else 0.10)
+	if not is_bleeding and amount >= 10 and randf() < bleed_chance:
+		is_bleeding = true
+		bleeding_severity = clampi(int(amount / 22), 1, 3)
+		_bleed_tick_timer = 1.8
+		streak_achieved.emit("إصابة خطيرة: نزيف بدرجة %d — استخدم ضمادة" % bleeding_severity)
+	_shake_amount = maxf(_shake_amount, 0.05)
+	GameState.vibrate(45)
+	damaged.emit(amount)
 	if hp <= 0:
 		hp = 0
-		_die(attacker)
+		_die_raw(attacker_name, attacker_team)
 	_emit_stats()
 
-func _die(attacker: Node = null) -> void:
+func _die_raw(k_name: String, k_team: String) -> void:
 	is_dead = true
+	_kill_streak = 0
 	_respawn_timer = 3.0
+	is_firing = false
+	is_ads = false
+	_update_sniper_scope()
 	GameState.total_deaths += 1
+	GameState.match_deaths += 1
 	if current_vehicle != null:
-		force_eject_from_vehicle(global_position + Vector3(0, 1.0, 0))
-	var k_team := "red" if team == "blue" else "blue"
-	var k_name := "العدو"
-	if attacker != null and "team" in attacker:
-		k_team = str(attacker.team)
-	if attacker != null and "display_name" in attacker:
-		k_name = str(attacker.display_name)
+		var exit_p := current_vehicle.exit_seat(self)
+		current_vehicle = null
+		current_seat = -1
+		vehicle_reverse_mode = false
+		global_position = exit_p
+	if _body_col:
+		_body_col.disabled = false
 	GameState.add_kill(k_team, k_name, display_name)
 	player_died.emit()
 
@@ -407,30 +1149,157 @@ func respawn() -> void:
 	is_dead = false
 	hp = max_hp
 	armor = 50
+	energy = max_energy
+	grenades = maxi(grenades, 2)
+	bandages = maxi(bandages, 2)
+	medkits = maxi(medkits, 1)
+	energy_drinks = maxi(energy_drinks, 1)
+	is_bleeding = false
+	bleeding_severity = 0
+	_bleed_tick_timer = 0.0
+	_boost_timer = 0.0
+	if _body_col:
+		_body_col.disabled = false
 	global_position = spawn_pos + Vector3(randf_range(-2.0, 2.0), 0.2, randf_range(-2.0, 2.0))
 	_init_weapons()
 	_emit_stats()
 
 func apply_pickup(kind: String) -> bool:
 	if kind == "medkit":
-		if hp >= max_hp:
+		if hp >= max_hp and energy >= max_energy - 2.0 and bandages >= max_bandages and medkits >= max_medkits:
 			return false
-		hp = min(max_hp, hp + 45)
+		hp = mini(max_hp, hp + 45)
+		energy = minf(max_energy, energy + 40.0)
+		bandages = mini(max_bandages, bandages + 1)
+		medkits = mini(max_medkits, medkits + 1)
+		is_bleeding = false
+		bleeding_severity = 0
+		_emit_stats()
+		return true
+	elif kind == "water":
+		if water_bottles >= max_water_bottles:
+			return false
+		water_bottles += 1
+		_emit_stats()
+		return true
+	elif kind == "ration":
+		if rations >= max_rations:
+			return false
+		rations += 1
+		_emit_stats()
+		return true
+	elif kind == "energy_drink":
+		if energy_drinks >= max_energy_drinks and energy >= max_energy - 2.0:
+			return false
+		energy_drinks = mini(max_energy_drinks, energy_drinks + 1)
+		energy = minf(max_energy, energy + 25.0)
+		_emit_stats()
+		return true
+	elif kind == "repair_kit":
+		if repair_kits >= max_repair_kits:
+			return false
+		repair_kits = mini(max_repair_kits, repair_kits + 1)
 		_emit_stats()
 		return true
 	elif kind == "armor":
-		if armor >= 100:
-			return false
-		armor = min(100, armor + 50)
+		if armor >= 100: return false
+		armor = mini(100, armor + 50)
+		_emit_stats()
+		return true
+	elif kind == "grenade":
+		if grenades >= max_grenades: return false
+		grenades = mini(max_grenades, grenades + 2)
 		_emit_stats()
 		return true
 	elif kind == "ammo":
 		var w: Dictionary = WeaponData.WEAPONS[weapon_idx]
-		reserve_ammo[weapon_idx] = min(int(w["reserve_max"]), reserve_ammo[weapon_idx] + int(w["mag_size"]) * 2)
+		var rmax: int = int(w["reserve_max"])
+		if reserve_ammo[weapon_idx] >= rmax: return false
+		reserve_ammo[weapon_idx] = mini(rmax, reserve_ammo[weapon_idx] + int(w["mag_size"]) * 2)
+		_emit_stats()
+		return true
+	elif kind == "cash":
+		var amounts := [75, 100, 125, 150, 200]
+		var reward: int = int(amounts[randi() % amounts.size()])
+		GameState.add_money(reward, "حزمة نقود!")
+		return true
+	elif kind.begins_with("weapon_"):
+		var wid: String = kind.trim_prefix("weapon_")
+		var wi: int = WeaponData.find_index_by_id(wid)
+		if wi >= 0:
+			var winfo: Dictionary = WeaponData.WEAPONS[wi]
+			var newly: bool = GameState.unlock_weapon(wi)
+			mag_ammo[wi] = int(winfo["mag_size"])
+			reserve_ammo[wi] = int(winfo["reserve_max"])
+			if newly:
+				equip_weapon(wi)
+				GameState.show_toast("غنيمة سلاح: " + str(winfo["name_ar"]), Color(0.35, 0.92, 1.0))
+			else:
+				GameState.add_money(65, "ذخيرة " + str(winfo["name_ar"]))
+			_emit_stats()
+			return true
+	return false
+
+func buy_shop_supply(item_key: String) -> bool:
+	if item_key == "ammo":
+		if not GameState.spend_money(50, "شراء ذخيرة"):
+			return false
+		var wi: int = weapon_idx
+		var winfo: Dictionary = WeaponData.WEAPONS[wi]
+		mag_ammo[wi] = int(winfo["mag_size"])
+		reserve_ammo[wi] = int(winfo["reserve_max"])
+		GameState.show_toast("تمت تعبئة الذخيرة بالكامل!", Color(0.45, 1.0, 0.55))
+		AudioManager.play("pickup", -1.0)
+		_emit_stats()
+		return true
+	elif item_key == "medkit":
+		if not GameState.spend_money(80, "شراء حقيبة إسعاف"):
+			return false
+		hp = mini(max_hp, hp + 50)
+		medkits = mini(max_medkits, medkits + 1)
+		is_bleeding = false
+		GameState.show_toast("تم شراء حقيبة إسعاف", Color(0.45, 1.0, 0.55))
+		AudioManager.play("pickup", -1.0)
+		_emit_stats()
+		return true
+	elif item_key == "armor":
+		if not GameState.spend_money(100, "شراء درع"):
+			return false
+		armor = mini(100, armor + 60)
+		GameState.show_toast("تم تجهيز الدرع (+60)", Color(0.40, 0.82, 1.0))
+		AudioManager.play("pickup", -1.0)
+		_emit_stats()
+		return true
+	elif item_key == "grenade":
+		if not GameState.spend_money(75, "شراء قنابل"):
+			return false
+		grenades = mini(max_grenades, grenades + 2)
+		GameState.show_toast("تم شراء قنبلتين يدويتين", Color(1.0, 0.65, 0.25))
+		AudioManager.play("pickup", -1.0)
+		_emit_stats()
+		return true
+	elif item_key == "repair":
+		if not GameState.spend_money(90, "شراء عدة إصلاح"):
+			return false
+		repair_kits = mini(max_repair_kits, repair_kits + 1)
+		GameState.show_toast("تم شراء عدة إصلاح للمركبات", Color(0.35, 0.95, 0.95))
+		AudioManager.play("pickup", -1.0)
 		_emit_stats()
 		return true
 	return false
 
+func on_weapon_purchased(w_idx: int) -> void:
+	var wi: int = clampi(w_idx, 0, WeaponData.WEAPONS.size() - 1)
+	var winfo: Dictionary = WeaponData.WEAPONS[wi]
+	mag_ammo[wi] = int(winfo["mag_size"])
+	reserve_ammo[wi] = int(winfo["reserve_max"])
+	equip_weapon(wi)
+	AudioManager.play("pickup", -1.0)
+	_emit_stats()
+
 func _emit_stats() -> void:
 	var w: Dictionary = WeaponData.WEAPONS[weapon_idx]
-	stats_changed.emit(hp, armor, mag_ammo[weapon_idx], reserve_ammo[weapon_idx], str(w["name_ar"]))
+	stats_changed.emit(hp, armor, int(roundf(energy)), mag_ammo[weapon_idx], reserve_ammo[weapon_idx], str(w["name_ar"]), grenades, bandages, _reloading, weapon_idx)
+	inventory_changed.emit(medkits, bandages, energy_drinks, repair_kits, smoke_grenades, grenades, is_bleeding)
+	survival_changed.emit(int(roundf(hydration)), int(roundf(hunger)))
+	supplies_changed.emit(water_bottles, rations)

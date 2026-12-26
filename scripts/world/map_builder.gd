@@ -3,7 +3,13 @@ extends Node3D
 var _player: PlayerController = null
 var _hud: CanvasLayer = null
 var _match_timer_accum: float = 0.0
-var _dom_zones: Array = [] # {pos, team, ring}
+var _dom_zones: Array = [] # {pos, team, mat, name}
+var _remote_players: Dictionary = {} # peer_id -> RemotePlayer
+var _doors: Dictionary = {} # door_id -> DoorController
+var _next_door_id: int = 0
+var _bomb_ring_mat: StandardMaterial3D = null
+var _bomb_site_pos := Vector3(0, 0.1, -24)
+var _construction: ConstructionSiteManager = null
 
 var _mat_sand: StandardMaterial3D
 var _mat_road: StandardMaterial3D
@@ -11,29 +17,46 @@ var _mat_tile: StandardMaterial3D
 var _mat_wall: StandardMaterial3D
 var _mat_roof: StandardMaterial3D
 var _mat_curb: StandardMaterial3D
+var _mat_stripe: StandardMaterial3D
 
 func _ready() -> void:
 	GameState.reset_match()
 	_init_materials()
 	_setup_environment()
 	_build_ground_and_roads()
+	_build_district_roads()
+	_build_street_lights()
+	_build_map_backdrop()
 	_build_enterable_houses()
 	_build_scenic_town_and_cover()
+	_build_cover_bushes_and_beacons()
 	_spawn_vehicles()
+	_spawn_new_world_props()
+	_setup_construction_site()
 	_spawn_pickups()
 	_setup_mode_objects()
 	_spawn_player_and_hud()
 	_spawn_ai_fighters()
+	_setup_multiplayer_hooks()
 
 func _init_materials() -> void:
-	_mat_sand = _tex_mat("res://assets/textures/desert_sand.png", Vector3(24, 24, 1), Color(1, 1, 1))
+	if GameState.selected_map == 1:
+		# Urban concrete tint for Mini City map
+		_mat_sand = _tex_mat("res://assets/textures/plaster_wall.png", Vector3(28, 28, 1), Color(0.58, 0.60, 0.64))
+		_mat_wall = _tex_mat("res://assets/textures/plaster_wall.png", Vector3(2, 1.5, 1), Color(0.84, 0.85, 0.88))
+		_mat_roof = StandardMaterial3D.new()
+		_mat_roof.albedo_color = Color(0.38, 0.40, 0.44)
+	else:
+		_mat_sand = _tex_mat("res://assets/textures/desert_sand.png", Vector3(24, 24, 1), Color(1, 1, 1))
+		_mat_wall = _tex_mat("res://assets/textures/plaster_wall.png", Vector3(2, 1.5, 1), Color(1, 1, 1))
+		_mat_roof = StandardMaterial3D.new()
+		_mat_roof.albedo_color = Color(0.66, 0.56, 0.42)
 	_mat_road = _tex_mat("res://assets/textures/asphalt_road.png", Vector3(1, 16, 1), Color(1, 1, 1))
 	_mat_tile = _tex_mat("res://assets/textures/tile_floor.png", Vector3(4, 4, 1), Color(1, 1, 1))
-	_mat_wall = _tex_mat("res://assets/textures/plaster_wall.png", Vector3(2, 1.5, 1), Color(1, 1, 1))
-	_mat_roof = StandardMaterial3D.new()
-	_mat_roof.albedo_color = Color(0.66, 0.56, 0.42)
 	_mat_curb = StandardMaterial3D.new()
 	_mat_curb.albedo_color = Color(0.76, 0.72, 0.64)
+	_mat_stripe = StandardMaterial3D.new()
+	_mat_stripe.albedo_color = Color(0.95, 0.88, 0.68)
 
 func _tex_mat(path: String, uv_scale: Vector3, tint: Color) -> StandardMaterial3D:
 	var mat := StandardMaterial3D.new()
@@ -47,24 +70,80 @@ func _tex_mat(path: String, uv_scale: Vector3, tint: Color) -> StandardMaterial3
 
 func _setup_environment() -> void:
 	var env := Environment.new()
-	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.56, 0.74, 0.91)
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.88, 0.84, 0.76)
-	env.ambient_light_energy = 0.72
-	env.fog_enabled = true
-	env.fog_light_color = Color(0.86, 0.78, 0.64)
-	env.fog_density = 0.0042
+	var sky_mat := ProceduralSkyMaterial.new()
+	var sun := DirectionalLight3D.new()
+
+	match GameState.time_of_day:
+		1: # Golden Sunset
+			sky_mat.sky_top_color = Color(0.24, 0.28, 0.48)
+			sky_mat.sky_horizon_color = Color(0.96, 0.56, 0.30)
+			sky_mat.ground_horizon_color = Color(0.78, 0.48, 0.32)
+			sky_mat.ground_bottom_color = Color(0.25, 0.18, 0.14)
+			env.ambient_light_color = Color(0.92, 0.64, 0.46)
+			env.ambient_light_energy = 0.65
+			env.fog_light_color = Color(0.92, 0.58, 0.38)
+			env.fog_density = 0.0046
+			sun.rotation_degrees = Vector3(-18, -58, 0)
+			sun.light_color = Color(1.0, 0.74, 0.46)
+			sun.light_energy = 1.45
+		2: # Tactical Night
+			sky_mat.sky_top_color = Color(0.03, 0.05, 0.12)
+			sky_mat.sky_horizon_color = Color(0.09, 0.13, 0.24)
+			sky_mat.ground_horizon_color = Color(0.06, 0.08, 0.14)
+			sky_mat.ground_bottom_color = Color(0.02, 0.03, 0.06)
+			env.ambient_light_color = Color(0.32, 0.42, 0.66)
+			env.ambient_light_energy = 0.55
+			env.fog_light_color = Color(0.07, 0.10, 0.18)
+			env.fog_density = 0.0058
+			sun.rotation_degrees = Vector3(-52, 35, 0)
+			sun.light_color = Color(0.56, 0.68, 0.96)
+			sun.light_energy = 0.65
+		_: # Clear Desert Day
+			sky_mat.sky_top_color = Color(0.26, 0.52, 0.86)
+			sky_mat.sky_horizon_color = Color(0.84, 0.88, 0.92)
+			sky_mat.ground_horizon_color = Color(0.82, 0.76, 0.62)
+			sky_mat.ground_bottom_color = Color(0.45, 0.38, 0.28)
+			env.ambient_light_color = Color(0.90, 0.86, 0.78)
+			env.ambient_light_energy = 0.75
+			env.fog_light_color = Color(0.86, 0.80, 0.68)
+			env.fog_density = 0.0032
+			sun.rotation_degrees = Vector3(-48, -32, 0)
+			sun.light_color = Color(1.0, 0.95, 0.84)
+			sun.light_energy = 1.40
+
+	if GameState.graphics_quality >= 1:
+		var sky := Sky.new()
+		sky.sky_material = sky_mat
+		env.background_mode = Environment.BG_SKY
+		env.sky = sky
+		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	else:
+		env.background_mode = Environment.BG_COLOR
+		env.background_color = sky_mat.sky_horizon_color
+		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+
+	env.fog_enabled = (GameState.graphics_quality >= 1) or (GameState.weather > 0)
+	match GameState.weather:
+		1: # Sandstorm
+			env.fog_enabled = true
+			env.fog_light_color = Color(0.78, 0.58, 0.34)
+			env.fog_density = 0.022
+		2: # Heavy Fog
+			env.fog_enabled = true
+			env.fog_light_color = Color(0.68, 0.72, 0.76)
+			env.fog_density = 0.028
+		3: # Tactical Rain
+			env.fog_enabled = true
+			env.fog_light_color = Color(0.32, 0.38, 0.46)
+			env.fog_density = 0.011
+	if GameState.graphics_quality == 2:
+		env.tonemap_mode = Environment.TONE_MAPPER_ACES
 
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
 
-	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-48, -32, 0)
-	sun.light_color = Color(1.0, 0.95, 0.84)
-	sun.light_energy = 1.35
-	sun.shadow_enabled = true
+	sun.shadow_enabled = (GameState.graphics_quality >= 1)
 	add_child(sun)
 
 func _add_solid_box(pos: Vector3, size: Vector3, mat: Material) -> StaticBody3D:
@@ -85,19 +164,30 @@ func _add_solid_box(pos: Vector3, size: Vector3, mat: Material) -> StaticBody3D:
 	add_child(sb)
 	return sb
 
+func _add_collider_only(pos: Vector3, size: Vector3) -> StaticBody3D:
+	var sb := StaticBody3D.new()
+	sb.collision_layer = 1
+	sb.position = pos
+	var col := CollisionShape3D.new()
+	var bx := BoxShape3D.new()
+	bx.size = size
+	col.shape = bx
+	sb.add_child(col)
+	add_child(sb)
+	return sb
+
 func _build_ground_and_roads() -> void:
-	# Desert floor
-	_add_solid_box(Vector3(0, -0.5, 0), Vector3(190, 1.0, 190), _mat_sand)
-	# Perimeter boundary walls so vehicles & players stay inside the town
-	_add_solid_box(Vector3(0, 2.0, -90), Vector3(184, 4.0, 2.0), _mat_wall)
-	_add_solid_box(Vector3(0, 2.0, 90), Vector3(184, 4.0, 2.0), _mat_wall)
-	_add_solid_box(Vector3(-90, 2.0, 0), Vector3(2.0, 4.0, 184), _mat_wall)
-	_add_solid_box(Vector3(90, 2.0, 0), Vector3(2.0, 4.0, 184), _mat_wall)
+	_add_solid_box(Vector3(0, -0.5, 0), Vector3(290, 1.0, 290), _mat_sand)
+	# Perimeter boundary walls
+	_add_solid_box(Vector3(0, 2.0, -145), Vector3(284, 4.0, 2.0), _mat_wall)
+	_add_solid_box(Vector3(0, 2.0, 145), Vector3(284, 4.0, 2.0), _mat_wall)
+	_add_solid_box(Vector3(-145, 2.0, 0), Vector3(2.0, 4.0, 284), _mat_wall)
+	_add_solid_box(Vector3(145, 2.0, 0), Vector3(2.0, 4.0, 284), _mat_wall)
 
 	# North-South asphalt road
 	var road_ns := MeshInstance3D.new()
 	var r1 := BoxMesh.new()
-	r1.size = Vector3(10.5, 0.06, 174)
+	r1.size = Vector3(10.5, 0.06, 280)
 	road_ns.mesh = r1
 	road_ns.material_override = _mat_road
 	road_ns.position = Vector3(0, 0.03, 0)
@@ -106,33 +196,275 @@ func _build_ground_and_roads() -> void:
 	# East-West asphalt road
 	var road_ew := MeshInstance3D.new()
 	var r2 := BoxMesh.new()
-	r2.size = Vector3(174, 0.06, 10.5)
+	r2.size = Vector3(280, 0.06, 10.5)
 	road_ew.mesh = r2
-	road_ew.material_override = _mat_road
-	road_ew.rotation_degrees = Vector3(0, 90, 0)
+	road_ew.material_override = _tex_mat("res://assets/textures/asphalt_road.png", Vector3(16, 1, 1), Color(1, 1, 1))
 	road_ew.position = Vector3(0, 0.04, 0)
 	add_child(road_ew)
 
-	# Sidewalk curbs along the main intersection
+	# Realistic dashed center lane stripes
+	for i in range(-24, 25):
+		if abs(i) < 2:
+			continue
+		var s_ns := MeshInstance3D.new()
+		var sm1 := BoxMesh.new()
+		sm1.size = Vector3(0.24, 0.02, 2.8)
+		s_ns.mesh = sm1
+		s_ns.material_override = _mat_stripe
+		s_ns.position = Vector3(0, 0.08, i * 5.6)
+		add_child(s_ns)
+
+		var s_ew := MeshInstance3D.new()
+		var sm2 := BoxMesh.new()
+		sm2.size = Vector3(2.8, 0.02, 0.24)
+		s_ew.mesh = sm2
+		s_ew.material_override = _mat_stripe
+		s_ew.position = Vector3(i * 5.6, 0.085, 0)
+		add_child(s_ew)
+
+	# Crosswalk bars at the 4-way intersection
+	for side in [-6.8, 6.8]:
+		for k in range(-3, 4):
+			var cw1 := MeshInstance3D.new()
+			var bm1 := BoxMesh.new()
+			bm1.size = Vector3(0.75, 0.02, 2.0)
+			cw1.mesh = bm1
+			cw1.material_override = _mat_stripe
+			cw1.position = Vector3(k * 1.35, 0.086, side)
+			add_child(cw1)
+
+			var cw2 := MeshInstance3D.new()
+			var bm2 := BoxMesh.new()
+			bm2.size = Vector3(2.0, 0.02, 0.75)
+			cw2.mesh = bm2
+			cw2.material_override = _mat_stripe
+			cw2.position = Vector3(side, 0.086, k * 1.35)
+			add_child(cw2)
+
+	# Sidewalk curbs
 	for sx in [-6.0, 6.0]:
 		var curb := MeshInstance3D.new()
 		var cm := BoxMesh.new()
-		cm.size = Vector3(1.2, 0.14, 70.0)
+		cm.size = Vector3(1.2, 0.14, 260.0)
 		curb.mesh = cm
 		curb.material_override = _mat_curb
-		curb.position = Vector3(sx, 0.07, 45.0)
+		curb.position = Vector3(sx, 0.07, 0.0)
 		add_child(curb)
 
+func _build_district_roads() -> void:
+	# Four secondary avenues divide the expanded play area into readable neighbourhoods.
+	for axis_pos in [-75.0, 75.0]:
+		var north_south := MeshInstance3D.new()
+		var nsm := BoxMesh.new()
+		nsm.size = Vector3(7.0, 0.055, 278.0)
+		north_south.mesh = nsm
+		north_south.material_override = _mat_road
+		north_south.position = Vector3(axis_pos, 0.035, 0.0)
+		add_child(north_south)
+
+		var east_west := MeshInstance3D.new()
+		var ewm := BoxMesh.new()
+		ewm.size = Vector3(278.0, 0.055, 7.0)
+		east_west.mesh = ewm
+		east_west.material_override = _mat_road
+		east_west.position = Vector3(0.0, 0.036, axis_pos)
+		add_child(east_west)
+
+	# Low curbs make the district streets legible without blocking vehicles.
+	for road_x in [-79.0, -71.0, 71.0, 79.0]:
+		var curb := MeshInstance3D.new()
+		var mesh := BoxMesh.new()
+		mesh.size = Vector3(0.22, 0.16, 274.0)
+		curb.mesh = mesh
+		curb.material_override = _mat_curb
+		curb.position = Vector3(road_x, 0.08, 0.0)
+		add_child(curb)
+	for road_z in [-79.0, -71.0, 71.0, 79.0]:
+		var curb2 := MeshInstance3D.new()
+		var mesh2 := BoxMesh.new()
+		mesh2.size = Vector3(274.0, 0.16, 0.22)
+		curb2.mesh = mesh2
+		curb2.material_override = _mat_curb
+		curb2.position = Vector3(0.0, 0.08, road_z)
+		add_child(curb2)
+
+func _build_street_lights() -> void:
+	var pole_mat := StandardMaterial3D.new()
+	pole_mat.albedo_color = Color(0.22, 0.24, 0.28)
+	var bulb_mat := StandardMaterial3D.new()
+	bulb_mat.albedo_color = Color(1.0, 0.92, 0.72)
+	bulb_mat.emission_enabled = true
+	bulb_mat.emission = Color(1.0, 0.86, 0.56)
+	bulb_mat.emission_energy_multiplier = 4.0 if GameState.time_of_day >= 1 else 0.8
+
+	var positions := [
+		Vector3(-7.0, 0, -14), Vector3(7.0, 0, -14),
+		Vector3(-7.0, 0, 14),  Vector3(7.0, 0, 14),
+		Vector3(-24, 0, -7.0), Vector3(24, 0, 7.0),
+	]
+	for lane_z in [-120.0, -60.0, 60.0, 120.0]:
+		positions.append(Vector3(-8.0, 0, lane_z))
+		positions.append(Vector3(8.0, 0, lane_z))
+	for lane_x in [-120.0, -60.0, 60.0, 120.0]:
+		positions.append(Vector3(lane_x, 0, -8.0))
+		positions.append(Vector3(lane_x, 0, 8.0))
+	for lane_z in [-120.0, 0.0, 120.0]:
+		positions.append(Vector3(-82.0, 0, lane_z))
+		positions.append(Vector3(82.0, 0, lane_z))
+	for lane_x in [-120.0, 0.0, 120.0]:
+		positions.append(Vector3(lane_x, 0, -82.0))
+		positions.append(Vector3(lane_x, 0, 82.0))
+	for p in positions:
+		var pole := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 0.09
+		cm.bottom_radius = 0.12
+		cm.height = 5.8
+		pole.mesh = cm
+		pole.material_override = pole_mat
+		pole.position = p + Vector3(0, 2.9, 0)
+		add_child(pole)
+
+		var lamp := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = 0.24
+		sm.height = 0.48
+		lamp.mesh = sm
+		lamp.material_override = bulb_mat
+		lamp.position = p + Vector3(0, 5.9, 0)
+		add_child(lamp)
+
+		if GameState.time_of_day >= 1 and GameState.graphics_quality >= 2:
+			var l := OmniLight3D.new()
+			l.light_color = Color(1.0, 0.84, 0.54)
+			l.light_energy = 2.6 if GameState.time_of_day == 2 else 1.4
+			l.omni_range = 18.0
+			l.position = p + Vector3(0, 5.6, 0)
+			add_child(l)
+
+func _build_map_backdrop() -> void:
+	if GameState.selected_map == 1:
+		# Integrate city_mini.glb as dramatic urban skyline ring around the playable city arena
+		var b_path := "res://assets/models/environment/city_mini.glb"
+		if ResourceLoader.exists(b_path):
+			var sc: PackedScene = load(b_path)
+			if sc:
+				for cfg in [
+					{"pos": Vector3(-188, -1, -188), "rot": 0.0},
+					{"pos": Vector3(188, -1, -188),  "rot": 90.0},
+					{"pos": Vector3(188, -1, 188),   "rot": 180.0},
+					{"pos": Vector3(-188, -1, 188),  "rot": -90.0},
+				]:
+					var inst := sc.instantiate() as Node3D
+					if inst:
+						inst.position = cfg["pos"]
+						inst.rotation_degrees = Vector3(0, float(cfg["rot"]), 0)
+						ModelUtils.fit_to_height(inst, 28.0, true)
+						add_child(inst)
+	else:
+		# Integrate desert_horizon.glb as distant desert mountains backdrop
+		var d_path := "res://assets/models/environment/desert_horizon.glb"
+		if ResourceLoader.exists(d_path):
+			var sc: PackedScene = load(d_path)
+			if sc:
+				var inst := sc.instantiate() as Node3D
+				if inst:
+					inst.position = Vector3(0, -14.0, -238.0)
+					ModelUtils.fit_to_height(inst, 58.0, false)
+					add_child(inst)
+
 func _build_enterable_houses() -> void:
-	# 4 corner enterable houses facing the main intersection with real doors, furniture & roof access
+	# Four core houses plus four mid-district houses create a larger connected town.
 	var house_positions := [
 		{"pos": Vector3(-20, 0, -20), "rot": 0.0},
-		{"pos": Vector3(20, 0, -20),  "rot": 180.0},
-		{"pos": Vector3(-20, 0, 20),  "rot": 0.0},
-		{"pos": Vector3(20, 0, 20),   "rot": 180.0},
+		{"pos": Vector3(20, 0, -20), "rot": 180.0},
+		{"pos": Vector3(-20, 0, 20), "rot": 0.0},
+		{"pos": Vector3(20, 0, 20), "rot": 180.0},
+		{"pos": Vector3(-48, 0, -48), "rot": 90.0},
+		{"pos": Vector3(48, 0, -48), "rot": -90.0},
+		{"pos": Vector3(-48, 0, 48), "rot": 90.0},
+		{"pos": Vector3(48, 0, 48), "rot": -90.0},
 	]
 	for cfg in house_positions:
 		_build_single_enterable_house(cfg["pos"], cfg["rot"])
+
+	# Additional lightweight, walk-in homes around the outer blocks.
+	var simple_homes := [
+		{"pos": Vector3(-108, 0, -48), "rot": 90.0, "tint": Color(0.72, 0.60, 0.44)},
+		{"pos": Vector3(108, 0, -48), "rot": -90.0, "tint": Color(0.62, 0.66, 0.68)},
+		{"pos": Vector3(-108, 0, 48), "rot": 90.0, "tint": Color(0.66, 0.52, 0.39)},
+		{"pos": Vector3(108, 0, 48), "rot": -90.0, "tint": Color(0.72, 0.68, 0.54)},
+		{"pos": Vector3(-48, 0, -108), "rot": 0.0, "tint": Color(0.64, 0.61, 0.55)},
+		{"pos": Vector3(48, 0, -108), "rot": 180.0, "tint": Color(0.68, 0.57, 0.46)},
+		{"pos": Vector3(-48, 0, 108), "rot": 0.0, "tint": Color(0.58, 0.62, 0.60)},
+		{"pos": Vector3(48, 0, 108), "rot": 180.0, "tint": Color(0.72, 0.61, 0.49)},
+	]
+	for cfg in simple_homes:
+		_build_simple_walk_in_house(cfg["pos"], float(cfg["rot"]), cfg["tint"])
+
+func _build_simple_walk_in_house(origin: Vector3, rot_deg: float, tint: Color) -> void:
+	var house := Node3D.new()
+	house.position = origin
+	house.rotation_degrees.y = rot_deg
+	add_child(house)
+	var house_collision := StaticBody3D.new()
+	house_collision.collision_layer = 1
+	house.add_child(house_collision)
+	var wall_mat := StandardMaterial3D.new()
+	wall_mat.albedo_color = tint
+	wall_mat.roughness = 0.92
+	var roof_mat := StandardMaterial3D.new()
+	roof_mat.albedo_color = tint.darkened(0.28)
+	var glass_mat := StandardMaterial3D.new()
+	glass_mat.albedo_color = Color(0.20, 0.43, 0.56, 0.72)
+	glass_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	var wood_mat := StandardMaterial3D.new()
+	wood_mat.albedo_color = Color(0.24, 0.15, 0.09)
+
+	var add_part := func(pos: Vector3, sz: Vector3, mat: Material, solid: bool):
+		var visual := MeshInstance3D.new()
+		var mesh := BoxMesh.new()
+		mesh.size = sz
+		visual.mesh = mesh
+		visual.material_override = mat
+		visual.position = pos
+		house.add_child(visual)
+		if solid:
+			var collision := CollisionShape3D.new()
+			var shape := BoxShape3D.new()
+			shape.size = sz
+			collision.shape = shape
+			collision.position = pos
+			house_collision.add_child(collision)
+
+	# Floor and four walls. A 1.8 m doorway remains open on the street-facing side.
+	add_part.call(Vector3(0, 0.10, 0), Vector3(10.5, 0.20, 8.5), _mat_tile, true)
+	add_part.call(Vector3(0, 1.75, -4.1), Vector3(10.5, 3.5, 0.30), wall_mat, true)
+	add_part.call(Vector3(-5.1, 1.75, 0), Vector3(0.30, 3.5, 8.5), wall_mat, true)
+	add_part.call(Vector3(5.1, 1.75, 0), Vector3(0.30, 3.5, 8.5), wall_mat, true)
+	add_part.call(Vector3(-3.0, 1.75, 4.1), Vector3(4.3, 3.5, 0.30), wall_mat, true)
+	add_part.call(Vector3(3.0, 1.75, 4.1), Vector3(4.3, 3.5, 0.30), wall_mat, true)
+	add_part.call(Vector3(0, 3.55, 4.1), Vector3(1.8, 0.55, 0.30), wall_mat, true)
+	add_part.call(Vector3(0, 3.55, 0), Vector3(11.1, 0.28, 9.1), roof_mat, true)
+	# Roof parapets finish the flat roof silhouette.
+	add_part.call(Vector3(0, 4.0, -4.4), Vector3(11.0, 0.8, 0.25), wall_mat, true)
+	add_part.call(Vector3(-5.4, 4.0, 0), Vector3(0.25, 0.8, 8.8), wall_mat, true)
+	add_part.call(Vector3(5.4, 4.0, 0), Vector3(0.25, 0.8, 8.8), wall_mat, true)
+	add_part.call(Vector3(0, 4.0, 4.4), Vector3(11.0, 0.8, 0.25), wall_mat, true)
+	# Interactive door uses the same network-aware controller as the original homes.
+	var entry_door := DoorController.new()
+	entry_door.door_id = _next_door_id
+	_doors[_next_door_id] = entry_door
+	_next_door_id += 1
+	entry_door.position = Vector3(-0.82, 0.0, 4.0)
+	house.add_child(entry_door)
+	# Front windows and a simple interior partition/furniture silhouette.
+	add_part.call(Vector3(-3.25, 2.05, 4.27), Vector3(1.10, 0.85, 0.06), glass_mat, false)
+	add_part.call(Vector3(3.25, 2.05, 4.27), Vector3(1.10, 0.85, 0.06), glass_mat, false)
+	add_part.call(Vector3(-3.4, 0.62, -1.6), Vector3(2.0, 0.8, 1.2), roof_mat, false)
+	add_part.call(Vector3(2.6, 0.55, -2.6), Vector3(1.4, 0.7, 0.8), wood_mat, false)
+	# Small exterior step helps the doorway read clearly.
+	add_part.call(Vector3(0, 0.12, 4.8), Vector3(2.1, 0.24, 1.0), _mat_curb, true)
 
 func _build_single_enterable_house(origin: Vector3, rot_deg: float) -> void:
 	var root := Node3D.new()
@@ -145,7 +477,6 @@ func _build_single_enterable_house(origin: Vector3, rot_deg: float) -> void:
 	var h := 3.6
 	var t := 0.35
 
-	# Helper local box
 	var add_local = func(lp: Vector3, sz: Vector3, mat: Material):
 		var sb := StaticBody3D.new()
 		sb.collision_layer = 1
@@ -163,110 +494,233 @@ func _build_single_enterable_house(origin: Vector3, rot_deg: float) -> void:
 		sb.add_child(mi)
 		root.add_child(sb)
 
-	# Tile floor & flat walkable roof
 	add_local.call(Vector3(0, 0.1, 0), Vector3(w, 0.2, d), _mat_tile)
 	add_local.call(Vector3(0, h, 0), Vector3(w + 0.4, 0.3, d + 0.4), _mat_roof)
-	# Roof parapet low cover walls
-	add_local.call(Vector3(0, h + 0.55, -d/2), Vector3(w + 0.4, 0.8, 0.3), _mat_wall)
-	add_local.call(Vector3(0, h + 0.55, d/2), Vector3(w + 0.4, 0.8, 0.3), _mat_wall)
+	# Full 4-side roof parapet walls
+	add_local.call(Vector3(0, h + 0.55, -d / 2), Vector3(w + 0.4, 0.85, 0.3), _mat_wall)
+	add_local.call(Vector3(0, h + 0.55, d / 2), Vector3(w + 0.4, 0.85, 0.3), _mat_wall)
+	add_local.call(Vector3(w / 2, h + 0.55, 0), Vector3(0.3, 0.85, d + 0.4), _mat_wall)
+	add_local.call(Vector3(-w / 2, h + 0.55, -2.3), Vector3(0.3, 0.85, 4.4), _mat_wall)
 
-	# Back & side walls
-	add_local.call(Vector3(0, h/2, -d/2), Vector3(w, h, t), _mat_wall)
-	add_local.call(Vector3(-w/2, h/2, 0), Vector3(t, h, d), _mat_wall)
+	add_local.call(Vector3(0, h / 2, -d / 2), Vector3(w, h, t), _mat_wall)
+	add_local.call(Vector3(-w / 2, h / 2, 0), Vector3(t, h, d), _mat_wall)
 	# Right wall with window opening
-	add_local.call(Vector3(w/2, 0.65, 0), Vector3(t, 1.3, d), _mat_wall)
-	add_local.call(Vector3(w/2, 3.05, 0), Vector3(t, 1.1, d), _mat_wall)
-	add_local.call(Vector3(w/2, h/2, -3.0), Vector3(t, h, 3.0), _mat_wall)
-	add_local.call(Vector3(w/2, h/2, 3.0), Vector3(t, h, 3.0), _mat_wall)
+	add_local.call(Vector3(w / 2, 0.65, 0), Vector3(t, 1.3, d), _mat_wall)
+	add_local.call(Vector3(w / 2, 3.05, 0), Vector3(t, 1.1, d), _mat_wall)
+	add_local.call(Vector3(w / 2, h / 2, -3.0), Vector3(t, h, 3.0), _mat_wall)
+	add_local.call(Vector3(w / 2, h / 2, 3.0), Vector3(t, h, 3.0), _mat_wall)
 
-	# Front wall with real doorway opening (width 1.6m)
-	add_local.call(Vector3(-3.2, h/2, d/2), Vector3(4.6, h, t), _mat_wall)
-	add_local.call(Vector3(3.2, h/2, d/2), Vector3(4.6, h, t), _mat_wall)
-	add_local.call(Vector3(0, 3.0, d/2), Vector3(1.8, 1.2, t), _mat_wall)
+	# Front wall with doorway opening
+	add_local.call(Vector3(-3.2, h / 2, d / 2), Vector3(4.6, h, t), _mat_wall)
+	add_local.call(Vector3(3.2, h / 2, d / 2), Vector3(4.6, h, t), _mat_wall)
+	add_local.call(Vector3(0, 3.0, d / 2), Vector3(1.8, 1.2, t), _mat_wall)
 
-	# Exterior stairs leading to the roof
-	for step in range(8):
-		var sy := 0.22 + step * 0.42
-		var sz := -4.0 + step * 0.85
-		add_local.call(Vector3(-w/2 - 1.0, sy, sz), Vector3(1.6, 0.44, 0.9), _mat_curb)
+	# Smooth 10-step exterior stairs leading to roof + top landing
+	for step in range(10):
+		var sy := 0.18 + step * 0.35
+		var sz := -4.2 + step * 0.72
+		add_local.call(Vector3(-w / 2 - 1.0, sy, sz), Vector3(1.7, 0.36, 0.78), _mat_curb)
+	add_local.call(Vector3(-w / 2 - 0.65, h - 0.05, 3.0), Vector3(2.2, 0.25, 1.9), _mat_curb)
 
-	# Interactive swinging GLB Door
 	var door := DoorController.new()
-	door.position = Vector3(-0.62, 0.18, d/2)
+	door.door_id = _next_door_id
+	_doors[_next_door_id] = door
+	_next_door_id += 1
+	door.position = Vector3(-0.62, 0.2, d / 2)
 	root.add_child(door)
 
-	# Real GLB Furniture inside every enterable house!
-	_place_glb_in(root, "res://assets/models/props/bed_twin.glb", Vector3(-3.3, 0.2, -2.5), Vector3(0, 90, 0), 1.05)
-	_place_glb_in(root, "res://assets/models/props/night_stand.glb", Vector3(-4.5, 0.2, -1.0), Vector3.ZERO, 1.0)
-	_place_glb_in(root, "res://assets/models/props/table_lamp.glb", Vector3(-4.5, 0.78, -1.0), Vector3.ZERO, 0.9)
-	_place_glb_in(root, "res://assets/models/props/boxes.glb", Vector3(3.5, 0.2, -2.8), Vector3(0, 20, 0), 0.75)
+	var lamp_light := OmniLight3D.new()
+	lamp_light.light_color = Color(1.0, 0.88, 0.65)
+	lamp_light.light_energy = 2.4 if GameState.time_of_day == 2 else 1.5
+	lamp_light.omni_range = 11.0
+	lamp_light.position = Vector3(0, 2.9, 0)
+	root.add_child(lamp_light)
 
-func _place_glb_in(parent: Node3D, path: String, pos: Vector3, rot_deg: Vector3, scl: float) -> void:
+	_place_glb_fitted(root, "res://assets/models/props/bed_twin.glb", Vector3(-3.3, 0.2, -2.5), Vector3(0, 90, 0), 2.15, false, true)
+	_place_glb_fitted(root, "res://assets/models/props/night_stand.glb", Vector3(-4.5, 0.2, -1.0), Vector3.ZERO, 0.65, true, true)
+	_place_glb_fitted(root, "res://assets/models/props/table_lamp.glb", Vector3(-4.5, 0.85, -1.0), Vector3.ZERO, 0.45, true, false)
+	_place_glb_fitted(root, "res://assets/models/props/boxes.glb", Vector3(3.5, 0.2, -2.8), Vector3(0, 20, 0), 1.15, true, true)
+	# Interior hiding wardrobe (crouch beside/inside shadow zone to hide)
+	var ward := MeshInstance3D.new()
+	var wbm := BoxMesh.new()
+	wbm.size = Vector3(1.4, 2.2, 0.65)
+	ward.mesh = wbm
+	var wmat := StandardMaterial3D.new()
+	wmat.albedo_color = Color(0.28, 0.20, 0.14)
+	ward.material_override = wmat
+	ward.position = Vector3(-1.2, 1.3, -3.95)
+	root.add_child(ward)
+	var hide_area := Area3D.new()
+	hide_area.collision_layer = 0
+	hide_area.collision_mask = 2
+	hide_area.position = Vector3(3.4, 1.1, -1.6)
+	var hide_area_id := hide_area.get_instance_id()
+	var hcol := CollisionShape3D.new()
+	var hbox := BoxShape3D.new()
+	hbox.size = Vector3(2.8, 2.2, 2.6)
+	hcol.shape = hbox
+	hide_area.add_child(hcol)
+	hide_area.body_entered.connect(func(b):
+		if b is PlayerController: b.set_cover_zone(true, hide_area_id)
+	)
+	hide_area.body_exited.connect(func(b):
+		if b is PlayerController: b.set_cover_zone(false, hide_area_id)
+	)
+	root.add_child(hide_area)
+
+func _place_glb_fitted(parent: Node3D, path: String, pos: Vector3, rot_deg: Vector3, target_size: float, by_height: bool = true, add_solid_col: bool = false) -> Node3D:
 	if not ResourceLoader.exists(path):
-		return
+		return null
 	var sc: PackedScene = load(path)
 	if sc == null:
-		return
-	var inst := sc.instantiate()
+		return null
+	var inst := sc.instantiate() as Node3D
+	if inst == null:
+		return null
 	inst.position = pos
 	inst.rotation_degrees = rot_deg
-	inst.scale = Vector3.ONE * scl
+	var aabb := ModelUtils.fit_to_height(inst, target_size, true) if by_height else ModelUtils.fit_to_max_dim(inst, target_size, false, true)
 	parent.add_child(inst)
+	if add_solid_col:
+		var col_sz := Vector3(maxf(aabb.size.x * 0.85, 0.6), maxf(aabb.size.y * 0.9, 1.0), maxf(aabb.size.z * 0.85, 0.6))
+		_add_collider_only(pos + Vector3(0, col_sz.y * 0.5, 0), col_sz)
+	return inst
 
 func _build_scenic_town_and_cover() -> void:
-	# Outer town buildings from uploaded GLBs
-	_place_glb_in(self, "res://assets/models/buildings/apartment.glb", Vector3(-44, 0, -34), Vector3(0, 90, 0), 1.0)
-	_place_glb_in(self, "res://assets/models/buildings/house_a.glb", Vector3(42, 0, -36), Vector3(0, -90, 0), 1.2)
-	_place_glb_in(self, "res://assets/models/buildings/house_b.glb", Vector3(-44, 0, 36), Vector3(0, 0, 0), 1.2)
-	_place_glb_in(self, "res://assets/models/buildings/large_building.glb", Vector3(44, 0, 34), Vector3(0, 180, 0), 3.0)
-	_place_glb_in(self, "res://assets/models/buildings/house_interior.glb", Vector3(0, 0, -56), Vector3.ZERO, 0.9)
-	_place_glb_in(self, "res://assets/models/buildings/wall_tower.glb", Vector3(0, 0, 62), Vector3(0, 180, 0), 1.15)
+	# Landmark buildings now frame the larger residential districts instead of
+	# overlapping the new houses near the central combat lanes.
+	_place_glb_fitted(self, "res://assets/models/buildings/apartment.glb", Vector3(-116, 0, -106), Vector3(0, 90, 0), 14.0, true, true)
+	_place_glb_fitted(self, "res://assets/models/buildings/house_a.glb", Vector3(116, 0, -106), Vector3(0, -90, 0), 7.8, true, true)
+	_place_glb_fitted(self, "res://assets/models/buildings/house_b.glb", Vector3(-116, 0, 106), Vector3(0, 0, 0), 8.8, true, true)
+	_place_glb_fitted(self, "res://assets/models/buildings/large_building.glb", Vector3(116, 0, 106), Vector3(0, 180, 0), 12.5, true, true)
+	_place_glb_fitted(self, "res://assets/models/buildings/house_interior.glb", Vector3(0, 0, -126), Vector3.ZERO, 6.8, true, true)
+	_place_glb_fitted(self, "res://assets/models/buildings/wall_tower.glb", Vector3(0, 0, 126), Vector3(0, 180, 0), 8.5, true, true)
 
-	# Cover walls, barrels & boxes around central road plaza
+	# Tactical cover walls around central plaza
+	var cover_walls := [
+		{"pos": Vector3(-11, 0, -11), "rot": Vector3(0, 45, 0)},
+		{"pos": Vector3(11, 0, -11),  "rot": Vector3(0, -45, 0)},
+		{"pos": Vector3(-11, 0, 11),  "rot": Vector3(0, -45, 0)},
+		{"pos": Vector3(11, 0, 11),   "rot": Vector3(0, 45, 0)},
+		{"pos": Vector3(0, 0, -15),   "rot": Vector3(0, 0, 0)},
+	]
+	for cw in cover_walls:
+		_place_glb_fitted(self, "res://assets/models/buildings/wall.glb", cw["pos"], cw["rot"], 1.55, true, true)
+
 	var barrels := [
 		Vector3(-8, 0, -8), Vector3(8, 0, -8), Vector3(-8, 0, 8), Vector3(8, 0, 8),
 		Vector3(-12, 0, 0), Vector3(12, 0, 0)
 	]
 	for bp in barrels:
-		_place_glb_in(self, "res://assets/models/props/barrel.glb", bp, Vector3.ZERO, 1.1)
-		_add_solid_box(bp + Vector3(0, 0.55, 0), Vector3(0.9, 1.1, 0.9), StandardMaterial3D.new()).visible = false
+		_place_glb_fitted(self, "res://assets/models/props/barrel.glb", bp, Vector3.ZERO, 1.15, true, false)
+		_add_collider_only(bp + Vector3(0, 0.57, 0), Vector3(0.85, 1.15, 0.85))
 
-	# Palm trees & desert rocks
 	var palms := [
 		Vector3(-30, 0, -6), Vector3(30, 0, -6), Vector3(-30, 0, 6), Vector3(30, 0, 6),
 		Vector3(-14, 0, -42), Vector3(14, 0, -42), Vector3(-14, 0, 42), Vector3(14, 0, 42),
-		Vector3(-55, 0, 0), Vector3(55, 0, 0)
+		Vector3(-55, 0, 0), Vector3(55, 0, 0),
+		Vector3(-92, 0, -92), Vector3(92, 0, -92), Vector3(-92, 0, 92), Vector3(92, 0, 92),
+		Vector3(-132, 0, 0), Vector3(132, 0, 0), Vector3(0, 0, -132), Vector3(0, 0, 132)
 	]
 	for pp in palms:
-		_place_glb_in(self, "res://assets/models/props/palm_tree.glb", pp, Vector3(0, randf() * 360.0, 0), 1.25)
+		_place_glb_fitted(self, "res://assets/models/props/palm_tree.glb", pp, Vector3(0, randf() * 360.0, 0), 7.8, true, false)
+		_add_collider_only(pp + Vector3(0, 2.5, 0), Vector3(0.8, 5.0, 0.8))
 
 	var rocks := [
-		Vector3(-60, 0, -55), Vector3(62, 0, -52), Vector3(-58, 0, 58), Vector3(60, 0, 56)
+		Vector3(-134, 0, -134), Vector3(134, 0, -134), Vector3(-134, 0, 134), Vector3(134, 0, 134),
+		Vector3(-88, 0, -18), Vector3(88, 0, 18), Vector3(-18, 0, 88), Vector3(18, 0, -88)
 	]
 	for rp in rocks:
-		_place_glb_in(self, "res://assets/models/props/rock.glb", rp, Vector3(0, randf() * 360.0, 0), 1.8)
+		_place_glb_fitted(self, "res://assets/models/props/rock.glb", rp, Vector3(0, randf() * 360.0, 0), 2.5, true, true)
+
+func _get_team_spawn(team: String) -> Vector3:
+	match team:
+		"blue": return Vector3(0, 1.2, 26)
+		"red": return Vector3(0, 1.2, -26)
+		"green": return Vector3(-28, 1.2, 0)
+		"yellow": return Vector3(28, 1.2, 0)
+		_: return Vector3(0, 1.2, 24)
+
+func _build_cover_bushes_and_beacons() -> void:
+	# Stealth cover bushes around the battlefield
+	var bush_spots := [
+		Vector3(-12, 0, -10), Vector3(12, 0, -10),
+		Vector3(-12, 0, 10),  Vector3(12, 0, 10),
+		Vector3(-30, 0, -12), Vector3(30, 0, 12),
+		Vector3(14, 0, 26),   Vector3(-14, 0, -26),
+	]
+	var bush_mat := StandardMaterial3D.new()
+	bush_mat.albedo_color = Color(0.16, 0.34, 0.14)
+	bush_mat.roughness = 0.92
+	for bp in bush_spots:
+		var bnode := Node3D.new()
+		bnode.position = bp
+		for offset in [Vector3(0, 0.72, 0), Vector3(0.7, 0.56, 0.4), Vector3(-0.65, 0.58, -0.35)]:
+			var m := MeshInstance3D.new()
+			var sm := SphereMesh.new()
+			sm.radius = 0.95
+			sm.height = 1.45
+			m.mesh = sm
+			m.material_override = bush_mat
+			m.position = offset
+			bnode.add_child(m)
+		var area := Area3D.new()
+		area.collision_layer = 0
+		area.collision_mask = 2
+		var area_id := area.get_instance_id()
+		var col := CollisionShape3D.new()
+		var shp := SphereShape3D.new()
+		shp.radius = 1.85
+		col.shape = shp
+		col.position = Vector3(0, 0.85, 0)
+		area.add_child(col)
+		area.body_entered.connect(func(b):
+			if b is PlayerController: b.set_cover_zone(true, area_id)
+		)
+		area.body_exited.connect(func(b):
+			if b is PlayerController: b.set_cover_zone(false, area_id)
+		)
+		bnode.add_child(area)
+		add_child(bnode)
+
+	# Colored squad base beacons (2, 3, or 4 active squads)
+	for t in GameState.get_active_teams():
+		var sp := _get_team_spawn(t)
+		var beacon := MeshInstance3D.new()
+		var bm := CylinderMesh.new()
+		bm.top_radius = 0.14
+		bm.bottom_radius = 0.14
+		bm.height = 3.2
+		beacon.mesh = bm
+		var tmat := StandardMaterial3D.new()
+		tmat.albedo_color = GameState.get_team_color(t)
+		tmat.emission_enabled = true
+		tmat.emission = tmat.albedo_color
+		beacon.material_override = tmat
+		beacon.position = Vector3(sp.x, 1.6, sp.z)
+		add_child(beacon)
 
 func _spawn_vehicles() -> void:
 	var specs := [
 		{
 			"id": "pickup", "name": "بيك أب شاص", "model": "res://assets/models/vehicles/pickup_truck.glb",
-			"pos": Vector3(-3.2, 0.2, 16.0), "rot": 0.0, "scale": 1.15, "speed": 21.0, "hp": 260,
-			"seats": [Vector3(-0.48, 1.05, 0.25), Vector3(0.48, 1.05, 0.25), Vector3(-0.48, 1.15, -1.15), Vector3(0.48, 1.15, -1.15)]
+			"pos": Vector3(-3.2, 0.1, 16.0), "rot": 0.0, "target_h": 1.85, "speed": 22.0, "hp": 260,
+			"seats": [Vector3(-0.48, 0.72, 0.25), Vector3(0.48, 0.72, 0.25), Vector3(-0.48, 0.78, -1.15), Vector3(0.48, 0.78, -1.15)]
 		},
 		{
 			"id": "suv", "name": "دفع رباعي SUV", "model": "res://assets/models/vehicles/suv.glb",
-			"pos": Vector3(3.2, 0.2, -16.0), "rot": 180.0, "scale": 1.1, "speed": 19.0, "hp": 300,
-			"seats": [Vector3(-0.48, 1.05, 0.2), Vector3(0.48, 1.05, 0.2), Vector3(-0.48, 1.05, -0.95), Vector3(0.48, 1.05, -0.95)]
+			"pos": Vector3(3.2, 0.1, -16.0), "rot": 180.0, "target_h": 1.72, "speed": 20.0, "hp": 300,
+			"seats": [Vector3(-0.48, 0.68, 0.2), Vector3(0.48, 0.68, 0.2), Vector3(-0.48, 0.68, -0.95), Vector3(0.48, 0.68, -0.95)]
 		},
 		{
 			"id": "buggy", "name": "عربة صحراوية", "model": "res://assets/models/vehicles/buggy.glb",
-			"pos": Vector3(14.0, 0.2, 3.0), "rot": -90.0, "scale": 1.0, "speed": 25.0, "hp": 180,
-			"seats": [Vector3(-0.35, 0.9, 0.0), Vector3(0.35, 0.9, 0.0)]
+			"pos": Vector3(14.0, 0.1, 3.0), "rot": -90.0, "target_h": 1.40, "speed": 26.0, "hp": 180,
+			"seats": [Vector3(-0.35, 0.58, 0.0), Vector3(0.35, 0.58, 0.0)]
 		},
 		{
 			"id": "motorcycle", "name": "دراجة نارية", "model": "res://assets/models/vehicles/motorcycle.glb",
-			"pos": Vector3(-14.0, 0.2, -3.0), "rot": 90.0, "scale": 0.95, "speed": 27.0, "hp": 130,
-			"seats": [Vector3(0.0, 0.95, 0.0), Vector3(0.0, 0.98, -0.55)]
+			"pos": Vector3(-14.0, 0.1, -3.0), "rot": 90.0, "target_h": 1.35, "speed": 28.0, "hp": 130,
+			"seats": [Vector3(0.0, 0.75, 0.0), Vector3(0.0, 0.78, -0.55)]
 		}
 	]
 	for sp in specs:
@@ -274,7 +728,7 @@ func _spawn_vehicles() -> void:
 		v.vehicle_id = str(sp["id"])
 		v.display_name_ar = str(sp["name"])
 		v.model_path = str(sp["model"])
-		v.model_scale = float(sp["scale"])
+		v.target_height = float(sp["target_h"])
 		v.max_speed = float(sp["speed"])
 		v.max_hp = int(sp["hp"])
 		var s_arr: Array[Vector3] = []
@@ -287,21 +741,101 @@ func _spawn_vehicles() -> void:
 
 func _spawn_pickups() -> void:
 	var locs := [
-		{"pos": Vector3(-20, 0.6, -20), "kind": "medkit"},
-		{"pos": Vector3(20, 0.6, 20), "kind": "medkit"},
-		{"pos": Vector3(20, 0.6, -20), "kind": "ammo"},
-		{"pos": Vector3(-20, 0.6, 20), "kind": "armor"},
-		{"pos": Vector3(0, 0.6, 0), "kind": "ammo"},
+		{"pos": Vector3(-20, 0.65, -20), "kind": "medkit"},
+		{"pos": Vector3(20, 0.65, 20), "kind": "medkit"},
+		{"pos": Vector3(20, 0.65, -20), "kind": "ammo"},
+		{"pos": Vector3(-20, 0.65, 20), "kind": "armor"},
+		{"pos": Vector3(0, 0.65, 0), "kind": "ammo"},
+		{"pos": Vector3(-10, 0.65, 22), "kind": "grenade"},
+		{"pos": Vector3(10, 0.65, -22), "kind": "grenade"},
+		{"pos": Vector3(-14, 0.65, 0), "kind": "energy_drink"},
+		{"pos": Vector3(14, 0.65, 0), "kind": "energy_drink"},
+		{"pos": Vector3(0, 0.65, 16), "kind": "repair_kit"},
+		{"pos": Vector3(0, 0.65, -16), "kind": "repair_kit"},
+		# Supply caches spread through the new residential districts.
+		{"pos": Vector3(-103, 0.65, -42), "kind": "ammo"},
+		{"pos": Vector3(103, 0.65, -42), "kind": "medkit"},
+		{"pos": Vector3(-103, 0.65, 42), "kind": "armor"},
+		{"pos": Vector3(103, 0.65, 42), "kind": "grenade"},
+		{"pos": Vector3(-42, 0.65, -103), "kind": "repair_kit"},
+		{"pos": Vector3(42, 0.65, -103), "kind": "ammo"},
+		{"pos": Vector3(-42, 0.65, 103), "kind": "medkit"},
+		{"pos": Vector3(42, 0.65, 103), "kind": "armor"},
 	]
+	if GameState.game_mode == GameState.GameMode.ZOMBIE:
+		locs.append_array([
+			{"pos": Vector3(-26, 0.65, 4), "kind": "water"},
+			{"pos": Vector3(26, 0.65, -4), "kind": "water"},
+			{"pos": Vector3(-4, 0.65, -26), "kind": "ration"},
+			{"pos": Vector3(4, 0.65, 26), "kind": "ration"},
+			{"pos": Vector3(-98, 0.65, -64), "kind": "water"},
+			{"pos": Vector3(98, 0.65, 64), "kind": "water"},
+			{"pos": Vector3(-64, 0.65, 98), "kind": "ration"},
+			{"pos": Vector3(64, 0.65, -98), "kind": "ration"},
+		])
 	for lc in locs:
 		var p := PickupItem.new()
 		p.kind = str(lc["kind"])
 		p.position = lc["pos"]
 		add_child(p)
+	_spawn_random_loot()
+
+func _spawn_random_loot() -> void:
+	# Scattered random spots across roads, plazas, and houses (weapons + cash + gear)
+	var candidate_spots: Array[Vector3] = [
+		Vector3(-8, 0.65, -8), Vector3(8, 0.65, 8), Vector3(-28, 0.65, 16),
+		Vector3(24, 0.65, 14), Vector3(-16, 0.65, 36), Vector3(18, 0.65, 38),
+		Vector3(-38, 0.65, -18), Vector3(-36, 0.65, -36), Vector3(-52, 0.65, 12),
+		Vector3(48, 0.65, 18), Vector3(54, 0.65, -14), Vector3(44, 0.65, -42),
+		Vector3(-68, 0.65, -52), Vector3(68, 0.65, 52), Vector3(-76, 0.65, 28),
+		Vector3(76, 0.65, -28), Vector3(-48, 0.65, 62), Vector3(48, 0.65, -62),
+		Vector3(-88, 0.65, -16), Vector3(88, 0.65, 16), Vector3(-18, 0.65, -54),
+		Vector3(18, 0.65, 54), Vector3(-92, 0.65, 64), Vector3(92, 0.65, -64),
+		Vector3(-112, 0.65, 8), Vector3(112, 0.65, -8), Vector3(0, 0.65, 74),
+		Vector3(0, 0.65, -74)
+	]
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	candidate_spots.shuffle()
+	var loot_pool: Array[String] = [
+		"cash", "cash", "cash", "cash", "cash", "cash", "cash", "cash",
+		"weapon_smg", "weapon_smg",
+		"weapon_shotgun", "weapon_shotgun",
+		"weapon_rifle", "weapon_rifle",
+		"weapon_sniper",
+		"medkit", "medkit", "armor", "armor", "ammo", "grenade", "cash"
+	]
+	var count: int = mini(loot_pool.size(), candidate_spots.size())
+	for i in range(count):
+		var lp := PickupItem.new()
+		lp.kind = loot_pool[i]
+		lp.position = candidate_spots[i]
+		add_child(lp)
+
+func _setup_construction_site() -> void:
+	_construction = ConstructionSiteManager.new()
+	_construction.setup(Vector3(14.0, 0.0, -9.0), _doors)
+	add_child(_construction)
+
+func _spawn_new_world_props() -> void:
+	_place_glb_fitted(self, "res://assets/models/apoc/water_tower.glb", Vector3(-48, 0, -48), Vector3(0, 0, 0), 12.5, true, true)
+	_place_glb_fitted(self, "res://assets/models/apoc/container_green.glb", Vector3(-24, 0, -34), Vector3(0, 0, 0), 3.2, true, true)
+	_place_glb_fitted(self, "res://assets/models/apoc/container_green.glb", Vector3(44, 0, 26), Vector3(0, 90, 0), 3.2, true, true)
+	_place_glb_fitted(self, "res://assets/models/apoc/plastic_barrier.glb", Vector3(-7.5, 0, -14), Vector3(0, 0, 0), 1.2, true, true)
+	_place_glb_fitted(self, "res://assets/models/apoc/plastic_barrier.glb", Vector3(7.5, 0, 14), Vector3(0, 180, 0), 1.2, true, true)
+	_place_glb_fitted(self, "res://assets/models/apoc/traffic_barrier.glb", Vector3(-6.5, 0, 24), Vector3(0, 15, 0), 1.25, true, true)
+	_place_glb_fitted(self, "res://assets/models/apoc/traffic_barrier.glb", Vector3(6.5, 0, -24), Vector3(0, -15, 0), 1.25, true, true)
+	_place_glb_fitted(self, "res://assets/models/survival/fence_fortified.glb", Vector3(-22, 0, 8), Vector3(0, 90, 0), 2.1, true, true)
+	_place_glb_fitted(self, "res://assets/models/survival/fence_fortified.glb", Vector3(22, 0, 32), Vector3(0, 0, 0), 2.1, true, true)
+	_place_glb_fitted(self, "res://assets/models/survival/chest.glb", Vector3(-16, 0, -18), Vector3(0, 25, 0), 0.9, true, true)
 
 func _setup_mode_objects() -> void:
 	if GameState.game_mode == GameState.GameMode.DOMINATION:
-		var pts := [Vector3(-28, 0.08, 0), Vector3(0, 0.08, 0), Vector3(28, 0.08, 0)]
+		var pts := [
+			{"pos": Vector3(-28, 0.08, 0), "name": "A"},
+			{"pos": Vector3(0, 0.08, 0), "name": "B"},
+			{"pos": Vector3(28, 0.08, 0), "name": "C"},
+		]
 		for pt in pts:
 			var ring := MeshInstance3D.new()
 			var cyl := CylinderMesh.new()
@@ -313,16 +847,58 @@ func _setup_mode_objects() -> void:
 			mat.albedo_color = Color(0.95, 0.82, 0.25, 0.35)
 			mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 			ring.material_override = mat
-			ring.position = pt
+			ring.position = pt["pos"]
 			add_child(ring)
-			_dom_zones.append({"pos": pt, "team": "neutral", "mat": mat})
+			_dom_zones.append({"pos": pt["pos"], "name": pt["name"], "team": "neutral", "mat": mat})
+		GameState.objective_changed.emit("السيطرة: A: محايد | B: محايد | C: محايد")
 	elif GameState.game_mode == GameState.GameMode.BOMB:
-		_place_glb_in(self, "res://assets/models/weapons/bomb.glb", Vector3(0, 0.5, -24), Vector3.ZERO, 1.4)
+		var site := Node3D.new()
+		site.name = "BombSite"
+		site.position = _bomb_site_pos
+		site.add_to_group("bomb_site")
+		add_child(site)
+		_place_glb_fitted(site, "res://assets/models/weapons/bomb.glb", Vector3(0, 0.0, 0), Vector3.ZERO, 0.72, true, false)
+
+		var ring := MeshInstance3D.new()
+		var cyl := CylinderMesh.new()
+		cyl.top_radius = 3.2
+		cyl.bottom_radius = 3.2
+		cyl.height = 0.06
+		ring.mesh = cyl
+		_bomb_ring_mat = StandardMaterial3D.new()
+		_bomb_ring_mat.albedo_color = Color(1.0, 0.82, 0.2, 0.42)
+		_bomb_ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		ring.material_override = _bomb_ring_mat
+		site.add_child(ring)
+		GameState.objective_changed.emit("مهمة القنبلة: توجه إلى موقع القنبلة (شمال التقاطع)")
+	elif GameState.game_mode == GameState.GameMode.ZOMBIE:
+		GameState.objective_changed.emit("موجة الزومبي 1")
+	elif GameState.game_mode == GameState.GameMode.FREE_ROAM:
+		GameState.objective_changed.emit("تجوّل حر — استكشف البيوت والسيارات")
+
+func trigger_bomb_interact(actor_team: String) -> void:
+	if not GameState.match_active or GameState.game_mode != GameState.GameMode.BOMB:
+		return
+	if GameState.bomb_state == "idle":
+		GameState.bomb_state = "planted"
+		GameState.bomb_time_left = 35.0
+		if _bomb_ring_mat:
+			_bomb_ring_mat.albedo_color = Color(1.0, 0.2, 0.15, 0.55)
+		AudioManager.play("pickup", 0.0, 0.8)
+		GameState.kill_feed_added.emit("تم زرع القنبلة! 35 ثانية للانفجار")
+	elif GameState.bomb_state == "planted":
+		GameState.bomb_state = "defused"
+		if _bomb_ring_mat:
+			_bomb_ring_mat.albedo_color = Color(0.2, 0.9, 0.35, 0.55)
+		GameState.kill_feed_added.emit("تم إبطال القنبلة بنجاح!")
+		GameState.end_match(actor_team)
 
 func _spawn_player_and_hud() -> void:
 	_player = PlayerController.new()
-	_player.spawn_pos = Vector3(0, 1.2, 24)
+	GameState.ensure_valid_player_team()
+	_player.spawn_pos = _get_team_spawn(GameState.player_team)
 	add_child(_player)
+	_attach_weather_particles(_player)
 
 	var hud_script = load("res://scripts/ui/hud.gd")
 	_hud = hud_script.new()
@@ -332,65 +908,179 @@ func _spawn_player_and_hud() -> void:
 
 func _spawn_ai_fighters() -> void:
 	if GameState.game_mode == GameState.GameMode.FREE_ROAM:
+		# Place optional civilian character model in safe zone
+		_place_glb_fitted(self, "res://assets/models/characters/worker.glb", Vector3(12, 0, 16), Vector3(0, -35, 0), 1.78, true, true)
 		return
 	if GameState.game_mode == GameState.GameMode.ZOMBIE:
-		for i in range(6):
-			var z := BotAI.new()
-			z.is_zombie = true
-			z.display_name = "زومبي %d" % (i + 1)
-			var ang := float(i) * (TAU / 6.0)
-			z.position = Vector3(cos(ang) * 32.0, 0.6, sin(ang) * 32.0)
-			add_child(z)
+		_spawn_zombie_wave(GameState.zombie_wave)
 		return
 
-	# Squad modes: 3 allies + 4 enemies
-	var ally_team := GameState.player_team
-	var enemy_team := "red" if ally_team == "blue" else "blue"
-	for i in range(3):
-		var ally := BotAI.new()
-		ally.team = ally_team
-		ally.display_name = "حليف %d" % (i + 1)
-		ally.position = Vector3(-6.0 + i * 6.0, 0.6, 26.0)
-		add_child(ally)
-	for i in range(4):
-		var en := BotAI.new()
-		en.team = enemy_team
-		en.display_name = "عدو %d" % (i + 1)
-		en.position = Vector3(-12.0 + i * 8.0, 0.6, -26.0)
-		add_child(en)
+	var active := GameState.get_active_teams()
+	var per_team := 3 if active.size() == 2 else 2
+	for t in active:
+		var base_sp := _get_team_spawn(t)
+		var bot_count := per_team if t != GameState.player_team else maxi(1, per_team - 1)
+		for i in range(bot_count):
+			var b := BotAI.new()
+			b.team = t
+			b.display_name = "%s %d" % [GameState.get_team_name(t), i + 1]
+			var ang := float(i) * (TAU / float(maxi(1, bot_count)))
+			b.position = base_sp + Vector3(cos(ang) * 3.5, 0.0, sin(ang) * 3.5)
+			add_child(b)
+
+func _spawn_zombie_wave(wave_num: int) -> void:
+	var count := 4 + wave_num * 2
+	GameState.zombie_alive = count
+	GameState.objective_changed.emit("موجة الزومبي %d — متبقٍ: %d" % [wave_num, count])
+	for i in range(count):
+		var z := BotAI.new()
+		z.is_zombie = true
+		z.display_name = "زومبي %d" % (i + 1)
+		var ang := float(i) * (TAU / float(count))
+		z.position = Vector3(cos(ang) * 34.0, 0.6, sin(ang) * 34.0)
+		z.zombie_defeated.connect(_on_zombie_defeated)
+		add_child(z)
+
+func _on_zombie_defeated(_bot: BotAI) -> void:
+	if GameState.game_mode != GameState.GameMode.ZOMBIE or not GameState.match_active:
+		return
+	GameState.zombie_alive = maxi(0, GameState.zombie_alive - 1)
+	if GameState.zombie_alive == 0:
+		GameState.zombie_wave += 1
+		if _player:
+			_player.apply_pickup("medkit")
+			_player.apply_pickup("ammo")
+		GameState.kill_feed_added.emit("اكتملت الموجة! تبدأ الموجة %d" % GameState.zombie_wave)
+		get_tree().create_timer(2.2).timeout.connect(func():
+			if GameState.match_active and GameState.game_mode == GameState.GameMode.ZOMBIE:
+				_spawn_zombie_wave(GameState.zombie_wave)
+		)
+	else:
+		GameState.objective_changed.emit("موجة الزومبي %d — متبقٍ: %d" % [GameState.zombie_wave, GameState.zombie_alive])
+
+func _setup_multiplayer_hooks() -> void:
+	NetworkManager.peer_state_received.connect(_on_peer_state)
+	NetworkManager.peer_left.connect(_on_peer_left)
+	NetworkManager.peer_shot_received.connect(_on_peer_shot)
+	NetworkManager.door_state_received.connect(_on_door_state_net)
+	NetworkManager.kill_received.connect(_on_kill_net)
+	NetworkManager.build_order_received.connect(_on_build_order_net)
+
+func _on_peer_state(peer_id: int, pos: Vector3, yaw: float, hp: int, team: String, pname: String) -> void:
+	if not _remote_players.has(peer_id):
+		var rp := RemotePlayer.new()
+		rp.peer_id = peer_id
+		rp.team = team
+		rp.display_name = pname
+		rp.position = pos
+		add_child(rp)
+		_remote_players[peer_id] = rp
+	var existing: RemotePlayer = _remote_players[peer_id]
+	existing.apply_network_state(pos, yaw, hp, team, pname)
+
+func _on_peer_left(peer_id: int) -> void:
+	if _remote_players.has(peer_id):
+		var rp: RemotePlayer = _remote_players[peer_id]
+		if is_instance_valid(rp):
+			rp.queue_free()
+		_remote_players.erase(peer_id)
+
+func _on_peer_shot(_peer_id: int, origin: Vector3, _end_pos: Vector3) -> void:
+	AudioManager.play_3d("shot_rifle", origin, -5.0, randf_range(0.95, 1.08))
+
+func _on_door_state_net(door_id: int, is_open: bool) -> void:
+	if _doors.has(door_id):
+		var dr: DoorController = _doors[door_id]
+		if is_instance_valid(dr):
+			dr.set_open(is_open, false, false)
+
+func _on_kill_net(killer_team: String, killer_name: String, victim_name: String) -> void:
+	GameState.add_kill(killer_team, killer_name, victim_name)
+
+func _on_build_order_net(plot_id: int, tier: int, buyer_name: String) -> void:
+	if _construction != null and is_instance_valid(_construction):
+		_construction.start_build_order(plot_id, tier, buyer_name)
 
 func _process(delta: float) -> void:
 	if not GameState.match_active:
 		return
+
+	if GameState.game_mode == GameState.GameMode.BOMB and GameState.bomb_state == "planted":
+		GameState.bomb_time_left = maxf(0.0, GameState.bomb_time_left - delta)
+		GameState.objective_changed.emit("القنبلة مزروعة! انفجار خلال %.0f ث" % GameState.bomb_time_left)
+		if GameState.bomb_time_left <= 0.0:
+			GameState.bomb_state = "exploded"
+			AudioManager.play_3d("explosion", _bomb_site_pos, 8.0)
+			GameState.end_match("red")
+			return
+
 	_match_timer_accum += delta
 	if _match_timer_accum >= 1.0:
 		_match_timer_accum -= 1.0
 		if GameState.game_mode != GameState.GameMode.FREE_ROAM:
-			GameState.time_left = max(0, GameState.time_left - 1)
+			GameState.time_left = maxi(0, GameState.time_left - 1)
 			GameState.match_time_changed.emit(GameState.time_left)
 			if GameState.time_left == 0:
-				var winner := "blue" if GameState.blue_score >= GameState.red_score else "red"
-				GameState.end_match(winner)
+				if GameState.game_mode == GameState.GameMode.ZOMBIE:
+					GameState.end_match("survival")
+				else:
+					var winner := GameState.get_leading_team()
+					GameState.end_match(winner)
 		if GameState.game_mode == GameState.GameMode.DOMINATION:
 			_tick_domination()
 
 func _tick_domination() -> void:
+	var status_parts: PackedStringArray = []
+	var active := GameState.get_active_teams()
 	for z in _dom_zones:
-		var blue_n := 0
-		var red_n := 0
+		var counts: Dictionary = {}
 		for c in get_tree().get_nodes_in_group("combatants"):
 			if c is Node3D and ("is_dead" in c and not c.is_dead):
-				if c.global_position.distance_to(z["pos"]) <= 5.0:
-					if c.team == "blue":
-						blue_n += 1
-					elif c.team == "red":
-						red_n += 1
+				if c.global_position.distance_to(z["pos"]) <= 5.2 and active.has(str(c.team)):
+					var ct := str(c.team)
+					counts[ct] = int(counts.get(ct, 0)) + 1
+		var best_t := ""
+		var best_n := 0
+		var tie := false
+		for tk in counts.keys():
+			var nv := int(counts[tk])
+			if nv > best_n:
+				best_n = nv
+				best_t = str(tk)
+				tie = false
+			elif nv == best_n and nv > 0:
+				tie = true
 		var mat: StandardMaterial3D = z["mat"]
-		if blue_n > red_n:
-			z["team"] = "blue"
-			mat.albedo_color = Color(0.2, 0.55, 1.0, 0.42)
-		elif red_n > blue_n:
-			z["team"] = "red"
-			mat.albedo_color = Color(1.0, 0.25, 0.2, 0.42)
-		if z["team"] == "blue" or z["team"] == "red":
+		if best_n > 0 and not tie:
+			z["team"] = best_t
+			var tc := GameState.get_team_color(best_t)
+			mat.albedo_color = Color(tc.r, tc.g, tc.b, 0.45)
+		var ar := "محايد" if z["team"] == "neutral" else GameState.get_team_name(str(z["team"]))
+		status_parts.append("%s: %s" % [z["name"], ar])
+		if active.has(str(z["team"])):
 			GameState.add_zone_point(str(z["team"]))
+	GameState.objective_changed.emit("السيطرة: " + " | ".join(status_parts))
+
+func _attach_weather_particles(target: Node3D) -> void:
+	if GameState.weather != 1 and GameState.weather != 3:
+		return
+	var cp := CPUParticles3D.new()
+	cp.amount = 90 if GameState.graphics_quality == 0 else (150 if GameState.graphics_quality == 1 else 220)
+	cp.lifetime = 1.6 if GameState.weather == 3 else 2.6
+	cp.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	cp.emission_box_extents = Vector3(22, 1, 22)
+	cp.position = Vector3(0, 12, 0) if GameState.weather == 3 else Vector3(0, 4, 0)
+	cp.direction = Vector3(0, -1, 0) if GameState.weather == 3 else Vector3(1, -0.15, 0.3)
+	cp.spread = 8.0 if GameState.weather == 3 else 22.0
+	cp.initial_velocity_min = 14.0 if GameState.weather == 3 else 8.0
+	cp.initial_velocity_max = 19.0 if GameState.weather == 3 else 13.0
+	cp.gravity = Vector3(0, -12, 0) if GameState.weather == 3 else Vector3(0, -0.5, 0)
+	var pm := BoxMesh.new()
+	pm.size = Vector3(0.03, 0.55, 0.03) if GameState.weather == 3 else Vector3(0.16, 0.16, 0.16)
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.70, 0.85, 1.0, 0.48) if GameState.weather == 3 else Color(0.84, 0.65, 0.38, 0.42)
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	pm.material = mat
+	cp.mesh = pm
+	target.add_child(cp)

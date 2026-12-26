@@ -1,220 +1,714 @@
 extends Control
 
+var _tab_btns: Array[Button] = []
+var _tab_pages: Array[Control] = []
+var _active_tab: int = 0
+
 var _status_lbl: Label
 var _ip_input: LineEdit
+var _name_input: LineEdit
 var _rooms_box: VBoxContainer
+var _lobby_box: VBoxContainer
+var _btn_host_start: Button
+var _rank_lbl: Label
+var _stats_lbl: Label
 var _mode_lbl: Label
+var _map_lbl: Label
+var _time_lbl: Label
+var _weather_lbl: Label
+var _team_count_lbl: Label
 var _team_lbl: Label
 var _diff_lbl: Label
-var _stats_lbl: Label
+var _dur_lbl: Label
+var _target_lbl: Label
+var _quality_lbl: Label
+var _skin_lbl: Label
+var _sens_lbl: Label
+var _fov_lbl: Label
+var _vol_lbl: Label
+var _opac_lbl: Label
+var _weapon_cards: Array[PanelContainer] = []
+var _skin_btns: Array[Button] = []
+var _settings_nav_buttons: Array[Button] = []
+var _settings_pages: Array[Control] = []
+var _active_settings_page: int = 0
+var _settings_stats_label: Label
+var _settings_pages_host: VBoxContainer
+var _settings_scroll: ScrollContainer
 
 func _ready() -> void:
+	get_tree().paused = false
 	_build_menu()
 	NetworkManager.connection_status.connect(_on_net_status)
 	NetworkManager.room_list_updated.connect(_on_rooms_updated)
+	NetworkManager.lobby_updated.connect(_on_lobby_updated)
 	NetworkManager.start_scanning()
-	_refresh_labels()
+	_select_tab(0)
+	_refresh_all()
 
 func _exit_tree() -> void:
 	NetworkManager.stop_scanning()
 
 func _build_menu() -> void:
-	# Deep tactical obsidian gradient background
+	# Animated outdoor tactical backdrop (procedural, no external asset dependency).
+	var backdrop := Control.new()
+	backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
+	backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	backdrop.set_script(load("res://scripts/ui/menu_backdrop.gd"))
+	add_child(backdrop)
 	var bg := ColorRect.new()
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	bg.color = Color(0.06, 0.08, 0.12)
+	bg.color = Color(0.025, 0.035, 0.055, 0.38)
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(bg)
 
-	var accent := ColorRect.new()
-	accent.anchor_left = 0.0; accent.anchor_right = 1.0
-	accent.offset_top = 0; accent.offset_bottom = 6
-	accent.color = Color(0.94, 0.74, 0.24)
-	add_child(accent)
+	var top_accent := ColorRect.new()
+	top_accent.anchor_left = 0.0; top_accent.anchor_right = 1.0
+	top_accent.offset_top = 0; top_accent.offset_bottom = 4
+	top_accent.color = UITheme.GOLD
+	add_child(top_accent)
 
-	var main_h := HBoxContainer.new()
-	main_h.set_anchors_preset(Control.PRESET_FULL_RECT)
-	main_h.offset_left = 36; main_h.offset_right = -36
-	main_h.offset_top = 28; main_h.offset_bottom = -28
-	main_h.add_theme_constant_override("separation", 28)
-	add_child(main_h)
+	var root_v := VBoxContainer.new()
+	root_v.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root_v.offset_left = 20; root_v.offset_right = -20
+	root_v.offset_top = 12; root_v.offset_bottom = -10
+	root_v.add_theme_constant_override("separation", 10)
+	add_child(root_v)
 
-	# --- LEFT PANEL: PLAY & SETTINGS ---
-	var left_card := _mk_card()
-	left_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	main_h.add_child(left_card)
-	var lv := VBoxContainer.new()
-	lv.add_theme_constant_override("separation", 12)
-	left_card.add_child(lv)
+	# --- TOP HEADER BAR ---
+	var header := PanelContainer.new()
+	header.add_theme_stylebox_override("panel", UITheme.make_panel_style(UITheme.SURFACE, Color(0.96, 0.75, 0.22, 0.35), 14, 1, 18, 10))
+	root_v.add_child(header)
+	var hh := HBoxContainer.new()
+	hh.add_theme_constant_override("separation", 16)
+	header.add_child(hh)
 
-	var title := _mk_label("الفرقة الحديدية", 38, Color(0.98, 0.80, 0.28))
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	lv.add_child(title)
-	var sub := _mk_label("قتال فرق • بيوت قابلة للدخول • سيارات • أوفلاين بالواي فاي", 16, Color(0.75, 0.80, 0.88))
-	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	lv.add_child(sub)
+	var title_v := VBoxContainer.new()
+	title_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title_v.add_child(UITheme.make_label("لعبة الراشدي — الفرقة الحديدية", 24, UITheme.GOLD))
+	_stats_lbl = UITheme.make_label("", 13, UITheme.TEXT_MUTED)
+	title_v.add_child(_stats_lbl)
+	hh.add_child(title_v)
 
-	_stats_lbl = _mk_label("", 15, Color(0.55, 0.85, 0.65))
-	_stats_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	lv.add_child(_stats_lbl)
+	_rank_lbl = UITheme.make_label("", 15, Color(0.45, 0.92, 0.58), HORIZONTAL_ALIGNMENT_CENTER)
+	var rank_box := PanelContainer.new()
+	rank_box.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color(0.12, 0.22, 0.16, 0.9), Color(0.35, 0.85, 0.48, 0.45), 12, 1, 14, 6))
+	rank_box.add_child(_rank_lbl)
+	hh.add_child(rank_box)
 
-	# Primary play button
-	var btn_play := _mk_btn("ابدأ اللعب الآن (ضد البوتات)", Color(0.16, 0.60, 0.34), 22)
-	btn_play.custom_minimum_size = Vector2(0, 56)
-	btn_play.pressed.connect(func():
-		AudioManager.play("ui_click")
-		GameState.is_multiplayer = false
-		get_tree().change_scene_to_file("res://scenes/game_world.tscn")
-	)
-	lv.add_child(btn_play)
+	var btn_quick_play := Button.new()
+	btn_quick_play.text = "ابدأ المعركة"
+	btn_quick_play.custom_minimum_size = Vector2(150, 44)
+	btn_quick_play.add_theme_font_size_override("font_size", 18)
+	UITheme.style_button(btn_quick_play, UITheme.EMERALD, Color(0.45, 0.95, 0.62, 0.5), 12, 2)
+	btn_quick_play.pressed.connect(_start_singleplayer)
+	hh.add_child(btn_quick_play)
 
-	# Mode / Team / Difficulty cycle rows
-	_mode_lbl = _mk_label("", 18, Color(0.96, 0.96, 0.98))
-	var btn_mode := _mk_btn("تغيير طور اللعب", Color(0.18, 0.24, 0.34), 17)
-	btn_mode.pressed.connect(func():
-		AudioManager.play("ui_click")
-		GameState.game_mode = (GameState.game_mode + 1) % 5
-		_refresh_labels()
-	)
-	var rm := _mk_row(_mode_lbl, btn_mode)
-	lv.add_child(rm)
-
-	_team_lbl = _mk_label("", 18, Color(0.96, 0.96, 0.98))
-	var btn_team := _mk_btn("تبديل الفريق", Color(0.18, 0.24, 0.34), 17)
-	btn_team.pressed.connect(func():
-		AudioManager.play("ui_click")
-		GameState.player_team = "red" if GameState.player_team == "blue" else "blue"
-		GameState.save_settings()
-		_refresh_labels()
-	)
-	lv.add_child(_mk_row(_team_lbl, btn_team))
-
-	_diff_lbl = _mk_label("", 18, Color(0.96, 0.96, 0.98))
-	var btn_diff := _mk_btn("مستوى الصعوبة", Color(0.18, 0.24, 0.34), 17)
-	btn_diff.pressed.connect(func():
-		AudioManager.play("ui_click")
-		GameState.difficulty = (GameState.difficulty + 1) % 3
-		_refresh_labels()
-	)
-	lv.add_child(_mk_row(_diff_lbl, btn_diff))
-
-	# Starting weapon selector
-	var wh := HBoxContainer.new()
-	wh.alignment = BoxContainer.ALIGNMENT_CENTER
-	wh.add_theme_constant_override("separation", 8)
-	lv.add_child(wh)
-	for i in range(WeaponData.WEAPONS.size()):
-		var wn: String = str(WeaponData.WEAPONS[i]["name_ar"]).split(" ")[0]
-		var wb := _mk_btn(wn, Color(0.24, 0.30, 0.42), 14)
+	# --- NAVIGATION TABS ---
+	var nav_h := HBoxContainer.new()
+	nav_h.add_theme_constant_override("separation", 10)
+	root_v.add_child(nav_h)
+	var tab_titles := ["المعركة", "العتاد والشخصية", "الشبكة (Wi-Fi)", "الإعدادات"]
+	for i in range(tab_titles.size()):
+		var tb := Button.new()
+		tb.text = tab_titles[i]
+		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tb.custom_minimum_size = Vector2(0, 40)
+		tb.add_theme_font_size_override("font_size", 16)
 		var idx := i
-		wb.pressed.connect(func():
+		tb.pressed.connect(func():
 			AudioManager.play("ui_click")
-			GameState.selected_weapon_idx = idx
+			_select_tab(idx)
 		)
-		wh.add_child(wb)
+		_tab_btns.append(tb)
+		nav_h.add_child(tb)
 
-	var credit := _mk_label("تطوير عبدالرحمن الراشدي — 774891768", 13, Color(0.55, 0.60, 0.70))
-	credit.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	lv.add_child(credit)
+	# --- CONTENT STACK ---
+	var content_panel := PanelContainer.new()
+	content_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	content_panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(UITheme.SURFACE, Color(1, 1, 1, 0.12), 16, 1, 18, 14))
+	root_v.add_child(content_panel)
 
-	# --- RIGHT PANEL: OFFLINE WI-FI / HOTSPOT LAN ---
-	var right_card := _mk_card()
+	var stack := Control.new()
+	stack.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	stack.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content_panel.add_child(stack)
+
+	var p_play := _build_tab_play()
+	var p_loadout := _build_tab_loadout()
+	var p_lan := _build_tab_lan()
+	var p_settings := _build_tab_settings()
+	for p in [p_play, p_loadout, p_lan, p_settings]:
+		p.set_anchors_preset(Control.PRESET_FULL_RECT)
+		stack.add_child(p)
+		_tab_pages.append(p)
+
+	# Subtle footer credit
+	var credit := UITheme.make_label("تطوير عبدالرحمن الراشدي — 774891768  |  الإصدار v1.8.0", 12, UITheme.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+	root_v.add_child(credit)
+
+func _build_tab_play() -> Control:
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 20)
+
+	# Left column: Match config rows
+	var left_v := VBoxContainer.new()
+	left_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left_v.add_theme_constant_override("separation", 10)
+	h.add_child(left_v)
+
+	_mode_lbl = UITheme.make_label("", 17)
+	left_v.add_child(_mk_cycle_row(_mode_lbl, "تغيير الطور", func():
+		GameState.game_mode = (GameState.game_mode + 1) % 5
+	))
+
+	_map_lbl = UITheme.make_label("", 17)
+	left_v.add_child(_mk_cycle_row(_map_lbl, "تغيير الخريطة", func():
+		GameState.selected_map = (GameState.selected_map + 1) % 2
+	))
+
+	_time_lbl = UITheme.make_label("", 17)
+	left_v.add_child(_mk_cycle_row(_time_lbl, "وقت اليوم", func():
+		GameState.time_of_day = (GameState.time_of_day + 1) % 3
+	))
+
+	_weather_lbl = UITheme.make_label("", 17)
+	left_v.add_child(_mk_cycle_row(_weather_lbl, "تغيير الطقس", func():
+		GameState.weather = (GameState.weather + 1) % 4
+	))
+
+	_team_count_lbl = UITheme.make_label("", 17)
+	left_v.add_child(_mk_cycle_row(_team_count_lbl, "عدد الفرق", func():
+		GameState.team_count = 2 if GameState.team_count >= 4 else GameState.team_count + 1
+		GameState.ensure_valid_player_team()
+	))
+
+	_team_lbl = UITheme.make_label("", 17)
+	left_v.add_child(_mk_cycle_row(_team_lbl, "تبديل الفرقة", func():
+		var active := GameState.get_active_teams()
+		var cur := active.find(GameState.player_team)
+		GameState.player_team = active[(cur + 1) % active.size()]
+		if NetworkManager.in_lobby:
+			NetworkManager.announce_lobby_info()
+	))
+
+	_diff_lbl = UITheme.make_label("", 17)
+	left_v.add_child(_mk_cycle_row(_diff_lbl, "الصعوبة", func():
+		GameState.difficulty = (GameState.difficulty + 1) % 3
+	))
+
+	_dur_lbl = UITheme.make_label("", 17)
+	left_v.add_child(_mk_cycle_row(_dur_lbl, "مدة الجولة", func():
+		match GameState.match_duration:
+			180: GameState.match_duration = 300
+			300: GameState.match_duration = 600
+			_: GameState.match_duration = 180
+	))
+
+	_target_lbl = UITheme.make_label("", 17)
+	left_v.add_child(_mk_cycle_row(_target_lbl, "هدف القتل", func():
+		match GameState.target_score:
+			20: GameState.target_score = 30
+			30: GameState.target_score = 50
+			_: GameState.target_score = 20
+	))
+
+	# Right column: Big tactical summary + Launch CTA
+	var right_card := PanelContainer.new()
 	right_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	main_h.add_child(right_card)
+	right_card.add_theme_stylebox_override("panel", UITheme.make_panel_style(UITheme.SURFACE_ALT, Color(0.96, 0.75, 0.22, 0.30), 16, 1, 20, 18))
+	h.add_child(right_card)
+
 	var rv := VBoxContainer.new()
-	rv.add_theme_constant_override("separation", 12)
+	rv.alignment = BoxContainer.ALIGNMENT_CENTER
+	rv.add_theme_constant_override("separation", 14)
 	right_card.add_child(rv)
 
-	var lan_t := _mk_label("لعب جماعي أوفلاين (Wi-Fi / Hotspot)", 22, Color(0.96, 0.80, 0.32))
-	lan_t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	rv.add_child(lan_t)
+	rv.add_child(UITheme.make_label("جاهز للاقتحام؟", 26, UITheme.GOLD, HORIZONTAL_ALIGNMENT_CENTER))
+	rv.add_child(UITheme.make_label("• عالم مفتوح موسّع بمساحة 290×290 وشوارع وأحياء متعددة\n• 22 مبنىً و16 منزلاً قابلاً للدخول والاستكشاف\n• سيارات ودراجة نارية قابلة للقيادة وتبديل المقاعد\n• قنابل يدوية متفجرة + أسلحة متعددة\n• بوتات ذكية وتوجيه تفادي الجدران\n• خريطتان موسعتان: البلدة الصحراوية + الحي الحضري\n• 3 أجواء: نهار، غروب ذهبي، ليل تكتيكي\n• نظام طاقة ولياقة تتأثر بالإصابة والركض + ضمادات علاج سريع\n• إصابات رأسية ×2 + ضرر سقوط + تحكم سهل بعصا عائمة وإطلاق تلقائي\n• حتى 4 فرق مستقلة (النخبة / الاقتحام / الصقور / الذئاب)\n• تخفّي داخل البيوت والشجيرات + ميلان (Peek) + غرفة انتظار Wi-Fi\n• نزيف وعلاج وحقيبة أدوات + طقس ديناميكي + وقود ونيترو ومصابيح للسيارات", 15, UITheme.TEXT_MUTED, HORIZONTAL_ALIGNMENT_RIGHT))
 
+	var btn_start := Button.new()
+	btn_start.text = "ابدأ اللعب الآن (ضد البوتات)"
+	btn_start.custom_minimum_size = Vector2(0, 56)
+	btn_start.add_theme_font_size_override("font_size", 21)
+	UITheme.style_button(btn_start, UITheme.EMERALD, Color(0.45, 0.95, 0.62, 0.55), 14, 2)
+	btn_start.pressed.connect(_start_singleplayer)
+	rv.add_child(btn_start)
+
+	return h
+
+func _build_tab_loadout() -> Control:
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 14)
+
+	v.add_child(UITheme.make_label("اختر سلاح البداية:", 18, UITheme.GOLD, HORIZONTAL_ALIGNMENT_RIGHT))
+	var grid := HBoxContainer.new()
+	grid.add_theme_constant_override("separation", 10)
+	grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(grid)
+
+	_weapon_cards.clear()
+	for i in range(WeaponData.WEAPONS.size()):
+		var w: Dictionary = WeaponData.WEAPONS[i]
+		var card := PanelContainer.new()
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var cv := VBoxContainer.new()
+		cv.add_theme_constant_override("separation", 6)
+		card.add_child(cv)
+
+		cv.add_child(UITheme.make_label(str(w["name_ar"]), 16, UITheme.TEXT_MAIN, HORIZONTAL_ALIGNMENT_CENTER))
+		cv.add_child(_mk_stat_bar("الضرر", float(w["damage"]) * float(w["pellets"]) / 100.0, UITheme.CRIMSON))
+		cv.add_child(_mk_stat_bar("السرعة", clampf(1.0 - float(w["fire_rate"]) / 1.1, 0.1, 1.0), UITheme.GOLD))
+		cv.add_child(_mk_stat_bar("المخزن", clampf(float(w["mag_size"]) / 36.0, 0.1, 1.0), UITheme.BLUE))
+		cv.add_child(_mk_stat_bar("المدى", clampf(float(w["range"]) / 260.0, 0.1, 1.0), UITheme.EMERALD))
+
+		var sel_btn := Button.new()
+		sel_btn.text = "اختيار"
+		sel_btn.custom_minimum_size = Vector2(0, 36)
+		UITheme.style_button(sel_btn, UITheme.SLATE)
+		var idx := i
+		sel_btn.pressed.connect(func():
+			AudioManager.play("ui_click")
+			GameState.selected_weapon_idx = idx
+			GameState.save_settings()
+			_refresh_loadout()
+		)
+		cv.add_child(sel_btn)
+		_weapon_cards.append(card)
+		grid.add_child(card)
+
+	# Operator skin selector
+	_skin_lbl = UITheme.make_label("", 17, UITheme.GOLD, HORIZONTAL_ALIGNMENT_RIGHT)
+	v.add_child(_skin_lbl)
+	var sh := HBoxContainer.new()
+	sh.add_theme_constant_override("separation", 12)
+	v.add_child(sh)
+	_skin_btns.clear()
+	for s_i in range(3):
+		var sb := Button.new()
+		sb.text = GameState.get_skin_name(s_i)
+		sb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		sb.custom_minimum_size = Vector2(0, 42)
+		var s_idx := s_i
+		sb.pressed.connect(func():
+			AudioManager.play("ui_click")
+			GameState.selected_skin = s_idx
+			GameState.save_settings()
+			_refresh_loadout()
+		)
+		_skin_btns.append(sb)
+		sh.add_child(sb)
+
+	return v
+
+func _build_tab_lan() -> Control:
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 14)
+
+	v.add_child(UITheme.make_label("لعب جماعي أوفلاين عبر Wi-Fi أو نقطة الاتصال (Hotspot)", 21, UITheme.GOLD, HORIZONTAL_ALIGNMENT_CENTER))
 	var ips := NetworkManager.get_local_ips()
-	var ip_str := "عنوان جهازك: " + (ips[0] if ips.size() > 0 else "غير متصل بواي فاي")
-	rv.add_child(_mk_label(ip_str, 15, Color(0.75, 0.84, 0.96)))
+	var ip_str := "عنوان جهازك على الشبكة: " + (ips[0] if ips.size() > 0 else "غير متصل بشبكة واي فاي")
+	v.add_child(UITheme.make_label(ip_str, 16, Color(0.55, 0.85, 1.0), HORIZONTAL_ALIGNMENT_CENTER))
 
-	var btn_host := _mk_btn("إنشاء غرفة محلية (Host) وبدء اللعب", Color(0.18, 0.45, 0.78), 18)
+	var host_row := HBoxContainer.new()
+	host_row.add_theme_constant_override("separation", 10)
+	var btn_host := Button.new()
+	btn_host.text = "إنشاء غرفة انتظار محلية (Host)"
+	btn_host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	btn_host.custom_minimum_size = Vector2(0, 48)
+	btn_host.add_theme_font_size_override("font_size", 17)
+	UITheme.style_button(btn_host, UITheme.BLUE, Color(0.5, 0.82, 1.0, 0.5), 14, 2)
 	btn_host.pressed.connect(func():
 		AudioManager.play("ui_click")
+		GameState.save_settings()
 		if NetworkManager.host_room():
-			get_tree().change_scene_to_file("res://scenes/game_world.tscn")
+			_btn_host_start.disabled = false
 	)
-	rv.add_child(btn_host)
+	host_row.add_child(btn_host)
+	_btn_host_start = Button.new()
+	_btn_host_start.text = "ابدأ المعركة للجميع"
+	_btn_host_start.custom_minimum_size = Vector2(180, 48)
+	_btn_host_start.disabled = true
+	UITheme.style_button(_btn_host_start, UITheme.EMERALD)
+	_btn_host_start.pressed.connect(func():
+		AudioManager.play("ui_click")
+		GameState.save_settings()
+		NetworkManager.start_host_match()
+	)
+	host_row.add_child(_btn_host_start)
+	v.add_child(host_row)
 
 	var ip_row := HBoxContainer.new()
-	ip_row.add_theme_constant_override("separation", 8)
+	ip_row.add_theme_constant_override("separation", 10)
 	_ip_input = LineEdit.new()
-	_ip_input.placeholder_text = "مثال: 192.168.43.1"
+	_ip_input.placeholder_text = "أدخل عنوان المضيف مثلاً: 192.168.43.1"
 	_ip_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_ip_input.custom_minimum_size = Vector2(0, 44)
 	ip_row.add_child(_ip_input)
-	var btn_join := _mk_btn("انضمام", Color(0.66, 0.48, 0.16), 17)
+	var btn_join := Button.new()
+	btn_join.text = "انضمام للغرفة"
+	btn_join.custom_minimum_size = Vector2(150, 44)
+	UITheme.style_button(btn_join, UITheme.GOLD_DARK)
 	btn_join.pressed.connect(func():
 		AudioManager.play("ui_click")
 		if _ip_input.text.strip_edges() != "":
 			NetworkManager.join_room(_ip_input.text)
 	)
 	ip_row.add_child(btn_join)
-	rv.add_child(ip_row)
+	v.add_child(ip_row)
 
-	_status_lbl = _mk_label("جاري البحث عن غرف قريبة على نفس الشبكة...", 14, Color(0.78, 0.82, 0.88))
-	rv.add_child(_status_lbl)
+	_status_lbl = UITheme.make_label("جاري البحث تلقائياً عن الغرف القريبة على نفس الواي فاي...", 15, UITheme.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+	v.add_child(_status_lbl)
 
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(scroll)
+	_lobby_box = VBoxContainer.new()
+	_lobby_box.add_theme_constant_override("separation", 4)
+	v.add_child(_lobby_box)
 	_rooms_box = VBoxContainer.new()
+	_rooms_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_rooms_box.add_theme_constant_override("separation", 8)
-	rv.add_child(_rooms_box)
+	scroll.add_child(_rooms_box)
 
-	var btn_sfx := _mk_btn("كتم / تشغيل الصوت", Color(0.22, 0.25, 0.32), 15)
-	btn_sfx.pressed.connect(func():
-		GameState.sfx_enabled = not GameState.sfx_enabled
+	return v
+
+func _build_tab_settings() -> Control:
+	var outer := HBoxContainer.new()
+	outer.add_theme_constant_override("separation", 12)
+
+	# Category navigation. Each button opens a real, independent settings page.
+	var nav_panel := PanelContainer.new()
+	nav_panel.custom_minimum_size = Vector2(174, 0)
+	nav_panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(UITheme.SURFACE_ALT, Color(0.96, 0.75, 0.22, 0.22), 14, 1, 10, 10))
+	outer.add_child(nav_panel)
+	var nav := VBoxContainer.new()
+	nav.add_theme_constant_override("separation", 7)
+	nav_panel.add_child(nav)
+	nav.add_child(UITheme.make_label("أقسام الإعدادات", 17, UITheme.GOLD, HORIZONTAL_ALIGNMENT_CENTER))
+	var category_names := ["الملف الشخصي", "الرسومات والشاشة", "الصوت", "التحكم", "أسلوب اللعب", "الإحصائيات"]
+	_settings_nav_buttons.clear()
+	for i in range(category_names.size()):
+		var btn := Button.new()
+		btn.text = category_names[i]
+		btn.custom_minimum_size = Vector2(0, 42)
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var page_idx := i
+		btn.pressed.connect(func():
+			AudioManager.play("ui_click")
+			_show_settings_page(page_idx)
+		)
+		_settings_nav_buttons.append(btn)
+		nav.add_child(btn)
+	var nav_spacer := Control.new()
+	nav_spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	nav.add_child(nav_spacer)
+	var save_btn := Button.new()
+	save_btn.text = "حفظ الإعدادات"
+	save_btn.custom_minimum_size = Vector2(0, 42)
+	UITheme.style_button(save_btn, UITheme.EMERALD)
+	save_btn.pressed.connect(func():
 		GameState.save_settings()
-		_status_lbl.text = "الصوت: مفعّل" if GameState.sfx_enabled else "الصوت: مكتوم"
+		AudioManager.play("ui_click")
 	)
-	rv.add_child(btn_sfx)
+	nav.add_child(save_btn)
 
-func _mk_card() -> PanelContainer:
-	var pc := PanelContainer.new()
-	var s := StyleBoxFlat.new()
-	s.bg_color = Color(0.10, 0.13, 0.19, 0.94)
-	s.border_color = Color(0.92, 0.72, 0.26, 0.28)
-	s.set_border_width_all(2)
-	s.set_corner_radius_all(18)
-	s.content_margin_left = 20; s.content_margin_right = 20
-	s.content_margin_top = 18; s.content_margin_bottom = 18
-	pc.add_theme_stylebox_override("panel", s)
-	return pc
+	var page_panel := PanelContainer.new()
+	page_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	page_panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(UITheme.SURFACE, Color(1, 1, 1, 0.12), 14, 1, 12, 10))
+	outer.add_child(page_panel)
+	_settings_scroll = ScrollContainer.new()
+	_settings_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_settings_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_settings_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	page_panel.add_child(_settings_scroll)
+	_settings_pages_host = VBoxContainer.new()
+	_settings_pages_host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_settings_pages_host.add_theme_constant_override("separation", 12)
+	_settings_scroll.add_child(_settings_pages_host)
 
-func _mk_row(lbl: Label, btn: Button) -> HBoxContainer:
+	_settings_pages.clear()
+	_settings_pages.append(_build_settings_profile_page())
+	_settings_pages.append(_build_settings_graphics_page())
+	_settings_pages.append(_build_settings_audio_page())
+	_settings_pages.append(_build_settings_controls_page())
+	_settings_pages.append(_build_settings_gameplay_page())
+	_settings_pages.append(_build_settings_stats_page())
+	for page in _settings_pages:
+		page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		page.visible = false
+		_settings_pages_host.add_child(page)
+	_show_settings_page(0)
+	return outer
+
+func _settings_page(title_text: String, description: String) -> VBoxContainer:
+	var page := VBoxContainer.new()
+	page.add_theme_constant_override("separation", 12)
+	page.add_child(UITheme.make_label(title_text, 22, UITheme.GOLD, HORIZONTAL_ALIGNMENT_RIGHT))
+	var description_label := UITheme.make_label(description, 13, UITheme.TEXT_MUTED, HORIZONTAL_ALIGNMENT_RIGHT)
+	description_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	description_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	page.add_child(description_label)
+	var line := ColorRect.new()
+	line.custom_minimum_size = Vector2(0, 1)
+	line.color = Color(0.96, 0.75, 0.22, 0.24)
+	page.add_child(line)
+	return page
+
+func _build_settings_profile_page() -> Control:
+	var page := _settings_page("الملف الشخصي", "إعداد هوية اللاعب ومراجعة الرتبة والتقدم المحفوظ على هذا الجهاز.")
+	var name_row := HBoxContainer.new()
+	name_row.add_theme_constant_override("separation", 10)
+	name_row.add_child(UITheme.make_label("اسم المقاتل", 16))
+	_name_input = LineEdit.new()
+	_name_input.text = GameState.player_name
+	_name_input.placeholder_text = "اكتب اسم اللاعب"
+	_name_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_name_input.text_submitted.connect(func(nt: String):
+		var clean := nt.strip_edges()
+		if clean != "":
+			GameState.player_name = clean.substr(0, 20)
+			_name_input.text = GameState.player_name
+			GameState.save_settings()
+	)
+	_name_input.focus_exited.connect(func():
+		var clean := _name_input.text.strip_edges()
+		if clean != "":
+			GameState.player_name = clean.substr(0, 20)
+			_name_input.text = GameState.player_name
+			GameState.save_settings()
+	)
+	name_row.add_child(_name_input)
+	page.add_child(name_row)
+	var profile_card := PanelContainer.new()
+	profile_card.add_theme_stylebox_override("panel", UITheme.make_panel_style(UITheme.SURFACE_ALT, Color(0.45, 0.72, 1.0, 0.22), 12, 1, 12, 10))
+	var profile_v := VBoxContainer.new()
+	profile_v.add_child(UITheme.make_label("رتبتك الحالية: %s" % GameState.get_rank_name(), 18, UITheme.GOLD))
+	profile_v.add_child(UITheme.make_label("إجمالي الإقصاءات: %d  •  الانتصارات: %d  •  إصابات الرأس: %d  •  نسبة K/D: %s" % [GameState.total_kills, GameState.total_wins, GameState.total_headshots, GameState.get_kd_ratio()], 14, UITheme.TEXT_MUTED))
+	profile_card.add_child(profile_v)
+	page.add_child(profile_card)
+	return page
+
+func _build_settings_graphics_page() -> Control:
+	var page := _settings_page("الرسومات والشاشة", "تؤثر جودة الرسومات في الظلال والضباب والمؤثرات وعدد الجسيمات. تطبّق بعض التغييرات عند بدء الجولة التالية.")
+	_quality_lbl = UITheme.make_label("", 16, UITheme.TEXT_MAIN)
+	page.add_child(_mk_cycle_row(_quality_lbl, "تغيير جودة الرسومات", func():
+		GameState.graphics_quality = (GameState.graphics_quality + 1) % 3
+	))
+	page.add_child(UITheme.make_label("سلس: للأجهزة الضعيفة • متوازن: موصى به • عالي: تفاصيل ومؤثرات أكثر", 13, UITheme.TEXT_MUTED))
+	var preview_card := PanelContainer.new()
+	preview_card.add_theme_stylebox_override("panel", UITheme.make_panel_style(UITheme.SURFACE_ALT, Color(0.96, 0.75, 0.22, 0.18), 12, 1, 12, 10))
+	preview_card.add_child(UITheme.make_label("نصيحة الأداء: استخدم وضع (سلس) عند انخفاض الإطارات أو ارتفاع حرارة الهاتف.", 14, UITheme.TEXT_MUTED))
+	page.add_child(preview_card)
+	return page
+
+func _build_settings_audio_page() -> Control:
+	var page := _settings_page("الصوت", "تحكم في مستوى صوت اللعبة والمؤثرات. يمكنك تجربة صوت واجهة قبل مغادرة هذه الصفحة.")
+	_vol_lbl = UITheme.make_label("", 15)
+	page.add_child(_mk_slider_row(_vol_lbl, -24.0, 0.0, 1.0, GameState.master_volume_db, func(val: float):
+		GameState.master_volume_db = val
+	))
+	page.add_child(_mk_toggle_btn("تفعيل المؤثرات الصوتية", GameState.sfx_enabled, func(on: bool): GameState.sfx_enabled = on))
+	var test_btn := Button.new()
+	test_btn.text = "اختبار صوت الواجهة"
+	test_btn.custom_minimum_size = Vector2(0, 42)
+	UITheme.style_button(test_btn, UITheme.BLUE)
+	test_btn.pressed.connect(func():
+		AudioManager.play("ui_click")
+	)
+	page.add_child(test_btn)
+	return page
+
+func _build_settings_controls_page() -> Control:
+	var page := _settings_page("التحكم", "اضبط حساسية النظر ومجال الرؤية ووضوح أزرار اللمس أثناء اللعب.")
+	_sens_lbl = UITheme.make_label("", 15)
+	page.add_child(_mk_slider_row(_sens_lbl, 0.0018, 0.010, 0.0004, GameState.look_sensitivity, func(val: float):
+		GameState.look_sensitivity = val
+	))
+	_fov_lbl = UITheme.make_label("", 15)
+	page.add_child(_mk_slider_row(_fov_lbl, 64.0, 90.0, 1.0, GameState.fov, func(val: float):
+		GameState.fov = val
+	))
+	_opac_lbl = UITheme.make_label("", 15)
+	page.add_child(_mk_slider_row(_opac_lbl, 0.45, 1.0, 0.05, GameState.button_opacity, func(val: float):
+		GameState.button_opacity = val
+	))
+	return page
+
+func _build_settings_gameplay_page() -> Control:
+	var page := _settings_page("أسلوب اللعب", "خيارات المساعدة واللمس. عطّل المساعدة التي لا تحتاجها للحصول على تجربة أكثر تحدياً.")
+	page.add_child(_mk_toggle_btn("الاهتزاز عند الإطلاق والإصابة", GameState.vibration_enabled, func(on: bool): GameState.vibration_enabled = on))
+	page.add_child(_mk_toggle_btn("الإطلاق التلقائي عند التصويب على العدو", GameState.auto_fire, func(on: bool): GameState.auto_fire = on))
+	page.add_child(_mk_toggle_btn("مساعدة التصويب", GameState.aim_assist, func(on: bool): GameState.aim_assist = on))
+	page.add_child(_mk_toggle_btn("إعادة التلقيم تلقائياً عند نفاد المخزن", GameState.auto_reload, func(on: bool): GameState.auto_reload = on))
+	page.add_child(_mk_toggle_btn("إظهار عدّاد FPS داخل اللعب", GameState.show_fps, func(on: bool): GameState.show_fps = on))
+	return page
+
+func _build_settings_stats_page() -> Control:
+	var page := _settings_page("الإحصائيات والبيانات", "إحصائياتك محفوظة محلياً على الجهاز. لا تحذفها إلا بعد التأكد.")
+	_settings_stats_label = UITheme.make_label("", 16, UITheme.TEXT_MAIN)
+	page.add_child(_settings_stats_label)
+	var reset_stats := Button.new()
+	reset_stats.text = "تصفير الإحصائيات المحفوظة"
+	reset_stats.custom_minimum_size = Vector2(0, 44)
+	UITheme.style_button(reset_stats, UITheme.CRIMSON)
+	reset_stats.pressed.connect(func():
+		var dialog := ConfirmationDialog.new()
+		dialog.title = "تأكيد تصفير الإحصائيات"
+		dialog.dialog_text = "سيتم حذف الإقصاءات والوفيات والانتصارات وإصابات الرأس المحفوظة. لا يمكن التراجع عن ذلك."
+		add_child(dialog)
+		dialog.confirmed.connect(func():
+			GameState.reset_stats()
+			_refresh_all()
+			dialog.queue_free()
+		)
+		dialog.canceled.connect(dialog.queue_free)
+		dialog.popup_centered(Vector2i(460, 190))
+	)
+	page.add_child(reset_stats)
+	var defaults_btn := Button.new()
+	defaults_btn.text = "استعادة الإعدادات الافتراضية"
+	defaults_btn.custom_minimum_size = Vector2(0, 44)
+	UITheme.style_button(defaults_btn, UITheme.SLATE)
+	defaults_btn.pressed.connect(func():
+		var dialog := ConfirmationDialog.new()
+		dialog.title = "استعادة الإعدادات"
+		dialog.dialog_text = "ستعود خيارات الرسومات والصوت والتحكم واللعب إلى القيم الافتراضية. ستبقى إحصائياتك محفوظة."
+		add_child(dialog)
+		dialog.confirmed.connect(func():
+			_restore_default_settings()
+			dialog.queue_free()
+		)
+		dialog.canceled.connect(dialog.queue_free)
+		dialog.popup_centered(Vector2i(460, 190))
+	)
+	page.add_child(defaults_btn)
+	return page
+
+func _show_settings_page(index: int) -> void:
+	_active_settings_page = clampi(index, 0, maxi(0, _settings_pages.size() - 1))
+	for i in range(_settings_pages.size()):
+		_settings_pages[i].visible = (i == _active_settings_page)
+	for i in range(_settings_nav_buttons.size()):
+		var active := i == _active_settings_page
+		UITheme.style_button(_settings_nav_buttons[i], UITheme.GOLD_DARK if active else UITheme.SLATE, UITheme.GOLD if active else Color(1, 1, 1, 0.14), 10, 2 if active else 1)
+	if _settings_scroll:
+		_settings_scroll.scroll_vertical = 0
+
+func _restore_default_settings() -> void:
+	GameState.graphics_quality = 1
+	GameState.look_sensitivity = 0.0045
+	GameState.fov = 74.0
+	GameState.master_volume_db = 0.0
+	GameState.button_opacity = 0.88
+	GameState.sfx_enabled = true
+	GameState.vibration_enabled = true
+	GameState.auto_reload = true
+	GameState.auto_fire = true
+	GameState.aim_assist = true
+	GameState.show_fps = false
+	GameState.save_settings()
+	get_tree().reload_current_scene()
+
+func _mk_cycle_row(lbl: Label, btn_txt: String, on_step: Callable) -> HBoxContainer:
 	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 10)
 	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	btn.custom_minimum_size = Vector2(165, 42)
+	var b := Button.new()
+	b.text = btn_txt
+	b.custom_minimum_size = Vector2(148, 38)
+	UITheme.style_button(b, UITheme.SLATE)
+	b.pressed.connect(func():
+		AudioManager.play("ui_click")
+		on_step.call()
+		GameState.save_settings()
+		_refresh_all()
+	)
 	h.add_child(lbl)
-	h.add_child(btn)
+	h.add_child(b)
 	return h
 
-func _mk_label(txt: String, sz: int, col: Color) -> Label:
-	var l := Label.new()
-	l.text = txt
-	l.add_theme_font_size_override("font_size", sz)
-	l.add_theme_color_override("font_color", col)
-	return l
+func _mk_slider_row(lbl: Label, mn: float, mx: float, st: float, val: float, on_change: Callable) -> VBoxContainer:
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 4)
+	v.add_child(lbl)
+	var sl := HSlider.new()
+	sl.min_value = mn; sl.max_value = mx; sl.step = st; sl.value = val
+	sl.value_changed.connect(func(nv: float):
+		on_change.call(nv)
+		GameState.save_settings()
+		_refresh_all()
+	)
+	v.add_child(sl)
+	return v
 
-func _mk_btn(txt: String, bg: Color, sz: int) -> Button:
-	var b := Button.new()
-	b.text = txt
-	b.add_theme_font_size_override("font_size", sz)
-	var s := StyleBoxFlat.new()
-	s.bg_color = bg
-	s.set_corner_radius_all(12)
-	b.add_theme_stylebox_override("normal", s)
-	b.add_theme_stylebox_override("hover", s)
-	b.add_theme_stylebox_override("pressed", s)
-	return b
+func _mk_toggle_btn(title: String, initial: bool, on_toggle: Callable) -> CheckButton:
+	var cb := CheckButton.new()
+	cb.text = title
+	cb.button_pressed = initial
+	cb.add_theme_font_size_override("font_size", 16)
+	cb.toggled.connect(func(pressed: bool):
+		AudioManager.play("ui_click")
+		on_toggle.call(pressed)
+		GameState.save_settings()
+	)
+	return cb
 
-func _refresh_labels() -> void:
+func _mk_stat_bar(label_txt: String, ratio: float, col: Color) -> VBoxContainer:
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 2)
+	v.add_child(UITheme.make_label(label_txt, 12, UITheme.TEXT_MUTED, HORIZONTAL_ALIGNMENT_RIGHT))
+	var pb := UITheme.make_bar(Color(0.05, 0.07, 0.10, 0.9), col, 8.0)
+	pb.min_value = 0.0; pb.max_value = 100.0; pb.value = clampf(ratio * 100.0, 5.0, 100.0)
+	v.add_child(pb)
+	return v
+
+func _select_tab(idx: int) -> void:
+	_active_tab = idx
+	for i in range(_tab_pages.size()):
+		_tab_pages[i].visible = (i == idx)
+		var bg := UITheme.GOLD_DARK if i == idx else UITheme.SLATE
+		var border := UITheme.GOLD if i == idx else Color(1, 1, 1, 0.15)
+		UITheme.style_button(_tab_btns[i], bg, border, 12, 2 if i == idx else 1)
+
+func _start_singleplayer() -> void:
+	AudioManager.play("ui_click")
+	GameState.is_multiplayer = false
+	GameState.save_settings()
+	get_tree().change_scene_to_file("res://scenes/game_world.tscn")
+
+func _refresh_all() -> void:
+	_rank_lbl.text = "الرتبة: %s" % GameState.get_rank_name()
+	_stats_lbl.text = "اللاعب: %s  |  الإقصاءات: %d  |  إصابات الرأس: %d  |  الانتصارات: %d  |  K/D: %s" % [GameState.player_name, GameState.total_kills, GameState.total_headshots, GameState.total_wins, GameState.get_kd_ratio()]
+	if _settings_stats_label:
+		_settings_stats_label.text = "الإقصاءات: %d\nالوفيات: %d\nالانتصارات: %d\nإصابات الرأس: %d\nنسبة K/D: %s" % [GameState.total_kills, GameState.total_deaths, GameState.total_wins, GameState.total_headshots, GameState.get_kd_ratio()]
 	_mode_lbl.text = "الطور: " + GameState.get_mode_name(GameState.game_mode)
-	_team_lbl.text = "الفريق: " + ("قوات النخبة (أزرق)" if GameState.player_team == "blue" else "فرقة الاقتحام (أحمر)")
-	_diff_lbl.text = "البوتات: " + GameState.get_difficulty_name(GameState.difficulty)
-	_stats_lbl.text = "الإصابات: %d | الانتصارات: %d | الخسائر: %d" % [GameState.total_kills, GameState.total_wins, GameState.total_deaths]
+	_map_lbl.text = "الخريطة: " + GameState.get_map_name(GameState.selected_map)
+	_time_lbl.text = "الوقت: " + GameState.get_time_name(GameState.time_of_day)
+	_weather_lbl.text = "الطقس: " + GameState.get_weather_name(GameState.weather)
+	_team_count_lbl.text = "عدد الفرق النشطة: %d فرق" % GameState.team_count
+	_team_lbl.text = "الفرقة: " + GameState.get_team_full_name(GameState.player_team)
+	_diff_lbl.text = "صعوبة البوتات: " + GameState.get_difficulty_name(GameState.difficulty)
+	_dur_lbl.text = "مدة الجولة: %d دقائق" % (GameState.match_duration / 60)
+	_target_lbl.text = "هدف النقاط (TDM): %d قتلة" % GameState.target_score
+	_quality_lbl.text = "جودة الرسوم: " + GameState.get_quality_name(GameState.graphics_quality)
+	_sens_lbl.text = "حساسية التصويب: %d%%" % int(roundf((GameState.look_sensitivity / 0.010) * 100.0))
+	_fov_lbl.text = "مجال الرؤية (FOV): %.0f°" % GameState.fov
+	_vol_lbl.text = "مستوى الصوت: %.0f dB" % GameState.master_volume_db
+	_opac_lbl.text = "شفافية أزرار اللمس: %d%%" % int(roundf(GameState.button_opacity * 100.0))
+	_refresh_loadout()
+
+func _refresh_loadout() -> void:
+	for i in range(_weapon_cards.size()):
+		var active := (i == GameState.selected_weapon_idx)
+		_weapon_cards[i].add_theme_stylebox_override("panel", UITheme.make_panel_style(
+			Color(0.16, 0.14, 0.08, 0.96) if active else UITheme.SURFACE_ALT,
+			UITheme.GOLD if active else Color(1, 1, 1, 0.14), 14, 2 if active else 1, 10, 10
+		))
+	_skin_lbl.text = "شخصية المقاتل: " + GameState.get_skin_name(GameState.selected_skin)
+	for s_i in range(_skin_btns.size()):
+		var act := (s_i == GameState.selected_skin)
+		UITheme.style_button(_skin_btns[s_i], UITheme.GOLD_DARK if act else UITheme.SLATE, UITheme.GOLD if act else Color(1, 1, 1, 0.15), 12, 2 if act else 1)
 
 func _on_net_status(msg: String, _ok: bool) -> void:
 	_status_lbl.text = msg
@@ -224,7 +718,22 @@ func _on_rooms_updated(rooms: Array) -> void:
 		ch.queue_free()
 	for r in rooms:
 		var ip := str(r["ip"])
-		var label := "غرفة %s (%s)" % [str(r["name"]), GameState.get_mode_name(int(r["mode"]))]
-		var btn := _mk_btn(label + " — " + ip, Color(0.16, 0.56, 0.36), 16)
+		var label := "غرفة %s (%s • %d فرق) — %s" % [str(r["name"]), GameState.get_mode_name(int(r["mode"])), int(r.get("team_count", 2)), ip]
+		var btn := Button.new()
+		btn.text = label
+		btn.custom_minimum_size = Vector2(0, 46)
+		UITheme.style_button(btn, UITheme.EMERALD)
 		btn.pressed.connect(func(): NetworkManager.join_room(ip))
 		_rooms_box.add_child(btn)
+
+func _on_lobby_updated(players: Array) -> void:
+	if _lobby_box == null:
+		return
+	for ch in _lobby_box.get_children():
+		ch.queue_free()
+	if players.size() == 0:
+		return
+	_lobby_box.add_child(UITheme.make_label("اللاعبون في غرفة الانتظار (%d):" % players.size(), 14, UITheme.GOLD))
+	for p in players:
+		var t := str(p.get("team", "blue"))
+		_lobby_box.add_child(UITheme.make_label("• %s — %s" % [str(p.get("name", "لاعب")), GameState.get_team_name(t)], 13, GameState.get_team_color(t)))

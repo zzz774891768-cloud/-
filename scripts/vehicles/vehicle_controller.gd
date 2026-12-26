@@ -4,20 +4,25 @@ extends CharacterBody3D
 @export var vehicle_id: String = "pickup"
 @export var display_name_ar: String = "بيك أب شاص"
 @export var model_path: String = "res://assets/models/vehicles/pickup_truck.glb"
-@export var model_scale: float = 1.15
+@export var model_scale: float = 1.0
+@export var target_height: float = 1.85
 @export var max_speed: float = 20.0
 @export var accel: float = 14.0
 @export var turn_speed: float = 2.1
 @export var seat_offsets: Array[Vector3] = [
-	Vector3(-0.48, 1.05, 0.2),
-	Vector3(0.48, 1.05, 0.2),
-	Vector3(-0.48, 1.15, -1.15),
-	Vector3(0.48, 1.15, -1.15)
+	Vector3(-0.48, 0.72, 0.2),
+	Vector3(0.48, 0.72, 0.2),
+	Vector3(-0.48, 0.78, -1.15),
+	Vector3(0.48, 0.78, -1.15)
 ]
 @export var max_hp: int = 240
 
 var hp: int = 240
+var max_fuel: float = 100.0
+var fuel: float = 100.0
+var turbo_active: bool = false
 var current_speed: float = 0.0
+var _headlights: Array[OmniLight3D] = []
 var gravity: float = 22.0
 var seats: Array = [] # Each entry: null or Node (player/bot)
 var spawn_transform: Transform3D
@@ -26,6 +31,7 @@ var damaged_smoke: MeshInstance3D = null
 var is_destroyed: bool = false
 var _respawn_timer: float = 0.0
 var _mesh_root: Node3D = null
+var _ram_cooldown: float = 0.0
 
 func _ready() -> void:
 	add_to_group("vehicles")
@@ -43,13 +49,13 @@ func _build_visual_and_collision() -> void:
 	var col := CollisionShape3D.new()
 	var box := BoxShape3D.new()
 	if vehicle_id == "motorcycle":
-		box.size = Vector3(0.95, 1.25, 2.2)
+		box.size = Vector3(0.90, 1.25, 2.25)
 		col.position = Vector3(0, 0.65, 0)
 	elif vehicle_id == "buggy":
-		box.size = Vector3(1.8, 1.3, 3.0)
-		col.position = Vector3(0, 0.7, 0)
+		box.size = Vector3(1.95, 1.32, 3.15)
+		col.position = Vector3(0, 0.66, 0)
 	else:
-		box.size = Vector3(2.15, 1.65, 4.4)
+		box.size = Vector3(2.15, 1.65, 4.45)
 		col.position = Vector3(0, 0.85, 0)
 	col.shape = box
 	add_child(col)
@@ -59,9 +65,13 @@ func _build_visual_and_collision() -> void:
 	if ResourceLoader.exists(model_path):
 		var scene: PackedScene = load(model_path)
 		if scene:
-			var inst := scene.instantiate()
-			inst.scale = Vector3.ONE * model_scale
-			_mesh_root.add_child(inst)
+			var inst := scene.instantiate() as Node3D
+			if inst:
+				var aabb := ModelUtils.fit_to_height(inst, target_height, true)
+				# Center horizontally around origin
+				inst.position.x -= (aabb.position.x + aabb.size.x * 0.5)
+				inst.position.z -= (aabb.position.z + aabb.size.z * 0.5)
+				_mesh_root.add_child(inst)
 	else:
 		var fallback := MeshInstance3D.new()
 		var fm := BoxMesh.new()
@@ -70,30 +80,39 @@ func _build_visual_and_collision() -> void:
 		fallback.position = col.position
 		_mesh_root.add_child(fallback)
 
-	# Simple damage smoke sphere indicator
 	damaged_smoke = MeshInstance3D.new()
 	var sm := SphereMesh.new()
-	sm.radius = 0.45
-	sm.height = 0.9
+	sm.radius = 0.48
+	sm.height = 0.96
 	damaged_smoke.mesh = sm
 	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.25, 0.25, 0.25, 0.7)
+	mat.albedo_color = Color(0.22, 0.22, 0.22, 0.72)
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	damaged_smoke.material_override = mat
-	damaged_smoke.position = Vector3(0, 1.7, 1.3)
+	damaged_smoke.position = Vector3(0, 1.65, 1.2)
 	damaged_smoke.visible = false
 	add_child(damaged_smoke)
 
+	# Auto headlights for night/sunset/weather visibility
+	var lights_on := (GameState.time_of_day >= 1) or (GameState.weather > 0)
+	for hx in [-0.62, 0.62]:
+		var hl := OmniLight3D.new()
+		hl.light_color = Color(1.0, 0.94, 0.78)
+		hl.light_energy = 2.6
+		hl.omni_range = 14.0
+		hl.position = Vector3(hx, 0.95, 2.35)
+		hl.visible = lights_on
+		add_child(hl)
+		_headlights.append(hl)
+
 func _setup_audio() -> void:
-	var stream := AudioManager.get_stream("engine_loop")
+	var stream := AudioManager.create_looping_stream("engine_loop")
 	if stream == null:
 		return
-	if stream is AudioStreamWAV:
-		stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
 	engine_player = AudioStreamPlayer3D.new()
 	engine_player.stream = stream
 	engine_player.volume_db = -10.0
-	engine_player.max_distance = 45.0
+	engine_player.max_distance = 50.0
 	add_child(engine_player)
 
 func _physics_process(delta: float) -> void:
@@ -103,6 +122,9 @@ func _physics_process(delta: float) -> void:
 			_respawn_vehicle()
 		return
 
+	if _ram_cooldown > 0.0:
+		_ram_cooldown -= delta
+
 	if not is_on_floor():
 		velocity.y -= gravity * delta
 	else:
@@ -111,47 +133,105 @@ func _physics_process(delta: float) -> void:
 	var driver = seats[0] if seats.size() > 0 else null
 	var throttle := 0.0
 	var steer := 0.0
-	if driver != null and driver.has_method("get_vehicle_input"):
+	if driver != null and is_instance_valid(driver) and driver.has_method("get_vehicle_input"):
 		var inp: Vector2 = driver.get_vehicle_input()
 		throttle = inp.y
 		steer = inp.x
 		if engine_player and GameState.sfx_enabled and not engine_player.playing:
 			engine_player.play()
 		if engine_player:
-			var ratio: float = clamp(abs(current_speed) / max_speed, 0.0, 1.0)
+			var ratio: float = clampf(absf(current_speed) / maxf(1.0, max_speed), 0.0, 1.0)
 			engine_player.pitch_scale = lerpf(0.75, 1.85, ratio)
 	else:
 		if engine_player and engine_player.playing:
 			engine_player.stop()
 
-	if abs(throttle) > 0.05:
-		current_speed = move_toward(current_speed, throttle * max_speed, accel * delta)
-	else:
-		current_speed = move_toward(current_speed, 0.0, 10.5 * delta)
+	var has_fuel := fuel > 0.1
+	var reverse_gear := false
+	if driver != null and is_instance_valid(driver) and "vehicle_reverse_mode" in driver:
+		reverse_gear = bool(driver.vehicle_reverse_mode)
+	var eff_turbo := turbo_active and has_fuel and throttle > 0.1 and not reverse_gear
+	var eff_max_spd := max_speed * (1.42 if eff_turbo else 1.0)
+	var eff_accel := accel * (1.55 if eff_turbo else 1.0)
+	if driver != null and has_fuel:
+		var drain := (7.5 if eff_turbo else (2.4 if throttle > 0.05 else 0.12))
+		fuel = maxf(0.0, fuel - drain * delta)
 
-	if abs(current_speed) > 0.45 and abs(steer) > 0.05:
+	# The brake is a brake, not reverse gear: it always decelerates toward zero.
+	if throttle > 0.05 and has_fuel:
+		var gear_target_speed := -eff_max_spd * 0.42 if reverse_gear else eff_max_spd
+		var gear_acceleration := eff_accel * (0.78 if reverse_gear else 1.0)
+		current_speed = move_toward(current_speed, gear_target_speed, gear_acceleration * delta)
+	elif throttle < -0.05:
+		current_speed = move_toward(current_speed, 0.0, (26.0 + absf(current_speed) * 0.45) * delta)
+	else:
+		current_speed = move_toward(current_speed, 0.0, 4.2 * delta)
+	if not has_fuel:
+		current_speed = move_toward(current_speed, 0.0, 5.5 * delta)
+
+	# Tire grip changes with the active weather. Rain and sand reduce lateral grip;
+	# momentum is preserved briefly to create believable controlled drifting.
+	var grip := 10.5
+	if GameState.weather == 1:
+		grip *= 0.76
+	elif GameState.weather == 3:
+		grip *= 0.62
+	elif GameState.weather == 2:
+		grip *= 0.88
+
+	var yaw_delta := 0.0
+	if absf(current_speed) > 0.45 and absf(steer) > 0.05:
+		var steer_strength := clampf(absf(current_speed) / maxf(max_speed, 1.0), 0.25, 1.0)
 		var dir_sign: float = 1.0 if current_speed >= 0.0 else -1.0
-		rotate_y(-steer * turn_speed * dir_sign * delta)
+		yaw_delta = -steer * turn_speed * steer_strength * dir_sign * delta
+		rotate_y(yaw_delta)
 
 	var fwd := transform.basis.z.normalized()
-	velocity.x = fwd.x * current_speed
-	velocity.z = fwd.z * current_speed
+	var right := transform.basis.x.normalized()
+	var lateral_speed := Vector3(velocity.x, 0.0, velocity.z).dot(right)
+	lateral_speed = move_toward(lateral_speed, 0.0, grip * delta)
+	velocity.x = fwd.x * current_speed + right.x * lateral_speed
+	velocity.z = fwd.z * current_speed + right.z * lateral_speed
 	move_and_slide()
 
-	# Slight smoke pulse when damaged
+	# Collision response: impact with solid geometry scrubs speed; enemy contact
+	# transfers speed-scaled damage to any opposing combatant, not only AI bots.
+	if absf(current_speed) > 5.5 and _ram_cooldown <= 0.0:
+		for i in range(get_slide_collision_count()):
+			var col := get_slide_collision(i)
+			var collider := col.get_collider()
+			if collider == null or collider == driver:
+				continue
+			if collider.is_in_group("combatants") and collider.has_method("take_damage"):
+				if "team" in collider and driver != null and "team" in driver and collider.team == driver.team:
+					continue
+				var impact_damage := int(clampf(absf(current_speed) * 4.0, 18.0, 105.0))
+				collider.take_damage(impact_damage, driver if driver != null else self)
+				current_speed *= 0.66
+				_ram_cooldown = 0.55
+				break
+			elif collider is StaticBody3D or collider is CSGShape3D:
+				current_speed *= 0.72
+				_ram_cooldown = 0.25
+				break
+
+	if _mesh_root:
+		var target_roll := clampf(-steer * absf(current_speed) / maxf(max_speed, 1.0) * 0.10, -0.10, 0.10)
+		_mesh_root.rotation.z = lerpf(_mesh_root.rotation.z, target_roll, minf(1.0, delta * 5.0))
 	if damaged_smoke and damaged_smoke.visible:
 		var t: float = float(Time.get_ticks_msec()) * 0.008
-		damaged_smoke.position.y = 1.65 + sin(t) * 0.18
+		damaged_smoke.position.y = 1.55 + sin(t) * 0.18
 
-	# Sync occupants to seat positions
 	for i in range(seats.size()):
 		var occ = seats[i]
 		if occ != null and is_instance_valid(occ):
 			occ.global_position = to_global(seat_offsets[i])
+			if i == 0 and absf(yaw_delta) > 0.0001 and occ is Node3D:
+				occ.rotate_y(yaw_delta)
 
 func get_first_free_seat() -> int:
 	for i in range(seats.size()):
-		if seats[i] == null:
+		if seats[i] == null or not is_instance_valid(seats[i]):
 			return i
 	return -1
 
@@ -168,8 +248,20 @@ func exit_seat(actor: Node) -> Vector3:
 	var seat_idx := seats.find(actor)
 	if seat_idx != -1:
 		seats[seat_idx] = null
-	var side := -2.3 if (seat_idx % 2 == 0) else 2.3
-	return to_global(Vector3(side, 0.35, 0.0))
+	var safe_seat_idx := maxi(0, seat_idx)
+	var preferred_side := -2.35 if (safe_seat_idx % 2 == 0) else 2.35
+	var space := get_world_3d().direct_space_state
+	for side in [preferred_side, -preferred_side, 0.0]:
+		var local_pt := Vector3(side, 0.35, -2.9 if side == 0.0 else 0.0)
+		var world_pt := to_global(local_pt)
+		var q := PhysicsRayQueryParameters3D.create(global_position + Vector3(0, 0.9, 0), world_pt + Vector3(0, 0.55, 0))
+		q.exclude = [self]
+		if actor is CollisionObject3D:
+			q.exclude.append(actor)
+		var hit := space.intersect_ray(q)
+		if hit.is_empty():
+			return world_pt
+	return to_global(Vector3(0.0, 2.2, 0.0))
 
 func switch_seat(actor: Node) -> int:
 	var cur := seats.find(actor)
@@ -177,7 +269,7 @@ func switch_seat(actor: Node) -> int:
 		return -1
 	for offset in range(1, seats.size()):
 		var nxt := (cur + offset) % seats.size()
-		if seats[nxt] == null:
+		if seats[nxt] == null or not is_instance_valid(seats[nxt]):
 			seats[cur] = null
 			seats[nxt] = actor
 			return nxt
@@ -186,10 +278,22 @@ func switch_seat(actor: Node) -> int:
 func honk() -> void:
 	AudioManager.play_3d("horn", global_position, 2.0)
 
+func set_turbo(active: bool) -> void:
+	if active and not turbo_active and fuel > 2.0:
+		AudioManager.play("nitro", -3.0)
+	turbo_active = active
+
+func repair_and_refuel(hp_add: int, fuel_add: float) -> void:
+	hp = mini(max_hp, hp + hp_add)
+	fuel = minf(max_fuel, fuel + fuel_add)
+	if hp > int(max_hp * 0.45) and damaged_smoke:
+		damaged_smoke.visible = false
+	AudioManager.play_3d("repair", global_position, 0.0)
+
 func take_damage(amount: int, attacker: Node = null) -> void:
 	if is_destroyed:
 		return
-	hp -= amount
+	hp = maxi(0, hp - maxi(0, amount))
 	if hp <= int(max_hp * 0.45) and damaged_smoke:
 		damaged_smoke.visible = true
 	if hp <= 0:
@@ -198,6 +302,10 @@ func take_damage(amount: int, attacker: Node = null) -> void:
 func _explode(attacker: Node = null) -> void:
 	is_destroyed = true
 	_respawn_timer = 18.0
+	collision_layer = 0
+	collision_mask = 0
+	velocity = Vector3.ZERO
+	current_speed = 0.0
 	AudioManager.play_3d("explosion", global_position, 6.0)
 	if engine_player:
 		engine_player.stop()
@@ -205,6 +313,9 @@ func _explode(attacker: Node = null) -> void:
 		_mesh_root.visible = false
 	if damaged_smoke:
 		damaged_smoke.visible = false
+
+	_spawn_explosion_fx(global_position + Vector3(0, 1.0, 0))
+
 	# Eject and heavily damage occupants
 	for i in range(seats.size()):
 		var occ = seats[i]
@@ -212,12 +323,47 @@ func _explode(attacker: Node = null) -> void:
 		if occ != null and is_instance_valid(occ):
 			if occ.has_method("force_eject_from_vehicle"):
 				occ.force_eject_from_vehicle(to_global(Vector3(2.8, 0.8, 0.0)))
-			if occ.has_method("take_damage"):
-				occ.take_damage(75, attacker)
+
+	# AoE splash damage to nearby combatants
+	for c in get_tree().get_nodes_in_group("combatants"):
+		if c is Node3D and is_instance_valid(c):
+			var d := global_position.distance_to(c.global_position)
+			if d < 8.5 and c.has_method("take_damage"):
+				var blast_query := PhysicsRayQueryParameters3D.create(global_position + Vector3(0, 0.85, 0), c.global_position + Vector3(0, 0.9, 0))
+				blast_query.collision_mask = 1
+				blast_query.exclude = [self]
+				if not get_world_3d().direct_space_state.intersect_ray(blast_query).is_empty():
+					continue
+				var falloff := 1.0 - (d / 8.5)
+				c.take_damage(int(80.0 * falloff), attacker)
+
+func _spawn_explosion_fx(pos: Vector3) -> void:
+	if get_tree().current_scene == null:
+		return
+	var fx := MeshInstance3D.new()
+	var sp := SphereMesh.new()
+	sp.radius = 3.2
+	sp.height = 6.4
+	fx.mesh = sp
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(1.0, 0.55, 0.12, 0.78)
+	mat.emission_enabled = true
+	mat.emission = Color(1.0, 0.45, 0.05)
+	mat.emission_energy_multiplier = 4.5
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	fx.material_override = mat
+	get_tree().current_scene.add_child(fx)
+	fx.global_position = pos
+	get_tree().create_timer(0.35).timeout.connect(fx.queue_free)
 
 func _respawn_vehicle() -> void:
 	global_transform = spawn_transform
+	collision_layer = 4
+	collision_mask = 1 | 2 | 4
+	velocity = Vector3.ZERO
 	hp = max_hp
+	fuel = max_fuel
+	turbo_active = false
 	current_speed = 0.0
 	is_destroyed = false
 	if _mesh_root:
