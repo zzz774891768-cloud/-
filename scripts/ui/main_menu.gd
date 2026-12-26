@@ -45,6 +45,9 @@ func _ready() -> void:
 	NetworkManager.start_scanning()
 	_select_tab(0)
 	_refresh_all()
+	var title := TitleScreen.new()
+	title.menu = self
+	add_child(title)
 
 func _exit_tree() -> void:
 	NetworkManager.stop_scanning()
@@ -103,6 +106,15 @@ func _build_menu() -> void:
 	UITheme.style_button(btn_quick_play, UITheme.EMERALD, Color(0.45, 0.95, 0.62, 0.5), 12, 2)
 	btn_quick_play.pressed.connect(_start_singleplayer)
 	hh.add_child(btn_quick_play)
+
+	var btn_home := Button.new()
+	btn_home.text = "الرئيسية"
+	btn_home.custom_minimum_size = Vector2(130, 44)
+	btn_home.pressed.connect(func():
+		for n in get_children():
+			if n is TitleScreen:
+				n.visible = true)
+	hh.add_child(btn_home)
 
 	# --- NAVIGATION TABS ---
 	var nav_h := HBoxContainer.new()
@@ -676,7 +688,7 @@ func _start_singleplayer() -> void:
 	AudioManager.play("ui_click")
 	GameState.is_multiplayer = false
 	GameState.save_settings()
-	get_tree().change_scene_to_file("res://scenes/game_world.tscn")
+	Loader.go("res://scenes/game_world.tscn")
 
 func _refresh_all() -> void:
 	_rank_lbl.text = "الرتبة: %s" % GameState.get_rank_name()

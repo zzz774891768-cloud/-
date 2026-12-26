@@ -2,6 +2,7 @@ extends Node3D
 
 const ConstructionSiteScript = preload("res://scripts/world/construction_site.gd")
 
+const WORLD_HALF := 400.0
 var _player: PlayerController = null
 var _hud: CanvasLayer = null
 var _match_timer_accum: float = 0.0
@@ -28,7 +29,7 @@ func _ready() -> void:
 	_build_ground_and_roads()
 	_build_district_roads()
 	_build_street_lights()
-	_build_map_backdrop()
+	_build_backdrop_scaled()
 	_build_enterable_houses()
 	_build_scenic_town_and_cover()
 	_build_cover_bushes_and_beacons()
@@ -38,6 +39,7 @@ func _ready() -> void:
 	_spawn_pickups()
 	_setup_mode_objects()
 	_spawn_player_and_hud()
+	_build_cities()
 	_spawn_ai_fighters()
 	_setup_multiplayer_hooks()
 
@@ -183,18 +185,57 @@ func _add_collider_only(pos: Vector3, size: Vector3) -> StaticBody3D:
 	add_child(sb)
 	return sb
 
+func _build_backdrop_scaled() -> void:
+	# نُبعد الأفق ليبقى خارج الخريطة الموسّعة
+	var first := get_child_count()
+	_build_map_backdrop()
+	var k := WORLD_HALF / 145.0
+	for i in range(first, get_child_count()):
+		var n := get_child(i) as Node3D
+		if n:
+			n.position = Vector3(n.position.x * k, n.position.y, n.position.z * k)
+			n.scale = Vector3(n.scale.x * k, n.scale.y, n.scale.z * k)
+
+func _build_cities() -> void:
+	var specs := [
+		["north", "مدينة الشمال", Vector3(0, 0, -290), Color(0.78, 0.6, 0.45)],
+		["east", "المدينة الصناعية", Vector3(290, 0, 0), Color(0.55, 0.6, 0.66)],
+		["west", "مدينة الواحة", Vector3(-290, 0, 0), Color(0.55, 0.7, 0.55)],
+	]
+	for sp in specs:
+		var city := City.new()
+		city.city_id = sp[0]
+		city.city_name = sp[1]
+		city.position = sp[2]
+		city.tint = sp[3]
+		add_child(city)
+		var car := VehicleController.new()
+		car.position = city.position + Vector3(3, 0.2, 12)
+		add_child(car)
+		if not GameState.is_multiplayer and GameState.game_mode != GameState.GameMode.ZOMBIE:
+			var garrison := CityGarrison.new()
+			garrison.city = city
+			garrison.player = _player
+			add_child(garrison)
+	var compass := CityCompass.new()
+	compass.player = _player
+	add_child(compass)
+	var panel := DevelopmentPanel.new()
+	panel.player = _player
+	add_child(panel)
+
 func _build_ground_and_roads() -> void:
-	_add_solid_box(Vector3(0, -0.5, 0), Vector3(290, 1.0, 290), _mat_sand)
+	_add_solid_box(Vector3(0, -0.5, 0), Vector3(WORLD_HALF * 2.0, 1.0, WORLD_HALF * 2.0), _mat_sand)
 	# Perimeter boundary walls
-	_add_solid_box(Vector3(0, 2.0, -145), Vector3(284, 4.0, 2.0), _mat_wall)
-	_add_solid_box(Vector3(0, 2.0, 145), Vector3(284, 4.0, 2.0), _mat_wall)
-	_add_solid_box(Vector3(-145, 2.0, 0), Vector3(2.0, 4.0, 284), _mat_wall)
-	_add_solid_box(Vector3(145, 2.0, 0), Vector3(2.0, 4.0, 284), _mat_wall)
+	_add_solid_box(Vector3(0, 2.0, -WORLD_HALF), Vector3(WORLD_HALF * 2.0, 4.0, 2.0), _mat_wall)
+	_add_solid_box(Vector3(0, 2.0, WORLD_HALF), Vector3(WORLD_HALF * 2.0, 4.0, 2.0), _mat_wall)
+	_add_solid_box(Vector3(-WORLD_HALF, 2.0, 0), Vector3(2.0, 4.0, WORLD_HALF * 2.0), _mat_wall)
+	_add_solid_box(Vector3(WORLD_HALF, 2.0, 0), Vector3(2.0, 4.0, WORLD_HALF * 2.0), _mat_wall)
 
 	# North-South asphalt road
 	var road_ns := MeshInstance3D.new()
 	var r1 := BoxMesh.new()
-	r1.size = Vector3(10.5, 0.06, 280)
+	r1.size = Vector3(10.5, 0.06, 790)
 	road_ns.mesh = r1
 	road_ns.material_override = _mat_road
 	road_ns.position = Vector3(0, 0.03, 0)
@@ -203,14 +244,14 @@ func _build_ground_and_roads() -> void:
 	# East-West asphalt road
 	var road_ew := MeshInstance3D.new()
 	var r2 := BoxMesh.new()
-	r2.size = Vector3(280, 0.06, 10.5)
+	r2.size = Vector3(790, 0.06, 10.5)
 	road_ew.mesh = r2
-	road_ew.material_override = _tex_mat("res://assets/textures/asphalt_road.png", Vector3(16, 1, 1), Color(1, 1, 1))
+	road_ew.material_override = _tex_mat("res://assets/textures/asphalt_road.png", Vector3(45, 1, 1), Color(1, 1, 1))
 	road_ew.position = Vector3(0, 0.04, 0)
 	add_child(road_ew)
 
 	# Realistic dashed center lane stripes
-	for i in range(-24, 25):
+	for i in range(-70, 71):
 		if abs(i) < 2:
 			continue
 		var s_ns := MeshInstance3D.new()
@@ -252,7 +293,7 @@ func _build_ground_and_roads() -> void:
 	for sx in [-6.0, 6.0]:
 		var curb := MeshInstance3D.new()
 		var cm := BoxMesh.new()
-		cm.size = Vector3(1.2, 0.14, 260.0)
+		cm.size = Vector3(1.2, 0.14, 770.0)
 		curb.mesh = cm
 		curb.material_override = _mat_curb
 		curb.position = Vector3(sx, 0.07, 0.0)

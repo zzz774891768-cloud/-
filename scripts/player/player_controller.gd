@@ -26,6 +26,15 @@ var max_energy: float = 100.0
 var energy: float = 100.0
 var _energy_regen_delay: float = 0.0
 var _last_air_vy: float = 0.0
+var base_armor: int = 50
+var _coyote: float = 0.0
+var _jump_buffer: float = 0.0
+
+const STAND_HEIGHT := 1.78
+const CROUCH_HEIGHT := 1.15
+const STEP_HEIGHT := 0.36
+const GROUND_ACCEL := 60.0
+const AIR_ACCEL := 12.0
 var _was_on_floor: bool = true
 
 var grenades: int = 3
@@ -125,10 +134,37 @@ func _ready() -> void:
 	floor_snap_length = 0.38
 	floor_max_angle = deg_to_rad(52.0)
 	safe_margin = 0.01
+	_apply_character()
 	_setup_body()
+	add_child(PlayerInput.new())
 	_init_weapons()
 	global_position = spawn_pos
 	NetworkManager.peer_damage_received.connect(_on_peer_damage_received)
+	_emit_stats()
+
+func _apply_character() -> void:
+	var c: Dictionary = CharacterData.CHARACTERS[CharacterData.selected()]
+	max_hp = int(c["hp"]) + 10 * Progress.level("health")
+	hp = max_hp
+	base_armor = int(c["armor"]) + 10 * Progress.level("armor")
+	armor = base_armor
+	max_energy = 100.0 + 10.0 * Progress.level("energy")
+	energy = max_energy
+	move_speed = float(c["speed"])
+	sprint_speed = float(c["sprint"])
+	jump_velocity = float(c["jump"])
+
+func apply_upgrades() -> void:
+	var old_hp := hp
+	var old_armor := armor
+	var old_max := max_hp
+	var old_base := base_armor
+	var old_energy := energy
+	_apply_character()
+	# نمنح الزيادة فقط دون علاج مجاني
+	hp = mini(max_hp, old_hp + max_hp - old_max)
+	armor = old_armor + maxi(0, base_armor - old_base)
+	energy = minf(old_energy, max_energy)
 	_emit_stats()
 
 func _setup_body() -> void:
@@ -439,13 +475,21 @@ func look_delta(dx: float, dy: float) -> void:
 func jump() -> void:
 	if current_vehicle != null or is_dead:
 		return
-	if is_on_floor() and energy >= 10.0:
-		is_crouching = false
-		velocity.y = jump_velocity
-		_drain_energy(12.0, 0.8)
+	if is_crouching:
+		if _can_stand():
+			is_crouching = false
+		return
+	_jump_buffer = 0.14
+
+func _can_stand() -> bool:
+	if _body_col == null or (_body_col.shape as CapsuleShape3D).height >= STAND_HEIGHT - 0.01:
+		return true
+	return not test_move(global_transform, Vector3.UP * (STAND_HEIGHT - CROUCH_HEIGHT))
 
 func toggle_crouch() -> void:
 	if current_vehicle != null:
+		return
+	if is_crouching and not _can_stand():
 		return
 	is_crouching = not is_crouching
 	if is_crouching:
@@ -454,11 +498,40 @@ func toggle_crouch() -> void:
 func toggle_sprint() -> void:
 	if current_vehicle != null:
 		return
-	if not is_sprinting and energy < 18.0:
+	if not is_sprinting and (energy < 18.0 or (is_crouching and not _can_stand())):
 		return
 	is_sprinting = not is_sprinting
 	if is_sprinting:
 		is_crouching = false
+
+func _update_capsule() -> void:
+	var cap := _body_col.shape as CapsuleShape3D
+	var h := CROUCH_HEIGHT if is_crouching else STAND_HEIGHT
+	if not is_equal_approx(cap.height, h):
+		cap.height = h
+		_body_col.position.y = h * 0.5 + 0.01
+
+func _try_step_up(delta: float) -> void:
+	var flat := Vector3(velocity.x, 0.0, velocity.z)
+	if flat.length() < 0.5 or velocity.y > 0.1:
+		return
+	if not test_move(global_transform, flat * delta):
+		return
+	var up := Vector3.UP * STEP_HEIGHT
+	var ahead := flat.normalized() * 0.45
+	if test_move(global_transform, up):
+		return
+	var raised := global_transform.translated(up)
+	if test_move(raised, ahead):
+		return
+	var floor_hit := KinematicCollision3D.new()
+	if not test_move(raised.translated(ahead), -up, floor_hit):
+		return
+	if floor_hit.get_normal().y < 0.7:
+		return
+	var rise := STEP_HEIGHT + floor_hit.get_travel().y
+	if rise > 0.03:
+		global_position.y += rise + 0.01
 
 func toggle_ads() -> void:
 	is_ads = not is_ads
@@ -712,6 +785,12 @@ func _detonate_grenade(pos: Vector3) -> void:
 		fx.global_position = pos
 		get_tree().create_timer(0.32).timeout.connect(fx.queue_free)
 
+	for body in get_tree().get_nodes_in_group("pushable"):
+		var rb := body as RigidBody3D
+		if rb and rb.global_position.distance_to(pos) < 9.0:
+			var away := rb.global_position - pos + Vector3(0, 0.8, 0)
+			rb.apply_central_impulse(away.normalized() * 90.0 * (1.0 - rb.global_position.distance_to(pos) / 9.0))
+
 	var any_hit := false
 	var any_kill := false
 	for c in get_tree().get_nodes_in_group("combatants"):
@@ -788,8 +867,6 @@ func _physics_process(delta: float) -> void:
 			respawn()
 		return
 
-	_read_keyboard_fallback()
-
 	if _grenade_cooldown > 0.0:
 		_grenade_cooldown -= delta
 
@@ -841,7 +918,14 @@ func _physics_process(delta: float) -> void:
 	var target_eye: float = 0.68 if current_vehicle != null else (1.08 if is_crouching else 1.58)
 	head.position.y = lerpf(head.position.y, target_eye, 10.0 * delta)
 	var eff_lean := 0.0 if current_vehicle != null else lean_dir
-	head.position.x = lerpf(head.position.x, eff_lean * 0.44, 11.0 * delta)
+	var lean_scale := 1.0
+	if eff_lean != 0.0:
+		var from := global_position + Vector3(0, head.position.y, 0)
+		var lq := PhysicsRayQueryParameters3D.create(from, from + global_transform.basis.x * eff_lean * 0.7, 1, [get_rid()])
+		var lh := get_world_3d().direct_space_state.intersect_ray(lq)
+		if not lh.is_empty():
+			lean_scale = clampf((from.distance_to(lh["position"]) - 0.25) / 0.44, 0.0, 1.0)
+	head.position.x = lerpf(head.position.x, eff_lean * 0.44 * lean_scale, 11.0 * delta)
 	head.rotation_degrees.z = lerpf(head.rotation_degrees.z, -eff_lean * 8.5, 11.0 * delta)
 	_stealth_timer -= delta
 	if _stealth_timer <= 0.0:
@@ -936,7 +1020,14 @@ func _physics_process(delta: float) -> void:
 			_body_col.disabled = false
 		vehicle_hud_updated.emit(false, 0, 0, 1)
 
+		_update_capsule()
 		var on_fl := is_on_floor()
+		_coyote = 0.12 if on_fl else _coyote - delta
+		_jump_buffer -= delta
+		if global_position.y < -25.0:
+			global_position = spawn_pos
+			velocity = Vector3.ZERO
+			_last_air_vy = 0.0
 		if not on_fl:
 			velocity.y -= gravity * delta
 			_last_air_vy = velocity.y
@@ -947,6 +1038,12 @@ func _physics_process(delta: float) -> void:
 				take_damage(fall_dmg, null)
 			_last_air_vy = 0.0
 		_was_on_floor = on_fl
+
+		if _jump_buffer > 0.0 and _coyote > 0.0 and energy >= 10.0:
+			velocity.y = jump_velocity
+			_jump_buffer = 0.0
+			_coyote = 0.0
+			_drain_energy(12.0, 0.8)
 
 		# Auto-sprint when pushing joystick fully forward
 		var moving := move_input.length() > 0.08
@@ -979,17 +1076,21 @@ func _physics_process(delta: float) -> void:
 		var dir := (transform.basis * Vector3(move_input.x, 0.0, move_input.y))
 		if dir.length() > 1.0:
 			dir = dir.normalized()
+		var accel := GROUND_ACCEL if on_fl else AIR_ACCEL
 		if dir.length() > 0.08:
-			velocity.x = dir.x * speed
-			velocity.z = dir.z * speed
+			velocity.x = move_toward(velocity.x, dir.x * speed, accel * delta)
+			velocity.z = move_toward(velocity.z, dir.z * speed, accel * delta)
 			if on_fl:
 				_step_timer -= delta
 				if _step_timer <= 0.0:
 					_step_timer = 0.28 if is_sprinting else (0.58 if is_crouching else 0.42)
 					AudioManager.play("footstep", -15.0, randf_range(0.92, 1.08))
 		else:
-			velocity.x = move_toward(velocity.x, 0.0, 24.0 * delta)
-			velocity.z = move_toward(velocity.z, 0.0, 24.0 * delta)
+			var brake := 40.0 if on_fl else 4.0
+			velocity.x = move_toward(velocity.x, 0.0, brake * delta)
+			velocity.z = move_toward(velocity.z, 0.0, brake * delta)
+		if on_fl:
+			_try_step_up(delta)
 		move_and_slide()
 		_handle_player_collision_physics(delta)
 
@@ -1020,6 +1121,9 @@ func _handle_player_collision_physics(delta: float) -> void:
 			if push_dir.length_squared() < 0.01:
 				continue
 			push_dir = push_dir.normalized()
+			if other is RigidBody3D:
+				(other as RigidBody3D).apply_central_impulse(-push_dir * 130.0 * delta)
+				continue
 			# Solid bump against bots/players: gentle push-apart so nobody passes through
 			if other is CharacterBody3D and other != self:
 				velocity.x += push_dir.x * 2.4 * delta * 5.0
@@ -1030,51 +1134,10 @@ func _handle_player_collision_physics(delta: float) -> void:
 				_shake_amount = maxf(_shake_amount, 0.032)
 				GameState.vibrate(18)
 
-func _read_keyboard_fallback() -> void:
-	var kb := Vector2.ZERO
-	if Input.is_physical_key_pressed(KEY_W): kb.y -= 1.0
-	if Input.is_physical_key_pressed(KEY_S): kb.y += 1.0
-	if Input.is_physical_key_pressed(KEY_A): kb.x -= 1.0
-	if Input.is_physical_key_pressed(KEY_D): kb.x += 1.0
-	if kb.length() > 0.01:
-		move_input = kb.normalized()
-		vehicle_throttle = -kb.y
-		vehicle_steer = kb.x
-
-func _unhandled_key_input(event: InputEvent) -> void:
-	if is_dead:
-		return
-	if event is InputEventKey and event.pressed and not event.echo:
-		match event.keycode:
-			KEY_SPACE: jump()
-			KEY_R: start_reload()
-			KEY_G: throw_grenade()
-			KEY_B: throw_smoke_grenade()
-			KEY_H: use_bandage()
-			KEY_J: use_medkit()
-			KEY_K: use_water_bottle()
-			KEY_N: use_ration()
-			KEY_C: toggle_crouch()
-			KEY_Q: toggle_lean_left()
-			KEY_V: toggle_lean_right()
-			KEY_SHIFT: toggle_sprint()
-			KEY_E, KEY_F:
-				if _near_bomb: interact_bomb()
-				elif _nearby_door: interact_door()
-				else: interact_vehicle()
-			KEY_TAB: switch_vehicle_seat()
-			KEY_T: honk_vehicle()
-			KEY_X: toggle_vehicle_reverse()
-			KEY_1: equip_weapon(0)
-			KEY_2: equip_weapon(1)
-			KEY_3: equip_weapon(2)
-			KEY_4: equip_weapon(3)
-			KEY_5: equip_weapon(4)
-	elif event is InputEventKey and not event.pressed:
-		if event.keycode in [KEY_W, KEY_S, KEY_A, KEY_D]:
-			move_input = Vector2.ZERO
-			vehicle_throttle = 0.0
-			vehicle_steer = 0.0
+func interact() -> void:
+	if current_vehicle == null and _near_bomb: interact_bomb()
+	elif current_vehicle == null and _nearby_door != null: interact_door()
+	else: interact_vehicle()
 
 func _update_context_interactions() -> void:
 	_nearby_vehicle = null
@@ -1261,7 +1324,7 @@ func _try_fire() -> void:
 	var pellets: int = int(w["pellets"])
 	var spread: float = float(w["spread"]) * (0.28 if is_ads else 1.0)
 	var rng_dist: float = float(w["range"])
-	var base_dmg: int = int(w["damage"])
+	var base_dmg: int = int(roundf(float(w["damage"]) * (1.0 + 0.08 * Progress.level("damage"))))
 
 	var any_hit := false
 	var any_kill := false
@@ -1426,7 +1489,9 @@ func _die_raw(k_name: String, k_team: String) -> void:
 func respawn() -> void:
 	is_dead = false
 	hp = max_hp
-	armor = 50
+	armor = base_armor
+	velocity = Vector3.ZERO
+	is_crouching = false
 	energy = max_energy
 	grenades = maxi(grenades, 2)
 	bandages = maxi(bandages, 2)

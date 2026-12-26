@@ -45,6 +45,14 @@ var _seat_idx: int = -1
 var _veh_scan_timer: float = 0.8
 var spawn_pos: Vector3 = Vector3.ZERO
 var gravity: float = 20.0
+var home: Vector3 = Vector3.INF
+var city: City = null
+var speed_mult: float = 1.0
+var _variant: int = 0 # 0=جندي، 1=سريع، 2=مدرّع
+var _route: Array[Vector3] = []
+var _on_route: bool = false
+var _hp_label: Label3D = null
+var _brain: BotBrain = null
 
 func _ready() -> void:
 	add_to_group("bots")
@@ -53,6 +61,15 @@ func _ready() -> void:
 		add_to_group("zombies")
 		team = "zombie"
 		max_hp = 100 + (GameState.zombie_wave - 1) * 18
+	else:
+		var roll := randf()
+		_variant = 2 if roll < 0.2 else (1 if roll < 0.45 else 0)
+		if _variant == 1:
+			max_hp = 65
+			speed_mult = 1.3
+		elif _variant == 2:
+			max_hp = 160
+			speed_mult = 0.78
 	hp = max_hp
 	spawn_pos = global_position
 	collision_layer = 2
@@ -61,8 +78,77 @@ func _ready() -> void:
 	floor_max_angle = deg_to_rad(50.0)
 	safe_margin = 0.01
 	_setup_collider_and_model()
+	if not is_zombie:
+		_dress_up()
+	_brain = BotBrain.new()
+	add_child(_brain)
 	_pick_new_patrol()
 	GameState.noise_emitted.connect(_on_noise_heard)
+
+# خوذة ودرع للمدرّع، عصابة رأس للسريع، وشريط صحة للجميع
+func _dress_up() -> void:
+	var color := GameState.get_team_color(team)
+	if _variant == 2:
+		var helmet := SphereMesh.new()
+		helmet.radius = 0.19
+		helmet.height = 0.19
+		helmet.is_hemisphere = true
+		_part(helmet, Vector3(0, 1.72, 0), color.darkened(0.55))
+		var vest := BoxMesh.new()
+		vest.size = Vector3(0.5, 0.46, 0.38)
+		_part(vest, Vector3(0, 1.2, 0), color.darkened(0.4))
+	elif _variant == 1:
+		var band := CylinderMesh.new()
+		band.top_radius = 0.16
+		band.bottom_radius = 0.16
+		band.height = 0.07
+		_part(band, Vector3(0, 1.72, 0), color)
+	_hp_label = Label3D.new()
+	_hp_label.position = Vector3(0, 2.5, 0)
+	_hp_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_hp_label.font_size = 40
+	_hp_label.pixel_size = 0.005
+	_hp_label.modulate = color
+	_hp_label.visibility_range_end = 35.0
+	add_child(_hp_label)
+	_update_hp_label()
+
+func _part(mesh: Mesh, pos: Vector3, color: Color) -> void:
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.position = pos
+	var m := StandardMaterial3D.new()
+	m.albedo_color = color
+	mi.material_override = m
+	add_child(mi)
+
+func _update_hp_label() -> void:
+	if _hp_label == null:
+		return
+	var bars := clampi(int(ceil(8.0 * hp / maxf(1.0, max_hp))), 0, 8)
+	_hp_label.text = "%s\n%s" % [display_name, "▮".repeat(bars)]
+	_hp_label.visible = hp > 0
+
+# في المدينة: طريق إلى داخل مبنى ثم الطابق الأول ثم العودة
+func _pick_city_patrol() -> void:
+	if _route.is_empty():
+		var buildings: Array = get_tree().get_nodes_in_group("enterable")
+		buildings = buildings.filter(func(n): return city != null and city.is_ancestor_of(n) and not n.is_queued_for_deletion())
+		if buildings.is_empty():
+			_patrol_target = home + Vector3(randf_range(-10, 10), 0, randf_range(-60, 60))
+			_on_route = false
+			return
+		var b := buildings.pick_random() as EnterableBuilding
+		var path := b.patrol_path()
+		# الوصول عبر الشارع الأوسط ثم الزقاق أمام الباب
+		_route.append(Vector3(home.x, 0, path[0].z))
+		_route.append_array(path)
+		for i in range(path.size() - 2, -1, -1):
+			_route.append(path[i])
+		_route.append(Vector3(home.x, 0, path[0].z))
+	_patrol_target = _route.pop_front()
+	_patrol_timer = 12.0
+	_on_route = true
 
 func _setup_collider_and_model() -> void:
 	var col := CollisionShape3D.new()
@@ -263,6 +349,8 @@ func _leave_vehicle_safely() -> void:
 	_play_anim("Idle_Gun")
 
 func _find_friendly_vehicle_to_board() -> VehicleController:
+	if home != Vector3.INF:
+		return null
 	if is_zombie or team != GameState.player_team:
 		return null
 	var best_v: VehicleController = null
@@ -387,6 +475,7 @@ func _physics_process(delta: float) -> void:
 	# Calm, natural speeds (no manic nonstop sprinting)
 	var diff_speed: float = [2.8, 3.4, 4.0][clampi(GameState.difficulty, 0, 2)]
 	var move_spd: float = (3.4 + minf(GameState.zombie_wave * 0.18, 1.4)) if is_zombie else diff_speed
+	move_spd *= speed_mult
 
 	if target != null:
 		var has_los := _has_line_of_sight(target)
@@ -514,10 +603,14 @@ func _physics_process(delta: float) -> void:
 		else:
 			_patrol_timer -= delta
 			var hit_wall := is_on_wall() and _wall_bump_cd <= 0.0
-			if _patrol_timer <= 0.0 or global_position.distance_to(_patrol_target) < 2.2 or hit_wall:
+			if _on_route:
+				hit_wall = false
+				if _patrol_timer <= 0.0:
+					_route.clear() # علق: اختر طريقاً آخر
+			if _patrol_timer <= 0.0 or global_position.distance_to(_patrol_target) < (0.8 if _on_route else 2.2) or hit_wall:
 				if hit_wall:
 					_wall_bump_cd = 1.6
-				_patrol_pause_timer = randf_range(1.6, 3.8)
+				_patrol_pause_timer = 0.0 if _on_route else randf_range(1.6, 3.8)
 				_pick_new_patrol()
 				velocity.x = 0.0
 				velocity.z = 0.0
@@ -535,6 +628,8 @@ func _physics_process(delta: float) -> void:
 					velocity.x = 0.0
 					velocity.z = 0.0
 					_play_anim("ZombieIdle" if is_zombie else "Idle_Gun")
+
+	_brain.think(delta, target, move_spd)
 
 	# Speed-synced foot animation & gun recoil recovery (SFG2 natural walk feel)
 	_gun_recoil = lerpf(_gun_recoil, 0.0, minf(1.0, delta * 14.0))
@@ -681,6 +776,9 @@ func _has_line_of_sight(target: Node3D) -> bool:
 
 func _pick_new_patrol() -> void:
 	_patrol_timer = randf_range(4.5, 8.5)
+	if home != Vector3.INF:
+		_pick_city_patrol()
+		return
 	var best_e: Node3D = null
 	var best_d := INF
 	for n in get_tree().get_nodes_in_group("combatants"):
@@ -757,6 +855,7 @@ func take_damage_check(amount: int, attacker: Node = null) -> bool:
 	if is_dead:
 		return false
 	hp -= amount
+	_update_hp_label()
 	if attacker is Node3D:
 		_last_seen_pos = attacker.global_position
 		_last_seen_timer = 5.0
@@ -798,6 +897,8 @@ func _die(attacker: Node = null) -> void:
 func respawn() -> void:
 	is_dead = false
 	hp = max_hp
+	_update_hp_label()
+	_route.clear()
 	collision_layer = 2
 	collision_mask = 1 | 2 | 4
 	_investigate_timer = 0.0

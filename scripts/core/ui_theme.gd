@@ -15,6 +15,16 @@ const SLATE := Color(0.18, 0.23, 0.31, 0.92)
 const TEXT_MAIN := Color(0.96, 0.97, 0.99, 1.0)
 const TEXT_MUTED := Color(0.68, 0.74, 0.84, 1.0)
 
+static func build_theme() -> Theme:
+	var t := Theme.new()
+	t.set_stylebox("normal", "Button", make_button_style(SLATE))
+	t.set_stylebox("hover", "Button", make_button_style(SLATE.lightened(0.12), GOLD))
+	t.set_stylebox("pressed", "Button", make_button_style(SLATE.darkened(0.2), GOLD))
+	t.set_stylebox("panel", "PanelContainer", make_panel_style())
+	t.set_color("font_color", "Button", TEXT_MAIN)
+	t.set_color("font_color", "Label", TEXT_MAIN)
+	return t
+
 static func make_panel_style(bg: Color = SURFACE, border: Color = Color(0.96, 0.75, 0.22, 0.25), radius: int = 16, border_w: int = 1, pad_h: int = 16, pad_v: int = 14) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
 	s.bg_color = bg

@@ -1,0 +1,206 @@
+class_name City
+extends Node3D
+## مدينة تنمو على 4 مستويات: 8 ثم 12 ثم 18 ثم 24 مبنى.
+
+const HALL_OFFSET := Vector3(13, 0, 13)
+
+var city_id := ""
+var city_name := ""
+var tint := Color.WHITE
+var _growth: Node3D
+var _mats: Dictionary = {}
+var _grid: AStarGrid2D
+
+const CELL := 2.0
+
+func _ready() -> void:
+	_box(self, HALL_OFFSET + Vector3(0, 2, 2), Vector3(9, 4, 5), tint, true)
+	_box(self, HALL_OFFSET + Vector3(0, 4.3, 2), Vector3(10, 0.6, 6), tint.darkened(0.4), false)
+	for x in [-3.5, -1.2, 1.2, 3.5]:
+		_box(self, HALL_OFFSET + Vector3(x, 2, -0.8), Vector3(0.4, 4, 0.4), Color(0.92, 0.9, 0.84), true)
+	var marker := Node3D.new()
+	marker.position = HALL_OFFSET + Vector3(0, 0, -3)
+	marker.add_to_group("city_hall")
+	marker.set_meta("city", self)
+	add_child(marker)
+	# بوابة المدينة على الطريق المؤدي إلى المركز
+	var dir := -position.normalized()
+	var side := Vector3(-dir.z, 0, dir.x).abs()
+	var at := dir * 80.0
+	for s in [-1.0, 1.0]:
+		_box(self, at + side * (8.0 * s) + Vector3(0, 4, 0), Vector3(2, 8, 2), tint, true)
+	_box(self, at + Vector3(0, 8.6, 0), side * 16.0 + Vector3(2, 1.4, 2), tint.darkened(0.35), false)
+	var sign_label := Label3D.new()
+	sign_label.text = city_name
+	sign_label.position = at + Vector3(0, 10.4, 0)
+	sign_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	sign_label.font_size = 128
+	sign_label.pixel_size = 0.014
+	add_child(sign_label)
+	rebuild()
+
+func rebuild() -> void:
+	if _growth:
+		_growth.queue_free()
+	_growth = Node3D.new()
+	add_child(_growth)
+	var lv := Progress.city_level(city_id)
+	var slots := _slots()
+	var counts := [8, 12, 18, 24]
+	for i in range(counts[lv]):
+		_building(i, slots[i], lv)
+	if lv >= 1:
+		for x in [-9.0, 9.0]:
+			for z in [-68.0, -48.0, -28.0, 28.0, 48.0, 68.0]:
+				_box(_growth, Vector3(x, 2.5, z), Vector3(0.25, 5, 0.25), Color(0.2, 0.2, 0.22), true)
+				_box(_growth, Vector3(x, 5.1, z), Vector3(0.9, 0.3, 0.9), Color(1.0, 0.88, 0.5), false, true)
+	if lv >= 2:
+		_box(_growth, Vector3(-13, 0.4, 13), Vector3(7, 0.8, 7), Color(0.75, 0.73, 0.68), true)
+		_box(_growth, Vector3(-13, 0.85, 13), Vector3(6, 0.1, 6), Color(0.25, 0.6, 0.9), false)
+		_box(_growth, Vector3(-13, 2.0, 13), Vector3(0.6, 2.4, 0.6), Color(0.85, 0.83, 0.78), false)
+		for p in [Vector3(-13, 0, -13), Vector3(13, 0, -13)]:
+			_model("res://assets/models/props/palm_tree.glb", p, 6.5)
+	if lv >= 3:
+		_model("res://assets/models/apoc/water_tower.glb", Vector3(-58, 0, -12), 16.0)
+		_model("res://assets/models/buildings/wall_tower.glb", Vector3(58, 0, 12), 14.0)
+	_build_grid(counts[lv], lv)
+	var label := Label3D.new()
+	label.text = "%s — المستوى %d" % [city_name, lv]
+	label.position = HALL_OFFSET + Vector3(0, 7, 0)
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.font_size = 96
+	label.pixel_size = 0.012
+	_growth.add_child(label)
+
+# 36 قطعة أرض مرتبة من الأقرب إلى المركز
+func _slots() -> Array:
+	var out := []
+	for x in [-62.0, -44.0, -26.0, 26.0, 44.0, 62.0]:
+		for z in [-62.0, -44.0, -26.0, 26.0, 44.0, 62.0]:
+			out.append(Vector2(x, z))
+	out.sort_custom(func(a, b): return a.length_squared() < b.length_squared())
+	return out
+
+func _building(i: int, s: Vector2, lv: int) -> void:
+	var b := EnterableBuilding.new()
+	b.floors = 2 + (i % 2) + (1 if lv >= 2 and i % 3 == 0 else 0)
+	b.style = i
+	b.wall_color = tint.lerp(Color(0.9, 0.86, 0.78), float(i % 4) * 0.25)
+	b.position = Vector3(s.x, 0.02, s.y)
+	# الباب يواجه الطريق الأوسط
+	b.rotation.y = 0.0 if s.y < 0 else PI
+	_growth.add_child(b)
+	if i % 3 == 0:
+		var loot := PickupItem.new()
+		loot.kind = ["cash", "ammo", "medkit", "armor"][int(i / 3.0) % 4]
+		loot.respawn_delay = 60.0
+		loot.position = b.transform * Vector3(2.0, (b.floors - 1) * EnterableBuilding.FLOOR_H + 0.6, 0)
+		_growth.add_child(loot)
+
+# شبكة ملاحة للطابق الأرضي: المباني عوائق
+func _build_grid(count: int, lv: int) -> void:
+	_grid = AStarGrid2D.new()
+	_grid.region = Rect2i(-42, -42, 85, 85)
+	_grid.cell_size = Vector2(CELL, CELL)
+	_grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
+	_grid.update()
+	var slots := _slots()
+	for i in range(count):
+		_block_area(slots[i], Vector2(7.6, 7.6))
+	_block_area(Vector2(HALL_OFFSET.x, HALL_OFFSET.z + 2), Vector2(5.0, 3.0))
+	if lv >= 2:
+		_block_area(Vector2(-13, 13), Vector2(4.0, 4.0))
+
+func _block_area(center: Vector2, half: Vector2) -> void:
+	for x in range(ceili((center.x - half.x) / CELL), floori((center.x + half.x) / CELL) + 1):
+		for y in range(ceili((center.y - half.y) / CELL), floori((center.y + half.y) / CELL) + 1):
+			_grid.set_point_solid(Vector2i(x, y), true)
+
+func _cell(local: Vector3) -> Vector2i:
+	var id := Vector2i(roundi(local.x / CELL), roundi(local.z / CELL)).clamp(Vector2i(-42, -42), Vector2i(42, 42))
+	if not _grid.is_point_solid(id):
+		return id
+	for r in range(1, 7):
+		for off in [Vector2i(r, 0), Vector2i(-r, 0), Vector2i(0, r), Vector2i(0, -r)]:
+			var n: Vector2i = id + off
+			if _grid.is_in_boundsv(n) and not _grid.is_point_solid(n):
+				return n
+	return id
+
+func _building_at(p: Vector3) -> EnterableBuilding:
+	for n in get_tree().get_nodes_in_group("enterable"):
+		var b := n as EnterableBuilding
+		if b and not b.is_queued_for_deletion() and is_ancestor_of(b):
+			var l := b.to_local(p)
+			if absf(l.x) < 7.0 and absf(l.z) < 7.0:
+				return b
+	return null
+
+# مسار بإحداثيات عالمية، مع المرور بالباب والدرج عند الحاجة
+func find_path(from: Vector3, to: Vector3) -> PackedVector3Array:
+	var out := PackedVector3Array()
+	var a := _building_at(from)
+	var b := _building_at(to)
+	var start := from
+	var goal := to
+	if a != null and a == b:
+		if absf(from.y - to.y) > 1.5:
+			var p := a.patrol_path()
+			if to.y > from.y:
+				out.append_array([p[2], p[3]])
+			else:
+				out.append_array([p[3], p[2]])
+		out.append(to)
+		return out
+	if a != null:
+		var p := a.patrol_path()
+		if from.y > 1.5:
+			out.append_array([p[3], p[2]])
+		out.append_array([p[1], p[0]])
+		start = p[0]
+	if b != null:
+		goal = b.patrol_path()[0]
+	for v in _grid.get_point_path(_cell(to_local(start)), _cell(to_local(goal))):
+		out.append(to_global(Vector3(v.x, 0, v.y)))
+	if b != null:
+		var p := b.patrol_path()
+		out.append_array([p[0], p[1]])
+		if to.y > 2.0:
+			out.append_array([p[2], p[3]])
+	out.append(to)
+	return out
+
+func _box(parent: Node3D, pos: Vector3, size: Vector3, color: Color, solid: bool, glow: bool = false) -> void:
+	var key := color.to_html() + str(glow)
+	if not _mats.has(key):
+		var m := StandardMaterial3D.new()
+		m.albedo_color = color
+		m.emission_enabled = glow
+		m.emission = color
+		_mats[key] = m
+	var mesh := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = size
+	mesh.mesh = bm
+	mesh.material_override = _mats[key]
+	mesh.position = pos
+	mesh.visibility_range_end = 420.0
+	parent.add_child(mesh)
+	if solid:
+		var body := StaticBody3D.new()
+		body.collision_layer = 1
+		body.position = pos
+		var cs := CollisionShape3D.new()
+		var shape := BoxShape3D.new()
+		shape.size = size
+		cs.shape = shape
+		body.add_child(cs)
+		parent.add_child(body)
+
+func _model(path: String, pos: Vector3, height: float) -> void:
+	if not ResourceLoader.exists(path):
+		return
+	var inst := (load(path) as PackedScene).instantiate() as Node3D
+	inst.position = pos
+	ModelUtils.fit_to_height(inst, height, true)
+	_growth.add_child(inst)

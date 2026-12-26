@@ -1042,7 +1042,7 @@ func _on_play_again() -> void:
 func _on_quit_to_menu() -> void:
 	get_tree().paused = false
 	NetworkManager.leave_room()
-	get_tree().change_scene_to_file("res://scenes/main_menu.tscn")
+	Loader.go("res://scenes/main_menu.tscn")
 
 func _on_fire_down() -> void:
 	if player: player.set_firing(true)
@@ -1912,16 +1912,19 @@ class MinimapRadar extends Control:
 		draw_rect(Rect2(Vector2.ZERO, size), Color(1.0, 1.0, 1.0, 0.55), false, 1.6)
 		var center := size * 0.5
 		var pad := 5.0
-		var scale := minf((size.x * 0.5 - pad) / 145.0, (size.y * 0.5 - pad) / 145.0)
+		var scale := minf((size.x * 0.5 - pad) / 400.0, (size.y * 0.5 - pad) / 400.0)
 		draw_line(Vector2(center.x, 4), Vector2(center.x, size.y - 4), Color(0.35, 0.35, 0.38, 0.55), 3.0)
 		draw_line(Vector2(4, center.y), Vector2(size.x - 4, center.y), Color(0.35, 0.35, 0.38, 0.55), 3.0)
-		for lane in [-75.0, 75.0]:
+		for lane in [-290.0, 290.0]:
 			var rx: float = center.x + float(lane) * scale
 			var rz: float = center.y + float(lane) * scale
 			draw_line(Vector2(rx, pad), Vector2(rx, size.y - pad), Color(0.32, 0.35, 0.39, 0.35), 1.0)
 			draw_line(Vector2(pad, rz), Vector2(size.x - pad, rz), Color(0.32, 0.35, 0.39, 0.35), 1.0)
 		if get_tree() == null:
 			return
+		for hall in get_tree().get_nodes_in_group("city_hall"):
+			var hp2: Vector2 = center + Vector2((hall as Node3D).global_position.x, (hall as Node3D).global_position.z) * scale
+			draw_circle(hp2, 4.5, Color(0.4, 0.85, 1.0))
 		for sh in get_tree().get_nodes_in_group("shop_hub"):
 			if sh is Node3D:
 				var sp: Vector2 = center + Vector2((sh as Node3D).global_position.x, (sh as Node3D).global_position.z) * scale
