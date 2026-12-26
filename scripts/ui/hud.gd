@@ -8,44 +8,44 @@ var player: PlayerController = null
 var _lbl_blue: Label
 var _lbl_red: Label
 var _score_labels: Dictionary = {}
-var _lbl_stealth: Label
 var _lbl_timer: Label
-var _lbl_compass: Label
-var _lbl_objective: Label
 var _lbl_fps: Label
 var _lbl_streak: Label
 var _streak_timer: float = 0.0
+var _lbl_killfeed: Label
+var _feed_entries: Array = []
 
-# Bottom stats & bars
+# Bottom slim combat stats bar (hidden when driving)
+var _stats_box: PanelContainer
 var _hp_bar: ProgressBar
 var _armor_bar: ProgressBar
 var _energy_bar: ProgressBar
 var _lbl_hp: Label
 var _lbl_armor: Label
-var _lbl_energy: Label
-var _btn_bandage: Button
-var _pause_stats_lbl: Label
-var _lbl_ammo: Label
-var _lbl_weapon: Label
-var _lbl_grenades: Label
-var _lbl_context: Label
-var _lbl_killfeed: Label
-var _weapon_slot_btns: Array[Button] = []
+var _lbl_ammo_top: Label
+var _weapon_btn: HudIconButton
+var _weapon_wheel: Control
+var _wheel_weapon_btns: Array[HudIconButton] = []
+var _current_weapon_idx: int = 4
 
-# Vehicle dashboard
+# Vehicle dashboard (slim, pinned flush to bottom)
 var _veh_dash: PanelContainer
-var _vehicle_reverse_btn: Button
 var _lbl_speed: Label
 var _veh_hp_bar: ProgressBar
 var _veh_fuel_bar: ProgressBar
-var _lbl_fuel: Label
-var _lbl_bleed: Label
-var _lbl_weather: Label
+var _veh_cam_btn: HudIconButton
+var _veh_reverse_btn: HudIconButton
+var _steer_wheel: SteeringWheelControl
+var _steer_arrows_group: Control
+var _settings_steer_btn: Button
+
+# Bag & survival
 var _bag_panel: PanelContainer
 var _hydration_bar: ProgressBar
 var _hunger_bar: ProgressBar
 var _lbl_survival: Label
 var _bag_btn_labels: Dictionary = {}
+var _lbl_bleed: Label
 var _is_bleeding: bool = false
 
 # Crosshair / hit marker / reload / scope / vignette
@@ -55,28 +55,33 @@ var _reload_bar: ProgressBar
 var _sniper_scope: Control
 var _dmg_vignette: ColorRect
 
-# Killfeed history
-var _feed_entries: Array = []
-
-# Control groups & panels
+# Control groups & context icon buttons
 var _foot_group: Control
 var _veh_group: Control
-var _btn_enter: Button
-var _btn_door: Button
-var _btn_bomb: Button
-var _btn_pause: Button
+var _btn_enter: HudIconButton
+var _btn_door: HudIconButton
+var _btn_bomb: HudIconButton
+var _btn_bandage: HudIconButton
+var _btn_grenade: HudIconButton
+var _btn_pause: HudIconButton
+var _btn_shop_open: HudIconButton
 var _pause_panel: PanelContainer
+var _pause_stats_lbl: Label
 var _end_panel: PanelContainer
 var _end_label: Label
 var _minimap: Control
 
-# Touch tracking
-var _joy_base: Panel
+# Touch tracking (Joystick)
+var _joy_base: JoystickVisual
 var _joy_knob: Panel
 var _joy_touch_id: int = -1
 var _joy_center: Vector2 = Vector2.ZERO
 var _joy_home_pos: Vector2 = Vector2.ZERO
 var _joy_home_captured: bool = false
+var _joy_size: float = 128.0
+var _knob_size: float = 50.0
+var _knob_home: Vector2 = Vector2(39.0, 39.0)
+
 var _current_hp: int = 100
 var _current_energy: int = 100
 var _fatigue_pulse: float = 0.0
@@ -85,16 +90,49 @@ var _last_look_pos: Vector2 = Vector2.ZERO
 var _hit_timer: float = 0.0
 var _dmg_timer: float = 0.0
 var _fps_accum: float = 0.0
+
+# Economy / Shop
 var _money_label: Label = null
 var _toast_label: Label = null
 var _toast_timer: float = 0.0
-var _btn_shop_open: Button = null
 var _shop_panel: PanelContainer = null
 var _shop_weapons_box: VBoxContainer = null
 var _shop_build_box: VBoxContainer = null
 var _shop_tab_weapons: Button = null
 var _shop_tab_build: Button = null
 var _shop_money_label: Label = null
+
+# ==============================================================================
+# Strict fixed-rect placement helper: ALWAYS sets all 4 offsets so Godot 4
+# never stretches anchored controls to the edge of the screen.
+# ==============================================================================
+func _place_fixed(ctrl: Control, ax: float, ay: float, ox: float, oy: float, w: float, h: float) -> void:
+	ctrl.anchor_left = ax
+	ctrl.anchor_right = ax
+	ctrl.anchor_top = ay
+	ctrl.anchor_bottom = ay
+	ctrl.offset_left = ox
+	ctrl.offset_top = oy
+	ctrl.offset_right = ox + w
+	ctrl.offset_bottom = oy + h
+	ctrl.custom_minimum_size = Vector2(w, h)
+
+func _make_icon_btn(kind: String, size_px: float, accent: Color = Color(1.0, 1.0, 1.0, 0.94), bg: Color = Color(0.05, 0.07, 0.11, 0.42), ring: Color = Color(1.0, 1.0, 1.0, 0.62)) -> HudIconButton:
+	var b := HudIconButton.new()
+	b.icon_kind = kind
+	b.icon_color = accent
+	b.bg_color = bg
+	b.ring_color = ring
+	b.custom_minimum_size = Vector2(size_px, size_px)
+	b.size = Vector2(size_px, size_px)
+	b.focus_mode = Control.FOCUS_NONE
+	var empty := StyleBoxEmpty.new()
+	b.add_theme_stylebox_override("normal", empty)
+	b.add_theme_stylebox_override("hover", empty)
+	b.add_theme_stylebox_override("pressed", empty)
+	b.add_theme_stylebox_override("disabled", empty)
+	b.add_theme_stylebox_override("focus", empty)
+	return b
 
 func _ready() -> void:
 	layer = 10
@@ -105,15 +143,14 @@ func _ready() -> void:
 	GameState.match_time_changed.connect(_on_time_changed)
 	GameState.match_ended.connect(_on_match_ended)
 	GameState.kill_feed_added.connect(_on_killfeed)
-	GameState.objective_changed.connect(_on_objective_changed)
-	GameState.settings_changed.connect(_apply_control_opacity)
+	GameState.settings_changed.connect(_apply_settings_live)
 	GameState.money_changed.connect(_on_money_changed)
 	GameState.toast_requested.connect(_on_toast_requested)
 	GameState.weapon_unlocked.connect(_on_weapon_unlocked)
 	_on_money_changed(GameState.money, 0, "")
 	_on_scores_changed(GameState.blue_score, GameState.red_score)
 	_on_time_changed(GameState.time_left)
-	_apply_control_opacity()
+	_apply_settings_live()
 
 func bind_player(p: PlayerController) -> void:
 	player = p
@@ -125,7 +162,6 @@ func bind_player(p: PlayerController) -> void:
 	player.streak_achieved.connect(_on_streak_achieved)
 	player.context_changed.connect(_on_context_changed)
 	player.vehicle_hud_updated.connect(_on_vehicle_hud_updated)
-	player.stealth_changed.connect(_on_stealth_changed)
 	player.inventory_changed.connect(_on_inventory_changed)
 	player.survival_changed.connect(_on_survival_changed)
 	player.supplies_changed.connect(_on_supplies_changed)
@@ -152,32 +188,28 @@ func _build_ui() -> void:
 	_dmg_vignette.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(_dmg_vignette)
 
-	# --- TOP COMPASS BAR ---
-	_lbl_compass = UITheme.make_label("ش • 000°", 13, UITheme.GOLD, HORIZONTAL_ALIGNMENT_CENTER)
-	_lbl_compass.anchor_left = 0.42; _lbl_compass.anchor_right = 0.58
-	_lbl_compass.offset_top = 4; _lbl_compass.offset_bottom = 22
-	root.add_child(_lbl_compass)
-
-	# --- TOP SCOREBOARD ---
+	# --- TOP-CENTER SLIM SCOREBOARD ---
 	var top_bar := PanelContainer.new()
-	top_bar.anchor_left = 0.20; top_bar.anchor_right = 0.80
-	top_bar.offset_top = 22; top_bar.offset_bottom = 62
-	top_bar.add_theme_stylebox_override("panel", UITheme.make_panel_style(UITheme.GLASS, Color(0.96, 0.75, 0.22, 0.35), 14, 1, 12, 4))
+	top_bar.anchor_left = 0.28; top_bar.anchor_right = 0.72
+	top_bar.anchor_top = 0.0; top_bar.anchor_bottom = 0.0
+	top_bar.offset_top = 8; top_bar.offset_bottom = 38
+	top_bar.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color(0.05, 0.07, 0.11, 0.62), Color(1, 1, 1, 0.22), 14, 1, 10, 2))
+	top_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(top_bar)
 
 	var hbox := HBoxContainer.new()
 	hbox.alignment = BoxContainer.ALIGNMENT_CENTER
-	hbox.add_theme_constant_override("separation", 14)
+	hbox.add_theme_constant_override("separation", 12)
 	top_bar.add_child(hbox)
 	_score_labels.clear()
 	var active_t := GameState.get_active_teams()
-	_lbl_timer = UITheme.make_label("05:00", 19, UITheme.GOLD)
+	_lbl_timer = UITheme.make_label("05:00", 14, UITheme.GOLD)
 	var half := active_t.size() / 2
 	for ti in range(active_t.size()):
 		if ti == half:
 			hbox.add_child(_lbl_timer)
 		var tname: String = str(active_t[ti])
-		var lbl := UITheme.make_label("%s: 0" % GameState.get_team_name(tname), 16, GameState.get_team_color(tname))
+		var lbl := UITheme.make_label("0", 15, GameState.get_team_color(tname))
 		_score_labels[tname] = lbl
 		hbox.add_child(lbl)
 		if tname == "blue": _lbl_blue = lbl
@@ -185,77 +217,104 @@ func _build_ui() -> void:
 	if _lbl_blue == null: _lbl_blue = UITheme.make_label("", 1, UITheme.TEXT_MUTED)
 	if _lbl_red == null: _lbl_red = UITheme.make_label("", 1, UITheme.TEXT_MUTED)
 
-	# Objective banner
-	_lbl_objective = UITheme.make_label("", 14, Color(0.98, 0.90, 0.55), HORIZONTAL_ALIGNMENT_CENTER)
-	_lbl_objective.anchor_left = 0.22; _lbl_objective.anchor_right = 0.78
-	_lbl_objective.offset_top = 64
-	root.add_child(_lbl_objective)
-
-	# Kill streak center announcement
-	_lbl_streak = UITheme.make_label("", 28, UITheme.GOLD, HORIZONTAL_ALIGNMENT_CENTER)
-	_lbl_streak.anchor_left = 0.28; _lbl_streak.anchor_right = 0.72
-	_lbl_streak.anchor_top = 0.22; _lbl_streak.anchor_bottom = 0.28
+	# Kill streak subtle toast (upper center, never blocking crosshair)
+	_lbl_streak = UITheme.make_label("", 19, UITheme.GOLD, HORIZONTAL_ALIGNMENT_CENTER)
+	_lbl_streak.anchor_left = 0.26; _lbl_streak.anchor_right = 0.74
+	_lbl_streak.anchor_top = 0.11; _lbl_streak.anchor_bottom = 0.16
+	_lbl_streak.add_theme_color_override("font_outline_color", Color(0.03, 0.04, 0.06))
+	_lbl_streak.add_theme_constant_override("outline_size", 4)
 	_lbl_streak.visible = false
+	_lbl_streak.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(_lbl_streak)
 
-	# FPS counter
-	_lbl_fps = UITheme.make_label("60 FPS", 13, Color(0.45, 0.95, 0.55))
-	_lbl_fps.position = Vector2(142, 16)
+	# Toast notification (small, above top-mid)
+	_toast_label = UITheme.make_label("", 14, Color(1.0, 0.92, 0.38), HORIZONTAL_ALIGNMENT_CENTER)
+	_toast_label.anchor_left = 0.28; _toast_label.anchor_right = 0.72
+	_toast_label.anchor_top = 0.075; _toast_label.anchor_bottom = 0.115
+	_toast_label.add_theme_color_override("font_outline_color", Color(0.04, 0.05, 0.08))
+	_toast_label.add_theme_constant_override("outline_size", 4)
+	_toast_label.visible = false
+	_toast_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(_toast_label)
+
+	# Bleed alert (tiny dot/label below scoreboard)
+	_lbl_bleed = UITheme.make_label("⚠ نزيف", 13, Color(1.0, 0.28, 0.24), HORIZONTAL_ALIGNMENT_CENTER)
+	_lbl_bleed.anchor_left = 0.42; _lbl_bleed.anchor_right = 0.58
+	_lbl_bleed.offset_top = 42; _lbl_bleed.offset_bottom = 60
+	_lbl_bleed.visible = false
+	_lbl_bleed.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(_lbl_bleed)
+
+	# FPS counter (tiny, next to radar)
+	_lbl_fps = UITheme.make_label("60", 11, Color(0.45, 0.95, 0.55))
+	_place_fixed(_lbl_fps, 0.0, 0.0, 122.0, 10.0, 54.0, 18.0)
 	_lbl_fps.visible = GameState.show_fps
+	_lbl_fps.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(_lbl_fps)
 
-	# Pause / Settings button (top-right)
-	_btn_pause = Button.new()
-	_btn_pause.text = "إعدادات / إيقاف"
-	_btn_pause.anchor_left = 1.0; _btn_pause.anchor_right = 1.0
-	_btn_pause.offset_left = -152; _btn_pause.offset_right = -12
-	_btn_pause.offset_top = 14; _btn_pause.offset_bottom = 54
-	_btn_pause.add_theme_font_size_override("font_size", 14)
-	UITheme.style_button(_btn_pause, UITheme.SURFACE, Color(0.96, 0.75, 0.22, 0.4), 12, 1)
+	# --- TOP-LEFT: COMPACT RADAR + MONEY + SHOP ICON ---
+	_minimap = MinimapRadar.new()
+	_place_fixed(_minimap, 0.0, 0.0, 10.0, 10.0, 96.0, 96.0)
+	_minimap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(_minimap)
+
+	var money_panel := PanelContainer.new()
+	_place_fixed(money_panel, 0.0, 0.0, 114.0, 12.0, 82.0, 28.0)
+	money_panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color(0.05, 0.08, 0.07, 0.72), Color(0.98, 0.82, 0.24, 0.70), 8, 1, 4, 2))
+	money_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(money_panel)
+	_money_label = UITheme.make_label("$250", 13, Color(0.98, 0.88, 0.30), HORIZONTAL_ALIGNMENT_CENTER)
+	_money_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	money_panel.add_child(_money_label)
+
+	_btn_shop_open = _make_icon_btn("shop", 42.0, Color(1.0, 0.88, 0.32), Color(0.06, 0.08, 0.12, 0.55), Color(1.0, 0.85, 0.28, 0.80))
+	_place_fixed(_btn_shop_open, 0.0, 0.0, 114.0, 46.0, 42.0, 42.0)
+	_btn_shop_open.pressed.connect(_on_shop_toggle)
+	root.add_child(_btn_shop_open)
+
+	# --- TOP-RIGHT: MENU ICON (≡) + WEAPON SELECTOR ICON + AMMO ---
+	_btn_pause = _make_icon_btn("menu", 44.0, Color(1, 1, 1, 0.95), Color(0.05, 0.07, 0.11, 0.52), Color(1, 1, 1, 0.65))
+	_place_fixed(_btn_pause, 1.0, 0.0, -54.0, 10.0, 44.0, 44.0)
 	_btn_pause.pressed.connect(_on_pause_pressed)
 	root.add_child(_btn_pause)
 
-	# Scrolling multi-line killfeed
-	_lbl_killfeed = UITheme.make_label("", 14, Color(1.0, 0.96, 0.84), HORIZONTAL_ALIGNMENT_RIGHT)
-	_lbl_killfeed.anchor_left = 0.66; _lbl_killfeed.anchor_right = 0.98
-	_lbl_killfeed.offset_top = 62
+	_weapon_btn = _make_icon_btn("w_pistol", 56.0, Color(1, 1, 1, 0.96), Color(0.05, 0.07, 0.11, 0.55), Color(0.98, 0.82, 0.28, 0.82))
+	_place_fixed(_weapon_btn, 1.0, 0.0, -118.0, 10.0, 56.0, 56.0)
+	_weapon_btn.pressed.connect(_on_weapon_wheel_toggle)
+	root.add_child(_weapon_btn)
+
+	_lbl_ammo_top = UITheme.make_label("12/90", 12, UITheme.GOLD, HORIZONTAL_ALIGNMENT_CENTER)
+	_place_fixed(_lbl_ammo_top, 1.0, 0.0, -124.0, 67.0, 68.0, 18.0)
+	_lbl_ammo_top.add_theme_color_override("font_outline_color", Color(0.02, 0.03, 0.05))
+	_lbl_ammo_top.add_theme_constant_override("outline_size", 3)
+	_lbl_ammo_top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(_lbl_ammo_top)
+
+	# Quiet compact killfeed below top-right weapon icon
+	_lbl_killfeed = UITheme.make_label("", 11, Color(1.0, 0.96, 0.84), HORIZONTAL_ALIGNMENT_RIGHT)
+	_lbl_killfeed.anchor_left = 0.72; _lbl_killfeed.anchor_right = 0.98
+	_lbl_killfeed.offset_top = 88; _lbl_killfeed.offset_bottom = 152
+	_lbl_killfeed.add_theme_color_override("font_outline_color", Color(0.02, 0.03, 0.05))
+	_lbl_killfeed.add_theme_constant_override("outline_size", 3)
+	_lbl_killfeed.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(_lbl_killfeed)
 
-	# Tactical radar (top-left)
-	_minimap = MinimapRadar.new()
-	_minimap.position = Vector2(14, 14)
-	_minimap.size = Vector2(118, 118)
-	root.add_child(_minimap)
-	_lbl_stealth = UITheme.make_label("ظاهر", 13, UITheme.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER)
-	_lbl_stealth.position = Vector2(14, 136)
-	_lbl_stealth.size = Vector2(118, 22)
-	root.add_child(_lbl_stealth)
-	_lbl_weather = UITheme.make_label("الطقس: %s" % GameState.get_weather_name(GameState.weather), 12, Color(0.75, 0.88, 1.0), HORIZONTAL_ALIGNMENT_CENTER)
-	_lbl_weather.position = Vector2(14, 158)
-	_lbl_weather.size = Vector2(118, 20)
-	root.add_child(_lbl_weather)
-	_lbl_bleed = UITheme.make_label("⚠ نزيف! استخدم ضمادة", 16, Color(1.0, 0.25, 0.22), HORIZONTAL_ALIGNMENT_CENTER)
-	_lbl_bleed.anchor_left = 0.35; _lbl_bleed.anchor_right = 0.65
-	_lbl_bleed.offset_top = 84
-	_lbl_bleed.visible = false
-	root.add_child(_lbl_bleed)
-
-	# Center Crosshair & X Hit Marker
+	# --- CENTER CROSSHAIR & HIT MARKER ---
 	_crosshair = Control.new()
 	_crosshair.anchor_left = 0.5; _crosshair.anchor_right = 0.5
 	_crosshair.anchor_top = 0.5; _crosshair.anchor_bottom = 0.5
 	_crosshair.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(_crosshair)
 	for rect_def in [
-		[Vector2(-12, -1.2), Vector2(7, 2.4)],
-		[Vector2(5, -1.2), Vector2(7, 2.4)],
-		[Vector2(-1.2, -12), Vector2(2.4, 7)],
-		[Vector2(-1.2, 5), Vector2(2.4, 7)]
+		[Vector2(-11, -1.0), Vector2(6, 2.0)],
+		[Vector2(5, -1.0), Vector2(6, 2.0)],
+		[Vector2(-1.0, -11), Vector2(2.0, 6)],
+		[Vector2(-1.0, 5), Vector2(2.0, 6)]
 	]:
 		var cr := ColorRect.new()
 		cr.position = rect_def[0]
 		cr.size = rect_def[1]
-		cr.color = Color(1, 1, 1, 0.94)
+		cr.color = Color(1, 1, 1, 0.92)
 		cr.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_crosshair.add_child(cr)
 
@@ -265,315 +324,258 @@ func _build_ui() -> void:
 	_crosshair.add_child(_hit_marker)
 	for rot_deg in [45.0, -45.0]:
 		var hm := ColorRect.new()
-		hm.size = Vector2(18, 2.6)
-		hm.position = Vector2(-9, -1.3)
-		hm.pivot_offset = Vector2(9, 1.3)
+		hm.size = Vector2(16, 2.4)
+		hm.position = Vector2(-8, -1.2)
+		hm.pivot_offset = Vector2(8, 1.2)
 		hm.rotation_degrees = rot_deg
 		hm.color = Color(1.0, 0.25, 0.2, 0.95)
 		hm.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_hit_marker.add_child(hm)
 
-	# Reload progress bar below crosshair
-	_reload_bar = UITheme.make_bar(Color(0.08, 0.10, 0.14, 0.85), UITheme.GOLD, 7.0)
+	_reload_bar = UITheme.make_bar(Color(0.06, 0.08, 0.12, 0.78), UITheme.GOLD, 5.0)
 	_reload_bar.anchor_left = 0.44; _reload_bar.anchor_right = 0.56
-	_reload_bar.anchor_top = 0.55; _reload_bar.anchor_bottom = 0.55
-	_reload_bar.offset_bottom = 7
+	_reload_bar.anchor_top = 0.545; _reload_bar.anchor_bottom = 0.545
+	_reload_bar.offset_bottom = 5
 	_reload_bar.min_value = 0.0; _reload_bar.max_value = 100.0
 	_reload_bar.visible = false
+	_reload_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(_reload_bar)
 
-	# Context prompt
-	_lbl_context = UITheme.make_label("", 17, UITheme.GOLD, HORIZONTAL_ALIGNMENT_CENTER)
-	_lbl_context.anchor_left = 0.26; _lbl_context.anchor_right = 0.74
-	_lbl_context.anchor_top = 0.68
-	root.add_child(_lbl_context)
-
-	# Vehicle Dashboard HUD
-	_veh_dash = PanelContainer.new()
-	_veh_dash.anchor_left = 0.36; _veh_dash.anchor_right = 0.64
-	_veh_dash.anchor_top = 1.0; _veh_dash.anchor_bottom = 1.0
-	_veh_dash.offset_top = -204; _veh_dash.offset_bottom = -124
-	_veh_dash.add_theme_stylebox_override("panel", UITheme.make_panel_style(UITheme.GLASS, Color(0.35, 0.82, 1.0, 0.4), 12, 1, 14, 6))
-	_veh_dash.visible = false
-	root.add_child(_veh_dash)
-	var vdv := VBoxContainer.new()
-	vdv.add_theme_constant_override("separation", 4)
-	_veh_dash.add_child(vdv)
-	_lbl_speed = UITheme.make_label("0 كم/س", 18, Color(0.55, 0.94, 1.0), HORIZONTAL_ALIGNMENT_CENTER)
-	vdv.add_child(_lbl_speed)
-	_veh_hp_bar = UITheme.make_bar(Color(0.08, 0.12, 0.16, 0.9), UITheme.EMERALD, 8.0)
-	_veh_hp_bar.min_value = 0; _veh_hp_bar.max_value = 100; _veh_hp_bar.value = 100
-	vdv.add_child(_veh_hp_bar)
-	_lbl_fuel = UITheme.make_label("الوقود: 100%", 11, UITheme.GOLD, HORIZONTAL_ALIGNMENT_CENTER)
-	vdv.add_child(_lbl_fuel)
-	_veh_fuel_bar = UITheme.make_bar(Color(0.08, 0.12, 0.16, 0.9), Color(0.96, 0.78, 0.22), 6.0)
-	_veh_fuel_bar.min_value = 0; _veh_fuel_bar.max_value = 100; _veh_fuel_bar.value = 100
-	vdv.add_child(_veh_fuel_bar)
-
-	# --- BOTTOM TACTICAL STATUS BAR ---
-	var stats_box := PanelContainer.new()
-	stats_box.anchor_left = 0.21; stats_box.anchor_right = 0.79
-	stats_box.anchor_top = 1.0; stats_box.anchor_bottom = 1.0
-	stats_box.offset_top = -66; stats_box.offset_bottom = -8
-	stats_box.add_theme_stylebox_override("panel", UITheme.make_panel_style(UITheme.GLASS, Color(1, 1, 1, 0.18), 14, 1, 14, 6))
-	root.add_child(stats_box)
-
-	var sv := VBoxContainer.new()
-	sv.add_theme_constant_override("separation", 4)
-	stats_box.add_child(sv)
+	# --- BOTTOM-CENTER SLIM STATUS BARS (ON-FOOT ONLY; HIDDEN IN VEHICLE) ---
+	_stats_box = PanelContainer.new()
+	_stats_box.anchor_left = 0.34; _stats_box.anchor_right = 0.66
+	_stats_box.anchor_top = 1.0; _stats_box.anchor_bottom = 1.0
+	_stats_box.offset_top = -34; _stats_box.offset_bottom = -8
+	_stats_box.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color(0.04, 0.06, 0.10, 0.52), Color(1, 1, 1, 0.18), 10, 1, 10, 4))
+	_stats_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(_stats_box)
 
 	var bars_row := HBoxContainer.new()
-	bars_row.add_theme_constant_override("separation", 12)
-	sv.add_child(bars_row)
+	bars_row.add_theme_constant_override("separation", 10)
+	bars_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_stats_box.add_child(bars_row)
 
-	var hp_col := VBoxContainer.new(); hp_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_lbl_hp = UITheme.make_label("الصحة: 100", 13, Color(0.45, 0.96, 0.55))
-	_hp_bar = UITheme.make_bar(Color(0.06, 0.08, 0.11, 0.9), Color(0.28, 0.88, 0.42), 8.0)
+	_lbl_hp = UITheme.make_label("100", 11, Color(0.45, 0.96, 0.55))
+	bars_row.add_child(_lbl_hp)
+	_hp_bar = UITheme.make_bar(Color(0.06, 0.08, 0.11, 0.8), Color(0.28, 0.88, 0.42), 7.0)
+	_hp_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_hp_bar.min_value = 0; _hp_bar.max_value = 100; _hp_bar.value = 100
-	hp_col.add_child(_lbl_hp); hp_col.add_child(_hp_bar)
-	bars_row.add_child(hp_col)
+	bars_row.add_child(_hp_bar)
 
-	var arm_col := VBoxContainer.new(); arm_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_lbl_armor = UITheme.make_label("الدرع: 50", 13, Color(0.45, 0.80, 1.0))
-	_armor_bar = UITheme.make_bar(Color(0.06, 0.08, 0.11, 0.9), UITheme.BLUE, 8.0)
+	_lbl_armor = UITheme.make_label("50", 11, Color(0.45, 0.82, 1.0))
+	bars_row.add_child(_lbl_armor)
+	_armor_bar = UITheme.make_bar(Color(0.06, 0.08, 0.11, 0.8), UITheme.BLUE, 7.0)
+	_armor_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_armor_bar.min_value = 0; _armor_bar.max_value = 100; _armor_bar.value = 50
-	arm_col.add_child(_lbl_armor); arm_col.add_child(_armor_bar)
-	bars_row.add_child(arm_col)
+	bars_row.add_child(_armor_bar)
 
-	var eng_col := VBoxContainer.new(); eng_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_lbl_energy = UITheme.make_label("الطاقة: 100", 13, Color(0.98, 0.84, 0.30))
-	_energy_bar = UITheme.make_bar(Color(0.06, 0.08, 0.11, 0.9), Color(0.96, 0.78, 0.22), 8.0)
+	_energy_bar = UITheme.make_bar(Color(0.06, 0.08, 0.11, 0.8), Color(0.96, 0.78, 0.22), 5.0)
+	_energy_bar.custom_minimum_size = Vector2(46, 5)
 	_energy_bar.min_value = 0; _energy_bar.max_value = 100; _energy_bar.value = 100
-	eng_col.add_child(_lbl_energy); eng_col.add_child(_energy_bar)
-	bars_row.add_child(eng_col)
+	bars_row.add_child(_energy_bar)
 
-	var ammo_col := VBoxContainer.new(); ammo_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_lbl_ammo = UITheme.make_label("30 / 150", 17, UITheme.GOLD, HORIZONTAL_ALIGNMENT_CENTER)
-	_lbl_weapon = UITheme.make_label("بندقية • قنابل: 3", 12, UITheme.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER)
-	_lbl_grenades = _lbl_weapon
-	ammo_col.add_child(_lbl_ammo); ammo_col.add_child(_lbl_weapon)
-	bars_row.add_child(ammo_col)
-
-	# --- QUICK WEAPON SLOTS BAR (1–5) ---
-	var slots_h := HBoxContainer.new()
-	slots_h.anchor_left = 0.28; slots_h.anchor_right = 0.72
-	slots_h.anchor_top = 1.0; slots_h.anchor_bottom = 1.0
-	slots_h.offset_top = -104; slots_h.offset_bottom = -70
-	slots_h.alignment = BoxContainer.ALIGNMENT_CENTER
-	slots_h.add_theme_constant_override("separation", 6)
-	root.add_child(slots_h)
-	_weapon_slot_btns.clear()
-	for wi in range(WeaponData.WEAPONS.size()):
-		var wb := Button.new()
-		wb.text = str(WeaponData.WEAPONS[wi]["name_ar"]).split(" ")[0]
-		wb.custom_minimum_size = Vector2(72, 32)
-		wb.add_theme_font_size_override("font_size", 12)
-		var widx := wi
-		wb.pressed.connect(func():
-			if player: player.equip_weapon(widx)
-		)
-		_weapon_slot_btns.append(wb)
-		slots_h.add_child(wb)
-
-	# --- ON-FOOT CIRCULAR TOUCH CONTROLS ---
+	# --- ON-FOOT CLEAN ICON CONTROLS (SFG2 STYLE) ---
 	_foot_group = Control.new()
 	_foot_group.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_foot_group.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(_foot_group)
 
-	# Dynamic Joystick base
-	_joy_base = Panel.new()
-	_joy_base.size = Vector2(146, 146)
-	_joy_base.anchor_top = 1.0; _joy_base.anchor_bottom = 1.0
-	_joy_base.offset_left = 34; _joy_base.offset_top = -182
-	var jb := StyleBoxFlat.new()
-	jb.bg_color = Color(0.08, 0.10, 0.14, 0.42)
-	jb.border_color = Color(1, 1, 1, 0.48)
-	jb.set_border_width_all(2)
-	jb.set_corner_radius_all(73)
-	_joy_base.add_theme_stylebox_override("panel", jb)
+	# Dynamic hollow Joystick (bottom-left)
+	_joy_base = JoystickVisual.new()
+	_place_fixed(_joy_base, 0.0, 1.0, 26.0, -152.0, _joy_size, _joy_size)
 	_joy_base.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_foot_group.add_child(_joy_base)
 
 	_joy_knob = Panel.new()
-	_joy_knob.size = Vector2(60, 60)
-	_joy_knob.position = Vector2(43, 43)
+	_joy_knob.size = Vector2(_knob_size, _knob_size)
+	_joy_knob.position = _knob_home
 	var jk := StyleBoxFlat.new()
-	jk.bg_color = Color(0.96, 0.78, 0.25, 0.85)
-	jk.set_corner_radius_all(30)
+	jk.bg_color = Color(1.0, 1.0, 1.0, 0.28)
+	jk.border_color = Color(1.0, 1.0, 1.0, 0.85)
+	jk.set_border_width_all(2)
+	jk.set_corner_radius_all(int(_knob_size * 0.5))
 	_joy_knob.add_theme_stylebox_override("panel", jk)
 	_joy_knob.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_joy_base.add_child(_joy_knob)
 
-	var btn_crouch := UITheme.make_round_touch_button("انحناء", Color(0.16, 0.20, 0.28, 0.82), 62, 13)
-	btn_crouch.anchor_top = 1.0; btn_crouch.anchor_bottom = 1.0
-	btn_crouch.offset_left = 194; btn_crouch.offset_top = -96
-	btn_crouch.pressed.connect(_on_crouch_pressed)
-	_foot_group.add_child(btn_crouch)
-
-	var btn_sprint := UITheme.make_round_touch_button("ركض", Color(0.14, 0.48, 0.38, 0.85), 62, 14)
-	btn_sprint.anchor_top = 1.0; btn_sprint.anchor_bottom = 1.0
-	btn_sprint.offset_left = 194; btn_sprint.offset_top = -170
+	# Clean small secondary icons near joystick edge (never overlapping!)
+	var btn_sprint := _make_icon_btn("sprint", 46.0, Color(0.75, 1.0, 0.88))
+	_place_fixed(btn_sprint, 0.0, 1.0, 166.0, -104.0, 46.0, 46.0)
 	btn_sprint.pressed.connect(_on_sprint_pressed)
 	_foot_group.add_child(btn_sprint)
 
-	_btn_bandage = UITheme.make_round_touch_button("علاج (2)", Color(0.12, 0.62, 0.42, 0.90), 58, 12)
-	_btn_bandage.anchor_top = 1.0; _btn_bandage.anchor_bottom = 1.0
-	_btn_bandage.offset_left = 196; _btn_bandage.offset_top = -238
-	_btn_bandage.pressed.connect(_on_bandage_pressed)
-	_foot_group.add_child(_btn_bandage)
-
-	var btn_bag := UITheme.make_round_touch_button("حقيبة", Color(0.42, 0.30, 0.68, 0.88), 54, 12)
-	btn_bag.anchor_top = 1.0; btn_bag.anchor_bottom = 1.0
-	btn_bag.offset_left = 34; btn_bag.offset_top = -246
+	var btn_bag := _make_icon_btn("bag", 44.0, Color(0.88, 0.80, 1.0))
+	_place_fixed(btn_bag, 0.0, 1.0, 26.0, -210.0, 44.0, 44.0)
 	btn_bag.pressed.connect(_on_bag_toggle)
 	_foot_group.add_child(btn_bag)
 
-	# Right circular action buttons
-	var btn_fire := UITheme.make_round_touch_button("إطلاق", Color(0.84, 0.20, 0.18, 0.90), 98, 20)
-	btn_fire.anchor_left = 1.0; btn_fire.anchor_right = 1.0
-	btn_fire.anchor_top = 1.0; btn_fire.anchor_bottom = 1.0
-	btn_fire.offset_left = -124; btn_fire.offset_top = -168
+	_btn_bandage = _make_icon_btn("bandage", 44.0, Color(0.45, 1.0, 0.65))
+	_btn_bandage.badge_text = "2"
+	_place_fixed(_btn_bandage, 0.0, 1.0, 80.0, -210.0, 44.0, 44.0)
+	_btn_bandage.pressed.connect(_on_bandage_pressed)
+	_foot_group.add_child(_btn_bandage)
+
+	# Right thumb arc (Fire, ADS, Reload, Jump, Crouch, Grenade) — strictly non-overlapping!
+	var btn_fire := _make_icon_btn("fire", 84.0, Color(1.0, 1.0, 1.0), Color(0.78, 0.16, 0.16, 0.56), Color(1.0, 0.88, 0.82, 0.90))
+	_place_fixed(btn_fire, 1.0, 1.0, -110.0, -124.0, 84.0, 84.0)
 	btn_fire.button_down.connect(_on_fire_down)
 	btn_fire.button_up.connect(_on_fire_up)
 	_foot_group.add_child(btn_fire)
 
-	var btn_ads := UITheme.make_round_touch_button("تصويب", Color(0.16, 0.44, 0.82, 0.88), 66, 13)
-	btn_ads.anchor_left = 1.0; btn_ads.anchor_right = 1.0
-	btn_ads.anchor_top = 1.0; btn_ads.anchor_bottom = 1.0
-	btn_ads.offset_left = -208; btn_ads.offset_top = -152
+	var btn_ads := _make_icon_btn("ads", 54.0, Color(0.72, 0.90, 1.0))
+	_place_fixed(btn_ads, 1.0, 1.0, -180.0, -106.0, 54.0, 54.0)
 	btn_ads.pressed.connect(_on_ads_pressed)
 	_foot_group.add_child(btn_ads)
 
-	var btn_reload := UITheme.make_round_touch_button("تعشيق", Color(0.18, 0.22, 0.30, 0.86), 62, 12)
-	btn_reload.anchor_left = 1.0; btn_reload.anchor_right = 1.0
-	btn_reload.anchor_top = 1.0; btn_reload.anchor_bottom = 1.0
-	btn_reload.offset_left = -204; btn_reload.offset_top = -78
+	var btn_reload := _make_icon_btn("reload", 50.0, Color(1.0, 0.95, 0.75))
+	_place_fixed(btn_reload, 1.0, 1.0, -162.0, -172.0, 50.0, 50.0)
 	btn_reload.pressed.connect(_on_reload_pressed)
 	_foot_group.add_child(btn_reload)
 
-	var btn_jump := UITheme.make_round_touch_button("قفز", Color(0.18, 0.22, 0.30, 0.86), 64, 15)
-	btn_jump.anchor_left = 1.0; btn_jump.anchor_right = 1.0
-	btn_jump.anchor_top = 1.0; btn_jump.anchor_bottom = 1.0
-	btn_jump.offset_left = -104; btn_jump.offset_top = -244
+	var btn_jump := _make_icon_btn("jump", 54.0, Color(1.0, 1.0, 1.0))
+	_place_fixed(btn_jump, 1.0, 1.0, -86.0, -196.0, 54.0, 54.0)
 	btn_jump.pressed.connect(_on_jump_pressed)
 	_foot_group.add_child(btn_jump)
 
-	var btn_grenade := UITheme.make_round_touch_button("قنبلة", Color(0.84, 0.42, 0.14, 0.88), 60, 13)
-	btn_grenade.anchor_left = 1.0; btn_grenade.anchor_right = 1.0
-	btn_grenade.anchor_top = 1.0; btn_grenade.anchor_bottom = 1.0
-	btn_grenade.offset_left = -196; btn_grenade.offset_top = -232
-	btn_grenade.pressed.connect(_on_grenade_pressed)
-	_foot_group.add_child(btn_grenade)
+	var btn_crouch := _make_icon_btn("crouch", 50.0, Color(0.88, 0.92, 1.0))
+	_place_fixed(btn_crouch, 1.0, 1.0, -238.0, -82.0, 50.0, 50.0)
+	btn_crouch.pressed.connect(_on_crouch_pressed)
+	_foot_group.add_child(btn_crouch)
 
-	var btn_switch := UITheme.make_round_touch_button("تبديل", Color(0.68, 0.50, 0.14, 0.88), 54, 12)
-	btn_switch.anchor_left = 1.0; btn_switch.anchor_right = 1.0
-	btn_switch.anchor_top = 1.0; btn_switch.anchor_bottom = 1.0
-	btn_switch.offset_left = -270; btn_switch.offset_top = -190
-	btn_switch.pressed.connect(_on_switch_pressed)
-	_foot_group.add_child(btn_switch)
+	_btn_grenade = _make_icon_btn("grenade", 48.0, Color(1.0, 0.76, 0.36))
+	_btn_grenade.badge_text = "3"
+	_place_fixed(_btn_grenade, 1.0, 1.0, -222.0, -152.0, 48.0, 48.0)
+	_btn_grenade.pressed.connect(_on_grenade_pressed)
+	_foot_group.add_child(_btn_grenade)
 
-	var btn_lean_l := UITheme.make_round_touch_button("ميل ◁", Color(0.20, 0.28, 0.40, 0.84), 50, 11)
-	btn_lean_l.anchor_left = 1.0; btn_lean_l.anchor_right = 1.0
-	btn_lean_l.anchor_top = 1.0; btn_lean_l.anchor_bottom = 1.0
-	btn_lean_l.offset_left = -278; btn_lean_l.offset_top = -126
-	btn_lean_l.pressed.connect(_on_lean_left_pressed)
-	_foot_group.add_child(btn_lean_l)
-
-	var btn_lean_r := UITheme.make_round_touch_button("ميل ▷", Color(0.20, 0.28, 0.40, 0.84), 50, 11)
-	btn_lean_r.anchor_left = 1.0; btn_lean_r.anchor_right = 1.0
-	btn_lean_r.anchor_top = 1.0; btn_lean_r.anchor_bottom = 1.0
-	btn_lean_r.offset_left = -278; btn_lean_r.offset_top = -68
-	btn_lean_r.pressed.connect(_on_lean_right_pressed)
-	_foot_group.add_child(btn_lean_r)
-
-	# Context interaction buttons
-	_btn_enter = _mk_context_btn("ركوب السيارة", UITheme.EMERALD, _on_vehicle_interact)
+	# --- CONTEXT ICON BUTTONS (car door / open door / bomb) ---
+	_btn_enter = _make_icon_btn("car_enter", 62.0, Color(1.0, 0.92, 0.42), Color(0.06, 0.16, 0.10, 0.72), Color(0.42, 0.98, 0.56, 0.95))
+	_place_fixed(_btn_enter, 1.0, 1.0, -90.0, -270.0, 62.0, 62.0)
+	_btn_enter.visible = false
+	_btn_enter.pressed.connect(_on_vehicle_interact)
 	root.add_child(_btn_enter)
-	_btn_door = _mk_context_btn("فتح / إغلاق الباب", UITheme.ORANGE, _on_door_interact)
+
+	_btn_door = _make_icon_btn("door", 56.0, Color(1.0, 0.85, 0.45), Color(0.14, 0.10, 0.05, 0.68), Color(1.0, 0.72, 0.28, 0.92))
+	_place_fixed(_btn_door, 1.0, 1.0, -86.0, -264.0, 56.0, 56.0)
+	_btn_door.visible = false
+	_btn_door.pressed.connect(_on_door_interact)
 	root.add_child(_btn_door)
-	_btn_bomb = _mk_context_btn("زرع / إبطال القنبلة", UITheme.CRIMSON, _on_bomb_interact)
+
+	_btn_bomb = _make_icon_btn("bomb", 58.0, Color(1.0, 0.45, 0.40), Color(0.20, 0.06, 0.06, 0.75), Color(1.0, 0.35, 0.30, 0.95))
+	_place_fixed(_btn_bomb, 1.0, 1.0, -88.0, -266.0, 58.0, 58.0)
+	_btn_bomb.visible = false
+	_btn_bomb.pressed.connect(_on_bomb_interact)
 	root.add_child(_btn_bomb)
 
-	# --- VEHICLE CONTROLS ---
+	# --- VEHICLE DASHBOARD (ultra slim, bottom-center) ---
+	_veh_dash = PanelContainer.new()
+	_veh_dash.anchor_left = 0.36; _veh_dash.anchor_right = 0.64
+	_veh_dash.anchor_top = 1.0; _veh_dash.anchor_bottom = 1.0
+	_veh_dash.offset_top = -54; _veh_dash.offset_bottom = -8
+	_veh_dash.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color(0.04, 0.07, 0.11, 0.62), Color(0.42, 0.86, 1.0, 0.42), 12, 1, 12, 4))
+	_veh_dash.visible = false
+	_veh_dash.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(_veh_dash)
+	var vdv := VBoxContainer.new()
+	vdv.add_theme_constant_override("separation", 3)
+	_veh_dash.add_child(vdv)
+	_lbl_speed = UITheme.make_label("0 km/h", 14, Color(0.62, 0.96, 1.0), HORIZONTAL_ALIGNMENT_CENTER)
+	vdv.add_child(_lbl_speed)
+	var vbars := HBoxContainer.new()
+	vbars.add_theme_constant_override("separation", 8)
+	vdv.add_child(vbars)
+	_veh_hp_bar = UITheme.make_bar(Color(0.06, 0.10, 0.14, 0.85), UITheme.EMERALD, 6.0)
+	_veh_hp_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_veh_hp_bar.min_value = 0; _veh_hp_bar.max_value = 100; _veh_hp_bar.value = 100
+	vbars.add_child(_veh_hp_bar)
+	_veh_fuel_bar = UITheme.make_bar(Color(0.06, 0.10, 0.14, 0.85), Color(0.96, 0.78, 0.22), 6.0)
+	_veh_fuel_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_veh_fuel_bar.min_value = 0; _veh_fuel_bar.max_value = 100; _veh_fuel_bar.value = 100
+	vbars.add_child(_veh_fuel_bar)
+
+	# --- VEHICLE CONTROLS (CLEAN ICON-ONLY + STEERING WHEEL OPTION) ---
 	_veh_group = Control.new()
 	_veh_group.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_veh_group.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_veh_group.visible = false
 	root.add_child(_veh_group)
 
-	var v_left := UITheme.make_round_touch_button("◀", Color(0.14, 0.18, 0.26, 0.88), 80, 26)
-	v_left.anchor_top = 1.0; v_left.anchor_bottom = 1.0
-	v_left.offset_left = 30; v_left.offset_top = -132
+	# Left: Arrow steering buttons
+	_steer_arrows_group = Control.new()
+	_steer_arrows_group.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_steer_arrows_group.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_veh_group.add_child(_steer_arrows_group)
+
+	var v_left := _make_icon_btn("steer_left", 72.0, Color(1, 1, 1, 0.95), Color(0.06, 0.08, 0.12, 0.56))
+	_place_fixed(v_left, 0.0, 1.0, 26.0, -104.0, 72.0, 72.0)
 	v_left.button_down.connect(_on_steer_left_down)
 	v_left.button_up.connect(_on_steer_release)
-	_veh_group.add_child(v_left)
+	_steer_arrows_group.add_child(v_left)
 
-	var v_right := UITheme.make_round_touch_button("▶", Color(0.14, 0.18, 0.26, 0.88), 80, 26)
-	v_right.anchor_top = 1.0; v_right.anchor_bottom = 1.0
-	v_right.offset_left = 128; v_right.offset_top = -132
+	var v_right := _make_icon_btn("steer_right", 72.0, Color(1, 1, 1, 0.95), Color(0.06, 0.08, 0.12, 0.56))
+	_place_fixed(v_right, 0.0, 1.0, 114.0, -104.0, 72.0, 72.0)
 	v_right.button_down.connect(_on_steer_right_down)
 	v_right.button_up.connect(_on_steer_release)
-	_veh_group.add_child(v_right)
+	_steer_arrows_group.add_child(v_right)
 
-	var v_gas := UITheme.make_round_touch_button("بنزين", UITheme.EMERALD, 88, 17)
-	v_gas.anchor_left = 1.0; v_gas.anchor_right = 1.0
-	v_gas.anchor_top = 1.0; v_gas.anchor_bottom = 1.0
-	v_gas.offset_left = -114; v_gas.offset_top = -196
+	# Left: Interactive draggable Steering Wheel
+	_steer_wheel = SteeringWheelControl.new()
+	_place_fixed(_steer_wheel, 0.0, 1.0, 24.0, -168.0, 146.0, 146.0)
+	_steer_wheel.steer_changed.connect(_on_wheel_steer_changed)
+	_veh_group.add_child(_steer_wheel)
+
+	# Top-right vehicle icons: Exit Door + Camera Lens toggle (Exterior <-> Interior)
+	var v_exit := _make_icon_btn("car_exit", 52.0, Color(1.0, 0.72, 0.36), Color(0.16, 0.08, 0.04, 0.65), Color(1.0, 0.62, 0.22, 0.90))
+	_place_fixed(v_exit, 1.0, 0.0, -64.0, 118.0, 52.0, 52.0)
+	v_exit.pressed.connect(_on_vehicle_interact)
+	_veh_group.add_child(v_exit)
+
+	_veh_cam_btn = _make_icon_btn("camera", 50.0, Color(0.66, 0.92, 1.0), Color(0.05, 0.10, 0.16, 0.62), Color(0.45, 0.85, 1.0, 0.85))
+	_place_fixed(_veh_cam_btn, 1.0, 0.0, -124.0, 118.0, 50.0, 50.0)
+	_veh_cam_btn.pressed.connect(_on_vehicle_cam_toggle)
+	_veh_group.add_child(_veh_cam_btn)
+
+	# Bottom-right driving pedals & utility icons (strictly spaced!)
+	var v_gas := _make_icon_btn("gas", 80.0, Color(0.46, 1.0, 0.64), Color(0.06, 0.18, 0.10, 0.62), Color(0.35, 0.95, 0.56, 0.88))
+	_place_fixed(v_gas, 1.0, 1.0, -104.0, -148.0, 80.0, 80.0)
 	v_gas.button_down.connect(_on_gas_down)
 	v_gas.button_up.connect(_on_throttle_release)
 	_veh_group.add_child(v_gas)
 
-	var v_brk := UITheme.make_round_touch_button("فرامل", UITheme.CRIMSON, 76, 15)
-	v_brk.anchor_left = 1.0; v_brk.anchor_right = 1.0
-	v_brk.anchor_top = 1.0; v_brk.anchor_bottom = 1.0
-	v_brk.offset_left = -108; v_brk.offset_top = -98
+	var v_brk := _make_icon_btn("brake", 66.0, Color(1.0, 0.45, 0.42), Color(0.20, 0.06, 0.06, 0.62), Color(1.0, 0.36, 0.34, 0.88))
+	_place_fixed(v_brk, 1.0, 1.0, -182.0, -94.0, 66.0, 66.0)
 	v_brk.button_down.connect(_on_brake_down)
 	v_brk.button_up.connect(_on_throttle_release)
 	_veh_group.add_child(v_brk)
 
-	var v_exit := UITheme.make_round_touch_button("خروج", UITheme.ORANGE, 66, 14)
-	v_exit.anchor_left = 1.0; v_exit.anchor_right = 1.0
-	v_exit.anchor_top = 1.0; v_exit.anchor_bottom = 1.0
-	v_exit.offset_left = -198; v_exit.offset_top = -104
-	v_exit.pressed.connect(_on_vehicle_interact)
-	_veh_group.add_child(v_exit)
+	_veh_reverse_btn = _make_icon_btn("reverse", 50.0, Color(0.86, 0.72, 1.0))
+	_place_fixed(_veh_reverse_btn, 1.0, 1.0, -86.0, -60.0, 50.0, 50.0)
+	_veh_reverse_btn.pressed.connect(_on_reverse_toggle_pressed)
+	_veh_group.add_child(_veh_reverse_btn)
 
-	var v_seat := UITheme.make_round_touch_button("مقعد", UITheme.BLUE, 66, 14)
-	v_seat.anchor_left = 1.0; v_seat.anchor_right = 1.0
-	v_seat.anchor_top = 1.0; v_seat.anchor_bottom = 1.0
-	v_seat.offset_left = -198; v_seat.offset_top = -182
-	v_seat.pressed.connect(_on_seat_switch)
-	_veh_group.add_child(v_seat)
-
-	_vehicle_reverse_btn = UITheme.make_round_touch_button("رجوع", Color(0.42, 0.30, 0.66, 0.90), 66, 13)
-	_vehicle_reverse_btn.anchor_left = 1.0; _vehicle_reverse_btn.anchor_right = 1.0
-	_vehicle_reverse_btn.anchor_top = 1.0; _vehicle_reverse_btn.anchor_bottom = 1.0
-	_vehicle_reverse_btn.offset_left = -198; _vehicle_reverse_btn.offset_top = -42
-	_vehicle_reverse_btn.pressed.connect(_on_reverse_toggle_pressed)
-	_veh_group.add_child(_vehicle_reverse_btn)
-
-	var v_horn := UITheme.make_round_touch_button("بوق", UITheme.SLATE, 56, 13)
-	v_horn.anchor_left = 0.5; v_horn.anchor_right = 0.5
-	v_horn.anchor_top = 1.0; v_horn.anchor_bottom = 1.0
-	v_horn.offset_left = -28; v_horn.offset_top = -268
-	v_horn.pressed.connect(_on_horn_pressed)
-	_veh_group.add_child(v_horn)
-
-	var v_turbo := UITheme.make_round_touch_button("نيترو", Color(0.16, 0.58, 0.96, 0.90), 66, 13)
-	v_turbo.anchor_left = 1.0; v_turbo.anchor_right = 1.0
-	v_turbo.anchor_top = 1.0; v_turbo.anchor_bottom = 1.0
-	v_turbo.offset_left = -274; v_turbo.offset_top = -190
+	var v_turbo := _make_icon_btn("nitro", 52.0, Color(0.40, 0.86, 1.0))
+	_place_fixed(v_turbo, 1.0, 1.0, -172.0, -162.0, 52.0, 52.0)
 	v_turbo.button_down.connect(_on_turbo_down)
 	v_turbo.button_up.connect(_on_turbo_up)
 	_veh_group.add_child(v_turbo)
 
-	var v_repair := UITheme.make_round_touch_button("إصلاح", Color(0.14, 0.64, 0.44, 0.90), 60, 12)
-	v_repair.anchor_left = 1.0; v_repair.anchor_right = 1.0
-	v_repair.anchor_top = 1.0; v_repair.anchor_bottom = 1.0
-	v_repair.offset_left = -272; v_repair.offset_top = -112
+	var v_seat := _make_icon_btn("seat", 46.0, Color(0.85, 0.92, 1.0))
+	_place_fixed(v_seat, 1.0, 1.0, -242.0, -104.0, 46.0, 46.0)
+	v_seat.pressed.connect(_on_seat_switch)
+	_veh_group.add_child(v_seat)
+
+	var v_horn := _make_icon_btn("horn", 46.0, Color(1.0, 0.92, 0.50))
+	_place_fixed(v_horn, 1.0, 1.0, -234.0, -160.0, 46.0, 46.0)
+	v_horn.pressed.connect(_on_horn_pressed)
+	_veh_group.add_child(v_horn)
+
+	var v_repair := _make_icon_btn("repair", 46.0, Color(0.45, 1.0, 0.72))
+	_place_fixed(v_repair, 1.0, 1.0, -86.0, -206.0, 46.0, 46.0)
 	v_repair.pressed.connect(_on_repair_pressed)
 	_veh_group.add_child(v_repair)
+
+	# --- RADIAL WEAPON WHEEL OVERLAY (opened from top-right weapon icon) ---
+	_build_weapon_wheel(root)
 
 	# --- TACTICAL BACKPACK PANEL ---
 	_bag_panel = PanelContainer.new()
@@ -585,7 +587,7 @@ func _build_ui() -> void:
 	var bv := VBoxContainer.new()
 	bv.add_theme_constant_override("separation", 6)
 	_bag_panel.add_child(bv)
-	bv.add_child(UITheme.make_label("الحقيبة التكتيكية والأدوات", 15, UITheme.GOLD, HORIZONTAL_ALIGNMENT_CENTER))
+	bv.add_child(UITheme.make_label("الحقيبة التكتيكية", 15, UITheme.GOLD, HORIZONTAL_ALIGNMENT_CENTER))
 	_lbl_survival = UITheme.make_label("الماء 100%  •  الطعام 100%", 11, UITheme.TEXT_MAIN, HORIZONTAL_ALIGNMENT_CENTER)
 	bv.add_child(_lbl_survival)
 	_hydration_bar = ProgressBar.new()
@@ -603,13 +605,13 @@ func _build_ui() -> void:
 	_hydration_bar.visible = survival_ui_enabled
 	_hunger_bar.visible = survival_ui_enabled
 	for item_def in [
-		["medkit", "حقيبة إسعاف (+65 صحة)", UITheme.EMERALD],
+		["medkit", "حقيبة إسعاف (+65)", UITheme.EMERALD],
 		["bandage", "ضمادة (توقف النزيف)", Color(0.18, 0.68, 0.46)],
-		["drink", "مشروب طاقة (+60 طاقة)", UITheme.GOLD_DARK],
-		["water", "زجاجة ماء (+55 ترطيب)", UITheme.BLUE],
-		["ration", "وجبة ميدانية (+50 تغذية)", Color(0.66, 0.42, 0.22)],
-		["grenade", "قنبلة يدوية (ضرر انفجاري)", UITheme.CRIMSON],
-		["smoke", "قنبلة دخان (تغطية)", UITheme.SLATE],
+		["drink", "مشروب طاقة (+60)", UITheme.GOLD_DARK],
+		["water", "زجاجة ماء (+55)", UITheme.BLUE],
+		["ration", "وجبة ميدانية (+50)", Color(0.66, 0.42, 0.22)],
+		["grenade", "قنبلة يدوية", UITheme.CRIMSON],
+		["smoke", "قنبلة دخان", UITheme.SLATE],
 		["repair", "إصلاح ووقود مركبة", UITheme.BLUE],
 	]:
 		var b_item := Button.new()
@@ -632,9 +634,9 @@ func _build_ui() -> void:
 
 	# --- PAUSE + IN-MATCH SETTINGS PANEL ---
 	_pause_panel = PanelContainer.new()
-	_pause_panel.anchor_left = 0.30; _pause_panel.anchor_right = 0.70
-	_pause_panel.anchor_top = 0.14; _pause_panel.anchor_bottom = 0.86
-	_pause_panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(UITheme.SURFACE, Color(0.96, 0.75, 0.22, 0.45), 18, 2, 22, 18))
+	_pause_panel.anchor_left = 0.28; _pause_panel.anchor_right = 0.72
+	_pause_panel.anchor_top = 0.12; _pause_panel.anchor_bottom = 0.88
+	_pause_panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(UITheme.SURFACE, Color(0.96, 0.75, 0.22, 0.45), 18, 2, 22, 16))
 	_pause_panel.visible = false
 	root.add_child(_pause_panel)
 
@@ -646,11 +648,19 @@ func _build_ui() -> void:
 	var pv := VBoxContainer.new()
 	pv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	pv.alignment = BoxContainer.ALIGNMENT_CENTER
-	pv.add_theme_constant_override("separation", 10)
+	pv.add_theme_constant_override("separation", 9)
 	pause_scroll.add_child(pv)
-	pv.add_child(UITheme.make_label("الإيقاف المؤقت والإعدادات", 24, UITheme.GOLD, HORIZONTAL_ALIGNMENT_CENTER))
-	_pause_stats_lbl = UITheme.make_label("إصابات الرأس: 0", 14, Color(0.65, 0.92, 1.0), HORIZONTAL_ALIGNMENT_CENTER)
+	pv.add_child(UITheme.make_label("الإيقاف المؤقت والإعدادات", 22, UITheme.GOLD, HORIZONTAL_ALIGNMENT_CENTER))
+	_pause_stats_lbl = UITheme.make_label("", 13, Color(0.65, 0.92, 1.0), HORIZONTAL_ALIGNMENT_CENTER)
 	pv.add_child(_pause_stats_lbl)
+
+	# Vehicle Steering Mode Toggle right inside Settings!
+	_settings_steer_btn = Button.new()
+	_settings_steer_btn.custom_minimum_size = Vector2(0, 42)
+	UITheme.style_button(_settings_steer_btn, UITheme.BLUE)
+	_settings_steer_btn.pressed.connect(_on_toggle_steering_mode)
+	pv.add_child(_settings_steer_btn)
+	_update_steer_setting_label()
 
 	var sens_lbl := UITheme.make_label("الحساسية: %d%%" % int(roundf((GameState.look_sensitivity / 0.010) * 100.0)), 14)
 	pv.add_child(sens_lbl)
@@ -709,17 +719,17 @@ func _build_ui() -> void:
 	cb_fps.toggled.connect(_on_toggle_fps)
 	pv.add_child(cb_fps)
 
-	var btn_res := Button.new(); btn_res.text = "متابعة اللعب"; btn_res.custom_minimum_size = Vector2(0, 44)
+	var btn_res := Button.new(); btn_res.text = "متابعة اللعب"; btn_res.custom_minimum_size = Vector2(0, 42)
 	UITheme.style_button(btn_res, UITheme.EMERALD)
 	btn_res.pressed.connect(_on_resume_pressed)
 	pv.add_child(btn_res)
 
-	var btn_restart := Button.new(); btn_restart.text = "إعادة الجولة"; btn_restart.custom_minimum_size = Vector2(0, 42)
+	var btn_restart := Button.new(); btn_restart.text = "إعادة الجولة"; btn_restart.custom_minimum_size = Vector2(0, 40)
 	UITheme.style_button(btn_restart, UITheme.BLUE)
 	btn_restart.pressed.connect(_on_play_again)
 	pv.add_child(btn_restart)
 
-	var btn_quit := Button.new(); btn_quit.text = "العودة للقائمة الرئيسية"; btn_quit.custom_minimum_size = Vector2(0, 42)
+	var btn_quit := Button.new(); btn_quit.text = "العودة للقائمة الرئيسية"; btn_quit.custom_minimum_size = Vector2(0, 40)
 	UITheme.style_button(btn_quit, UITheme.CRIMSON)
 	btn_quit.pressed.connect(_on_quit_to_menu)
 	pv.add_child(btn_quit)
@@ -746,38 +756,90 @@ func _build_ui() -> void:
 	btn_menu.pressed.connect(_on_quit_to_menu)
 	ev.add_child(btn_menu)
 
-	# --- MONEY PILL (beside radar, zero overlap) ---
-	var money_panel := PanelContainer.new()
-	money_panel.position = Vector2(142, 14)
-	money_panel.size = Vector2(130, 38)
-	money_panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color(0.06, 0.10, 0.08, 0.90), Color(0.98, 0.82, 0.24), 10, 2, 8, 4))
-	root.add_child(money_panel)
-	_money_label = UITheme.make_label("$250", 17, Color(0.98, 0.88, 0.30), HORIZONTAL_ALIGNMENT_CENTER)
-	_money_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	money_panel.add_child(_money_label)
-
-	# --- SHOP BUTTON (under money pill; turns green when near Shop Hub) ---
-	_btn_shop_open = Button.new()
-	_btn_shop_open.text = "المتجر والعمال"
-	_btn_shop_open.position = Vector2(142, 58)
-	_btn_shop_open.size = Vector2(130, 40)
-	_btn_shop_open.add_theme_font_size_override("font_size", 13)
-	UITheme.style_button(_btn_shop_open, Color(0.86, 0.60, 0.14))
-	_btn_shop_open.pressed.connect(_on_shop_toggle)
-	root.add_child(_btn_shop_open)
-
-	# --- TOAST NOTIFICATION ---
-	_toast_label = UITheme.make_label("", 17, Color(1.0, 0.92, 0.38), HORIZONTAL_ALIGNMENT_CENTER)
-	_toast_label.anchor_left = 0.26
-	_toast_label.anchor_right = 0.74
-	_toast_label.anchor_top = 0.145
-	_toast_label.anchor_bottom = 0.205
-	_toast_label.add_theme_color_override("font_outline_color", Color(0.05, 0.05, 0.08))
-	_toast_label.add_theme_constant_override("outline_size", 6)
-	_toast_label.visible = false
-	root.add_child(_toast_label)
-
 	_build_shop_panel(root)
+
+func _build_weapon_wheel(root: Control) -> void:
+	_weapon_wheel = Control.new()
+	_weapon_wheel.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_weapon_wheel.visible = false
+	root.add_child(_weapon_wheel)
+
+	var dimmer := ColorRect.new()
+	dimmer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dimmer.color = Color(0.02, 0.04, 0.07, 0.50)
+	dimmer.mouse_filter = Control.MOUSE_FILTER_STOP
+	dimmer.gui_input.connect(_on_weapon_wheel_dim_input)
+	_weapon_wheel.add_child(dimmer)
+
+	var ring := WeaponWheelRing.new()
+	_place_fixed(ring, 0.5, 0.5, -138.0, -138.0, 276.0, 276.0)
+	ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_weapon_wheel.add_child(ring)
+
+	var btn_center_close := _make_icon_btn("close", 52.0, Color(1, 1, 1, 0.92), Color(0.14, 0.08, 0.08, 0.80), Color(1, 1, 1, 0.55))
+	_place_fixed(btn_center_close, 0.5, 0.5, -26.0, -26.0, 52.0, 52.0)
+	btn_center_close.pressed.connect(func(): _weapon_wheel.visible = false)
+	_weapon_wheel.add_child(btn_center_close)
+
+	_wheel_weapon_btns.clear()
+	var total := WeaponData.WEAPONS.size()
+	var radius := 98.0
+	for i in range(total):
+		var angle := -PI * 0.5 + (TAU * float(i) / float(maxi(1, total)))
+		var cx := cos(angle) * radius
+		var cy := sin(angle) * radius
+		var wid: String = str(WeaponData.WEAPONS[i].get("id", "pistol"))
+		var b := _make_icon_btn("w_" + wid, 66.0, Color(1, 1, 1, 0.96), Color(0.06, 0.09, 0.14, 0.82), Color(1, 1, 1, 0.65))
+		_place_fixed(b, 0.5, 0.5, cx - 33.0, cy - 33.0, 66.0, 66.0)
+		b.pressed.connect(_on_wheel_weapon_picked.bind(i))
+		_wheel_weapon_btns.append(b)
+		_weapon_wheel.add_child(b)
+
+func _on_weapon_wheel_dim_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed:
+		_weapon_wheel.visible = false
+	elif event is InputEventScreenTouch and event.pressed:
+		_weapon_wheel.visible = false
+
+func _on_weapon_wheel_toggle() -> void:
+	if _weapon_wheel == null:
+		return
+	var show_w := not _weapon_wheel.visible
+	_weapon_wheel.visible = show_w
+	if show_w:
+		_refresh_weapon_wheel()
+
+func _refresh_weapon_wheel() -> void:
+	for i in range(_wheel_weapon_btns.size()):
+		var b: HudIconButton = _wheel_weapon_btns[i]
+		var owned := GameState.has_weapon(i)
+		var is_cur := (i == _current_weapon_idx)
+		if is_cur:
+			b.bg_color = Color(0.76, 0.56, 0.12, 0.86)
+			b.ring_color = Color(1.0, 0.92, 0.36, 1.0)
+			b.icon_color = Color(1.0, 1.0, 1.0, 1.0)
+			b.badge_text = ""
+		elif owned:
+			b.bg_color = Color(0.08, 0.12, 0.18, 0.82)
+			b.ring_color = Color(0.85, 0.92, 1.0, 0.72)
+			b.icon_color = Color(1.0, 1.0, 1.0, 0.95)
+			b.badge_text = ""
+		else:
+			var price: int = int(WeaponData.WEAPONS[i].get("price", 0))
+			b.bg_color = Color(0.05, 0.06, 0.09, 0.58)
+			b.ring_color = Color(1.0, 0.72, 0.25, 0.45)
+			b.icon_color = Color(0.65, 0.68, 0.75, 0.60)
+			b.badge_text = "$%d" % price
+		b.queue_redraw()
+
+func _on_wheel_weapon_picked(w_idx: int) -> void:
+	if GameState.has_weapon(w_idx):
+		if player:
+			player.equip_weapon(w_idx)
+		_weapon_wheel.visible = false
+	else:
+		_weapon_wheel.visible = false
+		_on_shop_toggle()
 
 func _build_shop_panel(root: Control) -> void:
 	_shop_panel = PanelContainer.new()
@@ -884,33 +946,47 @@ func _build_sniper_scope() -> Control:
 	c.add_child(vline)
 	return c
 
-func _mk_context_btn(txt: String, col: Color, cb: Callable) -> Button:
-	var b := Button.new()
-	b.text = txt
-	b.anchor_left = 0.5; b.anchor_right = 0.5
-	b.anchor_top = 0.77; b.anchor_bottom = 0.77
-	b.offset_left = -98; b.offset_right = 98
-	b.offset_top = -24; b.offset_bottom = 24
-	b.visible = false
-	UITheme.style_button(b, col, Color(1, 1, 1, 0.45), 14, 2)
-	b.pressed.connect(cb)
-	return b
+func _update_steer_setting_label() -> void:
+	if _settings_steer_btn:
+		_settings_steer_btn.text = "تحكم القيادة: سكان دائري" if GameState.vehicle_steering_mode == 1 else "تحكم القيادة: أزرار ◀ ▶"
 
-func _apply_control_opacity() -> void:
+func _apply_settings_live() -> void:
 	if _foot_group:
 		_foot_group.modulate.a = GameState.button_opacity
 	if _veh_group:
 		_veh_group.modulate.a = GameState.button_opacity
 	if _lbl_fps:
 		_lbl_fps.visible = GameState.show_fps
+	var use_wheel := (GameState.vehicle_steering_mode == 1)
+	if _steer_wheel:
+		_steer_wheel.visible = use_wheel
+	if _steer_arrows_group:
+		_steer_arrows_group.visible = not use_wheel
+	_update_steer_setting_label()
 
 # --- CALLBACKS ---
+func _on_toggle_steering_mode() -> void:
+	GameState.vehicle_steering_mode = 1 if GameState.vehicle_steering_mode == 0 else 0
+	GameState.save_settings()
+	_apply_settings_live()
+
+func _on_wheel_steer_changed(val: float) -> void:
+	if player:
+		player.vehicle_steer = val
+
+func _on_vehicle_cam_toggle() -> void:
+	if player:
+		player.toggle_vehicle_camera()
+		if _veh_cam_btn:
+			_veh_cam_btn.badge_text = "IN" if GameState.vehicle_camera_mode == 1 else "OUT"
+			_veh_cam_btn.queue_redraw()
+
 func _on_pause_pressed() -> void:
 	var will_pause := not _pause_panel.visible
 	_pause_panel.visible = will_pause
 	get_tree().paused = will_pause
 	if _pause_stats_lbl and will_pause:
-		_pause_stats_lbl.text = "القتلى: %d  |  الوفيات: %d  |  رأس: %d  |  تخفي: %d" % [GameState.match_kills, GameState.match_deaths, GameState.match_headshots, GameState.match_stealth_kills]
+		_pause_stats_lbl.text = "القتلى: %d  |  الوفيات: %d  |  رأس: %d" % [GameState.match_kills, GameState.match_deaths, GameState.match_headshots]
 	if player and will_pause:
 		player.set_firing(false)
 
@@ -968,9 +1044,6 @@ func _on_reload_pressed() -> void:
 func _on_jump_pressed() -> void:
 	if player: player.jump()
 
-func _on_switch_pressed() -> void:
-	if player: player.next_weapon()
-
 func _on_grenade_pressed() -> void:
 	if player: player.throw_grenade()
 
@@ -982,12 +1055,6 @@ func _on_crouch_pressed() -> void:
 
 func _on_bandage_pressed() -> void:
 	if player: player.use_bandage()
-
-func _on_lean_left_pressed() -> void:
-	if player: player.toggle_lean_left()
-
-func _on_lean_right_pressed() -> void:
-	if player: player.toggle_lean_right()
 
 func _on_vehicle_interact() -> void:
 	if player: player.interact_vehicle()
@@ -1022,16 +1089,27 @@ func _on_seat_switch() -> void:
 func _on_reverse_toggle_pressed() -> void:
 	if player:
 		player.toggle_vehicle_reverse()
-		if _vehicle_reverse_btn:
-			_vehicle_reverse_btn.text = "رجوع ✓" if player.vehicle_reverse_mode else "رجوع"
+		if _veh_reverse_btn:
+			_veh_reverse_btn.ring_color = Color(0.98, 0.82, 0.25, 0.95) if player.vehicle_reverse_mode else Color(1, 1, 1, 0.62)
+			_veh_reverse_btn.queue_redraw()
 
 func _on_horn_pressed() -> void:
 	if player: player.honk_vehicle()
 
+func _on_turbo_down() -> void:
+	if player: player.set_vehicle_turbo(true)
+
+func _on_turbo_up() -> void:
+	if player: player.set_vehicle_turbo(false)
+
+func _on_repair_pressed() -> void:
+	if player: player.use_repair_kit()
+
 func _unhandled_input(event: InputEvent) -> void:
-	if player == null or _pause_panel.visible or _end_panel.visible:
+	if player == null or _pause_panel.visible or _end_panel.visible or (_weapon_wheel and _weapon_wheel.visible):
 		return
-	var half_w := get_viewport().get_visible_rect().size.x * 0.45
+	var vp := get_viewport().get_visible_rect().size
+	var half_w := vp.x * 0.45
 	if event is InputEventScreenTouch:
 		if event.pressed:
 			if event.position.x < half_w and _joy_touch_id == -1 and _foot_group.visible:
@@ -1039,22 +1117,21 @@ func _unhandled_input(event: InputEvent) -> void:
 					_joy_home_pos = _joy_base.global_position
 					_joy_home_captured = true
 				_joy_touch_id = event.index
-				var vp := get_viewport().get_visible_rect().size
 				var half_j := _joy_base.size * 0.5
 				var target_c := Vector2(
-					clampf(event.position.x, half_j.x + 8.0, vp.x * 0.42),
-					clampf(event.position.y, half_j.y + 80.0, vp.y - half_j.y - 8.0)
+					clampf(event.position.x, half_j.x + 8.0, vp.x * 0.40),
+					clampf(event.position.y, half_j.y + 90.0, vp.y - half_j.y - 8.0)
 				)
 				_joy_center = target_c
 				_joy_base.global_position = target_c - half_j
-				_joy_knob.position = Vector2(43, 43)
+				_joy_knob.position = _knob_home
 			elif event.position.x >= half_w and _look_touch_id == -1:
 				_look_touch_id = event.index
 				_last_look_pos = event.position
 		else:
 			if event.index == _joy_touch_id:
 				_joy_touch_id = -1
-				_joy_knob.position = Vector2(43, 43)
+				_joy_knob.position = _knob_home
 				if _joy_home_captured:
 					_joy_base.global_position = _joy_home_pos
 				player.move_input = Vector2.ZERO
@@ -1063,10 +1140,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventScreenDrag:
 		if event.index == _joy_touch_id:
 			var d: Vector2 = (event as InputEventScreenDrag).position - _joy_center
-			var max_r := 52.0
+			var max_r := 44.0
 			if d.length() > max_r:
 				d = d.normalized() * max_r
-			_joy_knob.position = Vector2(43, 43) + d
+			_joy_knob.position = _knob_home + d
 			player.move_input = Vector2(d.x / max_r, d.y / max_r)
 		elif event.index == _look_touch_id:
 			var delta: Vector2 = (event as InputEventScreenDrag).position - _last_look_pos
@@ -1084,10 +1161,10 @@ func _process(delta: float) -> void:
 			_hit_marker.visible = false
 	if _dmg_timer > 0.0:
 		_dmg_timer -= delta
-		_dmg_vignette.color = Color(0.95, 0.12, 0.10, clampf(_dmg_timer * 1.4, 0.0, 0.38))
+		_dmg_vignette.color = Color(0.95, 0.12, 0.10, clampf(_dmg_timer * 1.4, 0.0, 0.36))
 	elif _current_hp <= 30 or _current_energy <= 25:
 		_fatigue_pulse += delta * (4.5 if _current_hp <= 30 else 2.8)
-		var pulse_a := (sin(_fatigue_pulse) * 0.5 + 0.5) * (0.20 if _current_hp <= 30 else 0.12)
+		var pulse_a := (sin(_fatigue_pulse) * 0.5 + 0.5) * (0.18 if _current_hp <= 30 else 0.10)
 		var pulse_col := Color(0.92, 0.12, 0.10, pulse_a) if _current_hp <= 30 else Color(0.95, 0.62, 0.12, pulse_a)
 		_dmg_vignette.color = pulse_col
 	elif _dmg_vignette.color.a > 0.0:
@@ -1098,19 +1175,11 @@ func _process(delta: float) -> void:
 		if _streak_timer <= 0.0 and _lbl_streak:
 			_lbl_streak.visible = false
 
-	if player and _lbl_compass:
-		var deg := fmod(-player.rotation_degrees.y + 360.0, 360.0)
-		var card := "ش"
-		if deg >= 45.0 and deg < 135.0: card = "ق"
-		elif deg >= 135.0 and deg < 225.0: card = "ج"
-		elif deg >= 225.0 and deg < 315.0: card = "غ"
-		_lbl_compass.text = "%s • %03d°" % [card, int(roundf(deg))]
-
 	if GameState.show_fps:
 		_fps_accum += delta
 		if _fps_accum >= 0.4:
 			_fps_accum = 0.0
-			_lbl_fps.text = "%d FPS" % Engine.get_frames_per_second()
+			_lbl_fps.text = "%d" % Engine.get_frames_per_second()
 
 	if _feed_entries.size() > 0:
 		var dirty := false
@@ -1131,42 +1200,40 @@ func _on_scores_changed(_b: int, _r: int) -> void:
 func _on_team_scores_changed(scores: Dictionary) -> void:
 	for t in _score_labels.keys():
 		var lbl: Label = _score_labels[t]
-		lbl.text = "%s: %d" % [GameState.get_team_name(str(t)), int(scores.get(t, 0))]
-
-func _on_stealth_changed(hidden: bool, label_txt: String) -> void:
-	if _lbl_stealth:
-		_lbl_stealth.text = label_txt
-		_lbl_stealth.add_theme_color_override("font_color", UITheme.EMERALD if hidden else (UITheme.GOLD if label_txt.contains("حذر") else UITheme.TEXT_MUTED))
+		lbl.text = "%d" % int(scores.get(t, 0))
 
 func _on_time_changed(sec: int) -> void:
 	_lbl_timer.text = "%02d:%02d" % [sec / 60, sec % 60]
 
-func _on_objective_changed(txt: String) -> void:
-	_lbl_objective.text = txt
-
-func _on_stats_changed(hp: int, armor: int, energy: int, ammo: int, res: int, wname: String, grenades: int, bandages: int, reloading: bool, widx: int) -> void:
+func _on_stats_changed(hp: int, armor: int, energy: int, ammo: int, res: int, _wname: String, grenades: int, bandages: int, reloading: bool, widx: int) -> void:
 	_current_hp = hp
 	_current_energy = energy
-	_lbl_hp.text = "الصحة: %d" % hp
+	_current_weapon_idx = widx
+	_lbl_hp.text = "%d" % hp
 	_hp_bar.value = clampi(hp, 0, 100)
 	UITheme.set_bar_color(_hp_bar, UITheme.CRIMSON if hp <= 30 else (UITheme.GOLD if hp <= 60 else UITheme.EMERALD))
-	_lbl_armor.text = "الدرع: %d" % armor
+	_lbl_armor.text = "%d" % armor
 	_armor_bar.value = clampi(armor, 0, 100)
-	_lbl_energy.text = "الطاقة: %d" % energy
 	_energy_bar.value = clampi(energy, 0, 100)
 	UITheme.set_bar_color(_energy_bar, UITheme.CRIMSON if energy < 25 else (UITheme.ORANGE if energy < 50 else Color(0.96, 0.78, 0.22)))
 	if _btn_bandage:
-		_btn_bandage.text = "علاج (%d)" % bandages
+		_btn_bandage.badge_text = "%d" % bandages
 		_btn_bandage.disabled = bandages <= 0
+		_btn_bandage.queue_redraw()
+	if _btn_grenade:
+		_btn_grenade.badge_text = "%d" % grenades
+		_btn_grenade.disabled = grenades <= 0
+		_btn_grenade.queue_redraw()
+	if _weapon_btn:
+		var wid: String = str(WeaponData.WEAPONS[clampi(widx, 0, WeaponData.WEAPONS.size() - 1)].get("id", "pistol"))
+		_weapon_btn.icon_kind = "w_" + wid
+		_weapon_btn.queue_redraw()
 	if reloading:
-		_lbl_ammo.text = "جاري التعشيق..."
-		_lbl_ammo.add_theme_color_override("font_color", UITheme.ORANGE)
+		_lbl_ammo_top.text = "..."
+		_lbl_ammo_top.add_theme_color_override("font_color", UITheme.ORANGE)
 	else:
-		_lbl_ammo.text = "%d / %d" % [ammo, res]
-		_lbl_ammo.add_theme_color_override("font_color", UITheme.CRIMSON if ammo <= 3 else UITheme.GOLD)
-	_lbl_weapon.text = "%s  •  قنابل: %d  •  علاج: %d" % [wname, grenades, bandages]
-	for i in range(_weapon_slot_btns.size()):
-		UITheme.style_button(_weapon_slot_btns[i], UITheme.GOLD_DARK if i == widx else UITheme.GLASS, UITheme.GOLD if i == widx else Color(1, 1, 1, 0.16), 8, 2 if i == widx else 1)
+		_lbl_ammo_top.text = "%d/%d" % [ammo, res]
+		_lbl_ammo_top.add_theme_color_override("font_color", UITheme.CRIMSON if ammo <= 3 else UITheme.GOLD)
 
 func _on_reload_progress(ratio: float, active: bool) -> void:
 	_reload_bar.visible = active
@@ -1179,46 +1246,57 @@ func _on_sniper_scope_changed(active: bool) -> void:
 func _on_streak_achieved(label_txt: String) -> void:
 	_lbl_streak.text = label_txt
 	_lbl_streak.visible = true
-	_streak_timer = 2.0
+	_streak_timer = 1.8
 
 func _on_hit_confirmed(killed: bool, headshot: bool) -> void:
 	_hit_marker.visible = true
 	var col := Color(0.25, 0.96, 1.0) if headshot else (UITheme.GOLD if killed else UITheme.CRIMSON)
 	if headshot and killed:
 		col = UITheme.GOLD
-	_hit_marker.scale = Vector2(1.35, 1.35) if headshot else Vector2.ONE
+	_hit_marker.scale = Vector2(1.30, 1.30) if headshot else Vector2.ONE
 	for ch in _hit_marker.get_children():
 		if ch is ColorRect:
 			ch.color = col
-	_hit_timer = 0.24 if (killed or headshot) else 0.11
+	_hit_timer = 0.22 if (killed or headshot) else 0.11
 
 func _on_player_damaged(_amount: int) -> void:
-	_dmg_timer = 0.28
+	_dmg_timer = 0.26
 
-func _on_context_changed(prompt: String, can_v: bool, can_d: bool, can_b: bool, in_v: bool, _seat: int) -> void:
-	_lbl_context.text = prompt
-	_btn_bomb.visible = can_b
-	_btn_enter.visible = can_v and not can_b
-	_btn_door.visible = can_d and not can_v and not can_b
+func _on_context_changed(_prompt: String, can_v: bool, can_d: bool, can_b: bool, in_v: bool, _seat: int) -> void:
+	_btn_bomb.visible = can_b and not in_v
+	_btn_enter.visible = can_v and not can_b and not in_v
+	_btn_door.visible = can_d and not can_v and not can_b and not in_v
 	_foot_group.visible = not in_v
+	_stats_box.visible = not in_v
 	_veh_group.visible = in_v
-	if _vehicle_reverse_btn:
-		_vehicle_reverse_btn.text = "رجوع ✓" if (in_v and player != null and player.vehicle_reverse_mode) else "رجوع"
+	_veh_dash.visible = in_v
+	if _weapon_btn:
+		_weapon_btn.visible = not in_v
+	if _lbl_ammo_top:
+		_lbl_ammo_top.visible = not in_v
+	if in_v and _veh_cam_btn:
+		_veh_cam_btn.badge_text = "IN" if GameState.vehicle_camera_mode == 1 else "OUT"
+		_veh_cam_btn.queue_redraw()
+	if in_v and _veh_reverse_btn and player:
+		_veh_reverse_btn.ring_color = Color(0.98, 0.82, 0.25, 0.95) if player.vehicle_reverse_mode else Color(1, 1, 1, 0.62)
+		_veh_reverse_btn.queue_redraw()
 
 func _on_vehicle_hud_updated(vis: bool, speed_kmh: int, vhp: int, vmax: int) -> void:
-	if _vehicle_reverse_btn:
-		_vehicle_reverse_btn.text = "رجوع ✓" if (vis and player != null and player.vehicle_reverse_mode) else "رجوع"
-		_vehicle_reverse_btn.disabled = not vis or player == null or player.current_seat != 0
 	_veh_dash.visible = vis
 	if vis:
-		_lbl_speed.text = "%d كم/س  |  الهيكل %d%%" % [speed_kmh, int(roundf(float(vhp) / float(maxi(1, vmax)) * 100.0))]
 		var pct := float(vhp) / float(maxi(1, vmax)) * 100.0
+		_lbl_speed.text = "%d km/h" % speed_kmh
 		_veh_hp_bar.value = clampf(pct, 0.0, 100.0)
 		UITheme.set_bar_color(_veh_hp_bar, UITheme.CRIMSON if pct <= 35.0 else (UITheme.GOLD if pct <= 65.0 else UITheme.EMERALD))
 
+func _on_vehicle_fuel_updated(fuel_pct: int, turbo: bool) -> void:
+	if _veh_fuel_bar:
+		_veh_fuel_bar.value = clampi(fuel_pct, 0, 100)
+		UITheme.set_bar_color(_veh_fuel_bar, UITheme.CRIMSON if fuel_pct <= 20 else (Color(0.28, 0.72, 1.0) if turbo else Color(0.96, 0.78, 0.22)))
+
 func _on_killfeed(txt: String) -> void:
-	_feed_entries.push_front({"text": txt, "timer": 5.5})
-	if _feed_entries.size() > 4:
+	_feed_entries.push_front({"text": txt, "timer": 4.5})
+	if _feed_entries.size() > 3:
 		_feed_entries.pop_back()
 	_render_killfeed()
 
@@ -1240,55 +1318,8 @@ func _on_match_ended(winner: String) -> void:
 		for i in range(st.size()):
 			var row: Dictionary = st[i]
 			lines.append("%d. %s — %d نقطة" % [i + 1, str(row["name"]), int(row["score"])])
-		lines.append("قتلاك: %d  |  رأس: %d  |  تخفي: %d" % [GameState.match_kills, GameState.match_headshots, GameState.match_stealth_kills])
+		lines.append("قتلاك: %d  |  رأس: %d" % [GameState.match_kills, GameState.match_headshots])
 		_end_label.text = "\n".join(lines)
-
-class MinimapRadar extends Control:
-	func _draw() -> void:
-		draw_rect(Rect2(Vector2.ZERO, size), Color(0.05, 0.07, 0.11, 0.78), true)
-		draw_rect(Rect2(Vector2.ZERO, size), Color(0.96, 0.75, 0.22, 0.85), false, 2.0)
-		var center := size * 0.5
-		var pad := 6.0
-		# Fit the full 290 x 290 world inside the radar instead of clipping the new districts.
-		var scale := minf((size.x * 0.5 - pad) / 145.0, (size.y * 0.5 - pad) / 145.0)
-		draw_line(Vector2(center.x, 4), Vector2(center.x, size.y - 4), Color(0.35, 0.35, 0.38, 0.65), 4.0)
-		draw_line(Vector2(4, center.y), Vector2(size.x - 4, center.y), Color(0.35, 0.35, 0.38, 0.65), 4.0)
-		for lane in [-75.0, 75.0]:
-			var rx: float = center.x + float(lane) * scale
-			var rz: float = center.y + float(lane) * scale
-			draw_line(Vector2(rx, pad), Vector2(rx, size.y - pad), Color(0.32, 0.35, 0.39, 0.40), 1.4)
-			draw_line(Vector2(pad, rz), Vector2(size.x - pad, rz), Color(0.32, 0.35, 0.39, 0.40), 1.4)
-		var border_rect := Rect2(center - Vector2(145.0 * scale, 145.0 * scale), Vector2(290.0 * scale, 290.0 * scale))
-		draw_rect(border_rect, Color(0.86, 0.72, 0.42, 0.55), false, 1.0)
-		if get_tree() == null:
-			return
-		for sh in get_tree().get_nodes_in_group("shop_hub"):
-			if sh is Node3D:
-				var sp: Vector2 = center + Vector2((sh as Node3D).global_position.x, (sh as Node3D).global_position.z) * scale
-				sp = Vector2(clampf(sp.x, pad, size.x - pad), clampf(sp.y, pad, size.y - pad))
-				draw_rect(Rect2(sp - Vector2(4.5, 4.5), Vector2(9, 9)), Color(1.0, 0.85, 0.15))
-		for bp in get_tree().get_nodes_in_group("build_plot"):
-			if bp is Node3D:
-				var bpos: Vector2 = center + Vector2((bp as Node3D).global_position.x, (bp as Node3D).global_position.z) * scale
-				bpos = Vector2(clampf(bpos.x, pad, size.x - pad), clampf(bpos.y, pad, size.y - pad))
-				draw_rect(Rect2(bpos - Vector2(3.5, 3.5), Vector2(7, 7)), Color(0.32, 0.88, 1.0))
-		for v in get_tree().get_nodes_in_group("vehicles"):
-			if v is Node3D and not v.is_destroyed:
-				var p: Vector2 = center + Vector2((v as Node3D).global_position.x, (v as Node3D).global_position.z) * scale
-				p = Vector2(clampf(p.x, pad, size.x - pad), clampf(p.y, pad, size.y - pad))
-				draw_rect(Rect2(p - Vector2(3, 3), Vector2(6, 6)), Color(0.98, 0.85, 0.28))
-		for c in get_tree().get_nodes_in_group("combatants"):
-			if c is Node3D and ("is_dead" in c and not c.is_dead):
-				var p: Vector2 = center + Vector2((c as Node3D).global_position.x, (c as Node3D).global_position.z) * scale
-				p = Vector2(clampf(p.x, pad, size.x - pad), clampf(p.y, pad, size.y - pad))
-				if c.is_in_group("players"):
-					var fwd: Vector3 = -(c as Node3D).global_transform.basis.z
-					var f2 := Vector2(fwd.x, fwd.z).normalized() * 10.0
-					draw_line(p, p + f2, Color(0.3, 1.0, 0.45), 2.0)
-					draw_circle(p, 3.8, Color(0.3, 1.0, 0.45))
-				else:
-					var col := GameState.get_team_color(str(c.team))
-					draw_circle(p, 2.6, col)
 
 func _on_bag_toggle() -> void:
 	if _bag_panel:
@@ -1306,22 +1337,6 @@ func _use_bag_item(ikey: String) -> void:
 		"grenade": player.throw_grenade()
 		"smoke": player.throw_smoke_grenade()
 		"repair": player.use_repair_kit()
-
-func _on_turbo_down() -> void:
-	if player: player.set_vehicle_turbo(true)
-
-func _on_turbo_up() -> void:
-	if player: player.set_vehicle_turbo(false)
-
-func _on_repair_pressed() -> void:
-	if player: player.use_repair_kit()
-
-func _on_vehicle_fuel_updated(fuel_pct: int, turbo: bool) -> void:
-	if _veh_fuel_bar:
-		_veh_fuel_bar.value = clampi(fuel_pct, 0, 100)
-		UITheme.set_bar_color(_veh_fuel_bar, UITheme.CRIMSON if fuel_pct <= 20 else (Color(0.28, 0.72, 1.0) if turbo else Color(0.96, 0.78, 0.22)))
-	if _lbl_fuel:
-		_lbl_fuel.text = ("⚡ نيترو! " if turbo else "") + "الوقود: %d%%" % fuel_pct
 
 func _on_survival_changed(water_value: int, food_value: int) -> void:
 	if _hydration_bar:
@@ -1359,12 +1374,7 @@ func _on_inventory_changed(mk: int, bd: int, dr: int, rk: int, sm: int, gr: int,
 func _on_money_changed(new_money: int, delta: int, _reason: String) -> void:
 	if _money_label:
 		_money_label.text = "$%d" % new_money
-		if delta > 0:
-			_money_label.modulate = Color(0.42, 1.0, 0.52)
-		elif delta < 0:
-			_money_label.modulate = Color(1.0, 0.52, 0.42)
-		else:
-			_money_label.modulate = Color.WHITE
+		_money_label.modulate = Color(0.42, 1.0, 0.52) if delta > 0 else (Color(1.0, 0.52, 0.42) if delta < 0 else Color.WHITE)
 	if _shop_money_label:
 		_shop_money_label.text = "رصيدك: $%d" % new_money
 
@@ -1373,16 +1383,18 @@ func _on_toast_requested(message: String, color: Color) -> void:
 		_toast_label.text = message
 		_toast_label.modulate = color
 		_toast_label.visible = true
-		_toast_timer = 2.6
+		_toast_timer = 2.2
 
 func _on_weapon_unlocked(_w_idx: int) -> void:
 	if _shop_panel and _shop_panel.visible:
 		_refresh_shop_items()
+	if _weapon_wheel and _weapon_wheel.visible:
+		_refresh_weapon_wheel()
 
 func _on_shop_proximity_changed(near_shop: bool) -> void:
 	if _btn_shop_open:
-		_btn_shop_open.text = "★ ادخل المتجر" if near_shop else "المتجر والعمال"
-		UITheme.style_button(_btn_shop_open, Color(0.20, 0.78, 0.36) if near_shop else Color(0.86, 0.60, 0.14))
+		_btn_shop_open.ring_color = Color(0.35, 1.0, 0.55, 1.0) if near_shop else Color(1.0, 0.85, 0.28, 0.80)
+		_btn_shop_open.queue_redraw()
 
 func _on_shop_toggle() -> void:
 	if not _shop_panel:
@@ -1396,24 +1408,16 @@ func _on_shop_close() -> void:
 		_shop_panel.visible = false
 
 func _on_shop_tab_weapons() -> void:
-	if _shop_weapons_box:
-		_shop_weapons_box.visible = true
-	if _shop_build_box:
-		_shop_build_box.visible = false
-	if _shop_tab_weapons:
-		UITheme.style_button(_shop_tab_weapons, UITheme.BLUE)
-	if _shop_tab_build:
-		UITheme.style_button(_shop_tab_build, UITheme.SLATE)
+	if _shop_weapons_box: _shop_weapons_box.visible = true
+	if _shop_build_box: _shop_build_box.visible = false
+	if _shop_tab_weapons: UITheme.style_button(_shop_tab_weapons, UITheme.BLUE)
+	if _shop_tab_build: UITheme.style_button(_shop_tab_build, UITheme.SLATE)
 
 func _on_shop_tab_build() -> void:
-	if _shop_weapons_box:
-		_shop_weapons_box.visible = false
-	if _shop_build_box:
-		_shop_build_box.visible = true
-	if _shop_tab_weapons:
-		UITheme.style_button(_shop_tab_weapons, UITheme.SLATE)
-	if _shop_tab_build:
-		UITheme.style_button(_shop_tab_build, UITheme.EMERALD)
+	if _shop_weapons_box: _shop_weapons_box.visible = false
+	if _shop_build_box: _shop_build_box.visible = true
+	if _shop_tab_weapons: UITheme.style_button(_shop_tab_weapons, UITheme.SLATE)
+	if _shop_tab_build: UITheme.style_button(_shop_tab_build, UITheme.EMERALD)
 
 func _refresh_shop_items() -> void:
 	if _shop_money_label:
@@ -1468,7 +1472,7 @@ func _refresh_shop_items() -> void:
 	if _shop_build_box:
 		for c in _shop_build_box.get_children():
 			c.queue_free()
-		var info_lbl := UITheme.make_label("اختر نوع البيت ليبدأ العمال بالبناء أمامك فوراً على أقرب أرض جاهزة (تقدر تدخل وتتحصن أنت وأصحابك!)", 14, Color(0.75, 0.92, 1.0), HORIZONTAL_ALIGNMENT_RIGHT)
+		var info_lbl := UITheme.make_label("اختر نوع البيت ليبدأ العمال بالبناء أمامك فوراً على أقرب أرض جاهزة!", 14, Color(0.75, 0.92, 1.0), HORIZONTAL_ALIGNMENT_RIGHT)
 		info_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_shop_build_box.add_child(info_lbl)
 		for t in ConstructionSiteScript.TIER_INFO:
@@ -1518,6 +1522,9 @@ func _notification(what: int) -> void:
 		_handle_back_action()
 
 func _handle_back_action() -> void:
+	if _weapon_wheel and _weapon_wheel.visible:
+		_weapon_wheel.visible = false
+		return
 	if _shop_panel and _shop_panel.visible:
 		_on_shop_close()
 		return
@@ -1528,3 +1535,322 @@ func _handle_back_action() -> void:
 		_on_resume_pressed()
 		return
 	_on_pause_pressed()
+
+# ==============================================================================
+# CUSTOM VECTOR ICON & CONTROL CLASSES (SFG2 CLEAN MINIMAL STYLE)
+# ==============================================================================
+
+class HudIconButton extends Button:
+	var icon_kind: String = "fire"
+	var icon_color: Color = Color(1, 1, 1, 0.94)
+	var bg_color: Color = Color(0.05, 0.07, 0.11, 0.44)
+	var ring_color: Color = Color(1, 1, 1, 0.62)
+	var badge_text: String = ""
+
+	func _draw() -> void:
+		var c: Vector2 = size * 0.5
+		var r: float = minf(size.x, size.y) * 0.5 - 2.0
+		var down: bool = is_pressed()
+		var fill: Color = bg_color.lightened(0.22) if down else bg_color
+		if disabled:
+			fill.a *= 0.45
+		draw_circle(c, r, fill)
+		draw_arc(c, r, 0.0, TAU, 36, ring_color if not down else Color(1.0, 0.92, 0.45, 0.95), 2.0, true)
+
+		var col: Color = icon_color
+		if disabled:
+			col.a *= 0.45
+		var s: float = r * 0.60
+		match icon_kind:
+			"fire":
+				draw_arc(c, s * 0.72, 0.0, TAU, 24, col, 2.2, true)
+				draw_line(c + Vector2(-s, 0), c + Vector2(-s * 0.42, 0), col, 2.2, true)
+				draw_line(c + Vector2(s * 0.42, 0), c + Vector2(s, 0), col, 2.2, true)
+				draw_line(c + Vector2(0, -s), c + Vector2(0, -s * 0.42), col, 2.2, true)
+				draw_line(c + Vector2(0, s * 0.42), c + Vector2(0, s), col, 2.2, true)
+				draw_circle(c, s * 0.22, col)
+			"ads":
+				draw_arc(c, s * 0.78, 0.0, TAU, 24, col, 2.0, true)
+				draw_line(c + Vector2(-s * 0.95, 0), c + Vector2(s * 0.95, 0), col, 1.5, true)
+				draw_line(c + Vector2(0, -s * 0.95), c + Vector2(0, s * 0.95), col, 1.5, true)
+				draw_circle(c, 2.2, Color(1.0, 0.32, 0.28, 0.95))
+			"reload":
+				draw_arc(c, s * 0.68, 0.4, TAU - 0.55, 22, col, 2.4, true)
+				var tip := c + Vector2(cos(TAU - 0.55), sin(TAU - 0.55)) * (s * 0.68)
+				draw_line(tip, tip + Vector2(-6.0, -5.0), col, 2.2, true)
+				draw_line(tip, tip + Vector2(-6.0, 4.0), col, 2.2, true)
+			"jump":
+				draw_line(c + Vector2(-s * 0.65, s * 0.25), c + Vector2(0, -s * 0.48), col, 2.8, true)
+				draw_line(c + Vector2(s * 0.65, s * 0.25), c + Vector2(0, -s * 0.48), col, 2.8, true)
+				draw_line(c + Vector2(-s * 0.45, s * 0.58), c + Vector2(s * 0.45, s * 0.58), col, 2.2, true)
+			"crouch":
+				draw_line(c + Vector2(-s * 0.60, -s * 0.15), c + Vector2(0, s * 0.48), col, 2.8, true)
+				draw_line(c + Vector2(s * 0.60, -s * 0.15), c + Vector2(0, s * 0.48), col, 2.8, true)
+				draw_circle(c + Vector2(0, -s * 0.52), s * 0.22, col)
+			"sprint":
+				draw_line(c + Vector2(-s * 0.55, -s * 0.48), c + Vector2(-s * 0.05, 0), col, 2.4, true)
+				draw_line(c + Vector2(-s * 0.55, s * 0.48), c + Vector2(-s * 0.05, 0), col, 2.4, true)
+				draw_line(c + Vector2(s * 0.05, -s * 0.48), c + Vector2(s * 0.58, 0), col, 2.4, true)
+				draw_line(c + Vector2(s * 0.05, s * 0.48), c + Vector2(s * 0.58, 0), col, 2.4, true)
+			"grenade":
+				draw_circle(c + Vector2(0, s * 0.15), s * 0.52, col)
+				draw_rect(Rect2(c + Vector2(-s * 0.22, -s * 0.58), Vector2(s * 0.44, s * 0.34)), col)
+				draw_arc(c + Vector2(s * 0.36, -s * 0.44), s * 0.20, 0.0, TAU, 14, col, 1.8, true)
+			"bandage":
+				var t := s * 0.28
+				draw_rect(Rect2(c + Vector2(-t, -s * 0.72), Vector2(t * 2.0, s * 1.44)), col)
+				draw_rect(Rect2(c + Vector2(-s * 0.72, -t), Vector2(s * 1.44, t * 2.0)), col)
+			"bag":
+				draw_rect(Rect2(c + Vector2(-s * 0.55, -s * 0.35), Vector2(s * 1.1, s * 1.0)), col, false, 2.2)
+				draw_arc(c + Vector2(0, -s * 0.35), s * 0.32, PI, TAU, 14, col, 2.2, true)
+				draw_line(c + Vector2(-s * 0.55, s * 0.10), c + Vector2(s * 0.55, s * 0.10), col, 1.8, true)
+			"shop":
+				var pts := PackedVector2Array([
+					c + Vector2(-s * 0.80, -s * 0.50),
+					c + Vector2(-s * 0.52, -s * 0.50),
+					c + Vector2(-s * 0.30, s * 0.30),
+					c + Vector2(s * 0.62, s * 0.30),
+					c + Vector2(s * 0.80, -s * 0.22),
+					c + Vector2(-s * 0.42, -s * 0.22)
+				])
+				draw_polyline(pts, col, 2.2, true)
+				draw_circle(c + Vector2(-s * 0.22, s * 0.60), s * 0.14, col)
+				draw_circle(c + Vector2(s * 0.50, s * 0.60), s * 0.14, col)
+			"menu":
+				for yy in [-0.46, 0.0, 0.46]:
+					draw_line(c + Vector2(-s * 0.62, s * yy), c + Vector2(s * 0.62, s * yy), col, 2.5, true)
+			"close":
+				draw_line(c + Vector2(-s * 0.5, -s * 0.5), c + Vector2(s * 0.5, s * 0.5), col, 2.6, true)
+				draw_line(c + Vector2(-s * 0.5, s * 0.5), c + Vector2(s * 0.5, -s * 0.5), col, 2.6, true)
+			"car_enter", "car_exit":
+				# Crisp car door outline with entry/exit arrow
+				var door_pts := PackedVector2Array([
+					c + Vector2(-s * 0.62, -s * 0.05),
+					c + Vector2(-s * 0.18, -s * 0.60),
+					c + Vector2(s * 0.58, -s * 0.60),
+					c + Vector2(s * 0.58, s * 0.58),
+					c + Vector2(-s * 0.62, s * 0.58),
+					c + Vector2(-s * 0.62, -s * 0.05),
+				])
+				draw_polyline(door_pts, col, 2.4, true)
+				draw_line(c + Vector2(-s * 0.56, -s * 0.02), c + Vector2(s * 0.56, -s * 0.02), col, 1.8, true)
+				if icon_kind == "car_enter":
+					draw_line(c + Vector2(-s * 0.25, s * 0.28), c + Vector2(s * 0.30, s * 0.28), col, 2.4, true)
+					draw_line(c + Vector2(s * 0.12, s * 0.12), c + Vector2(s * 0.32, s * 0.28), col, 2.2, true)
+					draw_line(c + Vector2(s * 0.12, s * 0.44), c + Vector2(s * 0.32, s * 0.28), col, 2.2, true)
+				else:
+					draw_line(c + Vector2(s * 0.30, s * 0.28), c + Vector2(-s * 0.25, s * 0.28), col, 2.4, true)
+					draw_line(c + Vector2(-s * 0.08, s * 0.12), c + Vector2(-s * 0.28, s * 0.28), col, 2.2, true)
+					draw_line(c + Vector2(-s * 0.08, s * 0.44), c + Vector2(-s * 0.28, s * 0.28), col, 2.2, true)
+			"door":
+				draw_rect(Rect2(c + Vector2(-s * 0.46, -s * 0.68), Vector2(s * 0.92, s * 1.36)), col, false, 2.3)
+				draw_circle(c + Vector2(s * 0.22, 0), s * 0.11, col)
+			"bomb":
+				draw_circle(c + Vector2(0, s * 0.16), s * 0.52, col)
+				draw_line(c + Vector2(0, -s * 0.36), c + Vector2(s * 0.32, -s * 0.68), col, 2.2, true)
+				draw_circle(c + Vector2(s * 0.38, -s * 0.72), s * 0.13, Color(1.0, 0.85, 0.22))
+			"steer_left":
+				var tri_l := PackedVector2Array([
+					c + Vector2(-s * 0.52, 0),
+					c + Vector2(s * 0.42, -s * 0.58),
+					c + Vector2(s * 0.42, s * 0.58)
+				])
+				draw_colored_polygon(tri_l, col)
+			"steer_right":
+				var tri_r := PackedVector2Array([
+					c + Vector2(s * 0.52, 0),
+					c + Vector2(-s * 0.42, -s * 0.58),
+					c + Vector2(-s * 0.42, s * 0.58)
+				])
+				draw_colored_polygon(tri_r, col)
+			"gas":
+				draw_rect(Rect2(c + Vector2(-s * 0.42, -s * 0.66), Vector2(s * 0.84, s * 1.32)), col, false, 2.4)
+				draw_line(c + Vector2(-s * 0.22, -s * 0.24), c + Vector2(s * 0.22, -s * 0.24), col, 2.0, true)
+				draw_line(c + Vector2(-s * 0.22, 0.0), c + Vector2(s * 0.22, 0.0), col, 2.0, true)
+				draw_line(c + Vector2(-s * 0.22, s * 0.24), c + Vector2(s * 0.22, s * 0.24), col, 2.0, true)
+			"brake":
+				draw_rect(Rect2(c + Vector2(-s * 0.68, -s * 0.42), Vector2(s * 1.36, s * 0.84)), col, false, 2.4)
+				draw_line(c + Vector2(-s * 0.44, 0.0), c + Vector2(s * 0.44, 0.0), col, 2.8, true)
+			"reverse":
+				var font: Font = ThemeDB.fallback_font
+				draw_string(font, c + Vector2(-7.0, 7.0), "R", HORIZONTAL_ALIGNMENT_CENTER, -1, 20, col)
+			"nitro":
+				var bolt := PackedVector2Array([
+					c + Vector2(s * 0.14, -s * 0.72),
+					c + Vector2(-s * 0.42, s * 0.06),
+					c + Vector2(s * 0.04, s * 0.06),
+					c + Vector2(-s * 0.16, s * 0.72),
+					c + Vector2(s * 0.44, -s * 0.06),
+					c + Vector2(-s * 0.02, -s * 0.06),
+				])
+				draw_colored_polygon(bolt, col)
+			"horn":
+				var spk := PackedVector2Array([
+					c + Vector2(-s * 0.58, -s * 0.24),
+					c + Vector2(-s * 0.24, -s * 0.24),
+					c + Vector2(s * 0.16, -s * 0.58),
+					c + Vector2(s * 0.16, s * 0.58),
+					c + Vector2(-s * 0.24, s * 0.24),
+					c + Vector2(-s * 0.58, s * 0.24),
+				])
+				draw_colored_polygon(spk, col)
+				draw_arc(c + Vector2(s * 0.22, 0), s * 0.34, -0.75, 0.75, 10, col, 2.0, true)
+			"repair":
+				draw_line(c + Vector2(-s * 0.52, s * 0.52), c + Vector2(s * 0.32, -s * 0.32), col, 3.0, true)
+				draw_arc(c + Vector2(s * 0.42, -s * 0.42), s * 0.26, 0.6, TAU - 0.6, 12, col, 2.2, true)
+			"seat":
+				draw_line(c + Vector2(-s * 0.52, -s * 0.22), c + Vector2(s * 0.52, -s * 0.22), col, 2.2, true)
+				draw_line(c + Vector2(s * 0.28, -s * 0.44), c + Vector2(s * 0.52, -s * 0.22), col, 2.0, true)
+				draw_line(c + Vector2(s * 0.52, s * 0.22), c + Vector2(-s * 0.52, s * 0.22), col, 2.2, true)
+				draw_line(c + Vector2(-s * 0.28, s * 0.44), c + Vector2(-s * 0.52, s * 0.22), col, 2.0, true)
+			"camera":
+				draw_rect(Rect2(c + Vector2(-s * 0.68, -s * 0.42), Vector2(s * 1.36, s * 0.88)), col, false, 2.2)
+				draw_circle(c + Vector2(0, s * 0.02), s * 0.28, col)
+				draw_rect(Rect2(c + Vector2(-s * 0.26, -s * 0.64), Vector2(s * 0.52, s * 0.22)), col)
+			"w_pistol":
+				draw_rect(Rect2(c + Vector2(-s * 0.58, -s * 0.30), Vector2(s * 1.18, s * 0.34)), col)
+				draw_rect(Rect2(c + Vector2(-s * 0.46, s * 0.02), Vector2(s * 0.32, s * 0.52)), col)
+			"w_smg":
+				draw_rect(Rect2(c + Vector2(-s * 0.72, -s * 0.24), Vector2(s * 1.44, s * 0.30)), col)
+				draw_rect(Rect2(c + Vector2(-s * 0.14, s * 0.06), Vector2(s * 0.20, s * 0.48)), col)
+				draw_rect(Rect2(c + Vector2(-s * 0.52, s * 0.06), Vector2(s * 0.22, s * 0.38)), col)
+			"w_shotgun":
+				draw_rect(Rect2(c + Vector2(-s * 0.82, -s * 0.18), Vector2(s * 1.64, s * 0.26)), col)
+				draw_rect(Rect2(c + Vector2(-s * 0.22, s * 0.08), Vector2(s * 0.50, s * 0.16)), col)
+				draw_rect(Rect2(c + Vector2(-s * 0.82, 0.04), Vector2(s * 0.34, s * 0.32)), col)
+			"w_rifle":
+				draw_rect(Rect2(c + Vector2(-s * 0.86, -s * 0.20), Vector2(s * 1.72, s * 0.26)), col)
+				draw_rect(Rect2(c + Vector2(-s * 0.10, s * 0.06), Vector2(s * 0.22, s * 0.46)), col)
+				draw_rect(Rect2(c + Vector2(-s * 0.48, s * 0.06), Vector2(s * 0.20, s * 0.34)), col)
+			"w_sniper":
+				draw_rect(Rect2(c + Vector2(-s * 0.90, -s * 0.12), Vector2(s * 1.80, s * 0.18)), col)
+				draw_rect(Rect2(c + Vector2(-s * 0.30, -s * 0.38), Vector2(s * 0.62, s * 0.20)), col)
+				draw_rect(Rect2(c + Vector2(-s * 0.88, 0.04), Vector2(s * 0.32, s * 0.28)), col)
+
+		if badge_text != "":
+			var font: Font = ThemeDB.fallback_font
+			var bpos := Vector2(size.x - 16.0, size.y - 6.0)
+			draw_circle(bpos + Vector2(-1.0, -5.0), 10.5, Color(0.08, 0.10, 0.15, 0.92))
+			draw_string(font, Vector2(size.x - 28.0, size.y - 7.0), badge_text, HORIZONTAL_ALIGNMENT_CENTER, 24.0, 10, Color(1.0, 0.92, 0.40))
+
+class JoystickVisual extends Control:
+	func _draw() -> void:
+		var c := size * 0.5
+		var r := minf(size.x, size.y) * 0.5 - 3.0
+		draw_circle(c, r, Color(0.04, 0.06, 0.10, 0.28))
+		draw_arc(c, r, 0.0, TAU, 40, Color(1.0, 1.0, 1.0, 0.68), 2.0, true)
+		var d := r * 0.72
+		var ac := Color(1.0, 1.0, 1.0, 0.78)
+		# Up, Down, Left, Right crisp triangles
+		draw_colored_polygon(PackedVector2Array([c + Vector2(0, -d - 5), c + Vector2(-6, -d + 5), c + Vector2(6, -d + 5)]), ac)
+		draw_colored_polygon(PackedVector2Array([c + Vector2(0, d + 5), c + Vector2(-6, d - 5), c + Vector2(6, d - 5)]), ac)
+		draw_colored_polygon(PackedVector2Array([c + Vector2(-d - 5, 0), c + Vector2(-d + 5, -6), c + Vector2(-d + 5, 6)]), ac)
+		draw_colored_polygon(PackedVector2Array([c + Vector2(d + 5, 0), c + Vector2(d - 5, -6), c + Vector2(d - 5, 6)]), ac)
+
+class WeaponWheelRing extends Control:
+	func _draw() -> void:
+		var c := size * 0.5
+		var r := minf(size.x, size.y) * 0.5 - 6.0
+		draw_circle(c, r, Color(0.04, 0.06, 0.10, 0.42))
+		draw_arc(c, r, 0.0, TAU, 48, Color(0.98, 0.82, 0.28, 0.55), 2.2, true)
+		draw_arc(c, r * 0.40, 0.0, TAU, 32, Color(1, 1, 1, 0.22), 1.4, true)
+
+class SteeringWheelControl extends Control:
+	signal steer_changed(value: float)
+	var _angle: float = 0.0
+	var _touch_id: int = -1
+	var _drag_prev_angle: float = 0.0
+	const MAX_ANGLE := 1.45 # ~83 deg each side
+
+	func _gui_input(event: InputEvent) -> void:
+		var c := size * 0.5
+		if event is InputEventScreenTouch:
+			if event.pressed and _touch_id == -1:
+				_touch_id = event.index
+				_drag_prev_angle = (event.position - c).angle()
+			elif not event.pressed and event.index == _touch_id:
+				_touch_id = -1
+		elif event is InputEventScreenDrag and event.index == _touch_id:
+			var cur: float = (event.position - c).angle()
+			var diff: float = wrapf(cur - _drag_prev_angle, -PI, PI)
+			_drag_prev_angle = cur
+			_angle = clampf(_angle + diff, -MAX_ANGLE, MAX_ANGLE)
+			steer_changed.emit(clampf(_angle / MAX_ANGLE, -1.0, 1.0))
+			queue_redraw()
+		elif event is InputEventMouseButton:
+			if event.pressed and _touch_id == -1:
+				_touch_id = 999
+				_drag_prev_angle = (event.position - c).angle()
+			elif not event.pressed and _touch_id == 999:
+				_touch_id = -1
+		elif event is InputEventMouseMotion and _touch_id == 999:
+			var cur: float = (event.position - c).angle()
+			var diff: float = wrapf(cur - _drag_prev_angle, -PI, PI)
+			_drag_prev_angle = cur
+			_angle = clampf(_angle + diff, -MAX_ANGLE, MAX_ANGLE)
+			steer_changed.emit(clampf(_angle / MAX_ANGLE, -1.0, 1.0))
+			queue_redraw()
+
+	func _process(delta: float) -> void:
+		if _touch_id == -1 and absf(_angle) > 0.005:
+			_angle = lerpf(_angle, 0.0, minf(1.0, delta * 9.0))
+			if absf(_angle) <= 0.01:
+				_angle = 0.0
+			steer_changed.emit(clampf(_angle / MAX_ANGLE, -1.0, 1.0))
+			queue_redraw()
+
+	func _draw() -> void:
+		var c := size * 0.5
+		var r := minf(size.x, size.y) * 0.5 - 8.0
+		draw_circle(c, r, Color(0.05, 0.07, 0.11, 0.34))
+		draw_arc(c, r, 0.0, TAU, 40, Color(0.92, 0.95, 1.0, 0.85), 9.0, true)
+		draw_arc(c, r, 0.0, TAU, 40, Color(0.18, 0.22, 0.28, 0.75), 3.0, true)
+		# Top alignment notch
+		var notch_ang := _angle - PI * 0.5
+		var n_pos := c + Vector2(cos(notch_ang), sin(notch_ang)) * r
+		draw_circle(n_pos, 5.5, Color(0.98, 0.80, 0.22, 0.95))
+		# 3 spokes rotated by _angle
+		for base_a in [0.0, PI, PI * 0.5]:
+			var a := _angle + base_a
+			draw_line(c, c + Vector2(cos(a), sin(a)) * (r - 4.0), Color(0.88, 0.92, 0.98, 0.80), 6.0, true)
+		draw_circle(c, r * 0.28, Color(0.10, 0.14, 0.20, 0.90))
+		draw_arc(c, r * 0.28, 0.0, TAU, 24, Color(0.98, 0.80, 0.22, 0.82), 2.2, true)
+
+class MinimapRadar extends Control:
+	func _draw() -> void:
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0.04, 0.06, 0.10, 0.70), true)
+		draw_rect(Rect2(Vector2.ZERO, size), Color(1.0, 1.0, 1.0, 0.55), false, 1.6)
+		var center := size * 0.5
+		var pad := 5.0
+		var scale := minf((size.x * 0.5 - pad) / 145.0, (size.y * 0.5 - pad) / 145.0)
+		draw_line(Vector2(center.x, 4), Vector2(center.x, size.y - 4), Color(0.35, 0.35, 0.38, 0.55), 3.0)
+		draw_line(Vector2(4, center.y), Vector2(size.x - 4, center.y), Color(0.35, 0.35, 0.38, 0.55), 3.0)
+		for lane in [-75.0, 75.0]:
+			var rx: float = center.x + float(lane) * scale
+			var rz: float = center.y + float(lane) * scale
+			draw_line(Vector2(rx, pad), Vector2(rx, size.y - pad), Color(0.32, 0.35, 0.39, 0.35), 1.0)
+			draw_line(Vector2(pad, rz), Vector2(size.x - pad, rz), Color(0.32, 0.35, 0.39, 0.35), 1.0)
+		if get_tree() == null:
+			return
+		for sh in get_tree().get_nodes_in_group("shop_hub"):
+			if sh is Node3D:
+				var sp: Vector2 = center + Vector2((sh as Node3D).global_position.x, (sh as Node3D).global_position.z) * scale
+				sp = Vector2(clampf(sp.x, pad, size.x - pad), clampf(sp.y, pad, size.y - pad))
+				draw_rect(Rect2(sp - Vector2(3.5, 3.5), Vector2(7, 7)), Color(1.0, 0.85, 0.15))
+		for v in get_tree().get_nodes_in_group("vehicles"):
+			if v is Node3D and not v.is_destroyed:
+				var p: Vector2 = center + Vector2((v as Node3D).global_position.x, (v as Node3D).global_position.z) * scale
+				p = Vector2(clampf(p.x, pad, size.x - pad), clampf(p.y, pad, size.y - pad))
+				draw_rect(Rect2(p - Vector2(2.5, 2.5), Vector2(5, 5)), Color(0.98, 0.85, 0.28))
+		for c in get_tree().get_nodes_in_group("combatants"):
+			if c is Node3D and ("is_dead" in c and not c.is_dead):
+				var p: Vector2 = center + Vector2((c as Node3D).global_position.x, (c as Node3D).global_position.z) * scale
+				p = Vector2(clampf(p.x, pad, size.x - pad), clampf(p.y, pad, size.y - pad))
+				if c.is_in_group("players"):
+					var fwd: Vector3 = -(c as Node3D).global_transform.basis.z
+					var f2 := Vector2(fwd.x, fwd.z).normalized() * 8.0
+					draw_line(p, p + f2, Color(0.3, 1.0, 0.45), 2.0)
+					draw_circle(p, 3.2, Color(0.3, 1.0, 0.45))
+				else:
+					var col := GameState.get_team_color(str(c.team))
+					draw_circle(p, 2.3, col)

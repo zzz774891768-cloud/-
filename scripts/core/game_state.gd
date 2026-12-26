@@ -43,6 +43,8 @@ var auto_reload: bool = true
 var auto_fire: bool = true
 var aim_assist: bool = true
 var show_fps: bool = false
+var vehicle_steering_mode: int = 0 # 0=أزرار ◀ ▶, 1=السكان الدائري
+var vehicle_camera_mode: int = 0 # 0=خارجي (كاميرا خلفية), 1=داخلي (قمرة القيادة)
 var is_multiplayer: bool = false
 var selected_weapon_idx: int = 0
 
@@ -286,6 +288,8 @@ func save_settings() -> void:
 	cfg.set_value("profile", "auto_fire", auto_fire)
 	cfg.set_value("profile", "aim_assist", aim_assist)
 	cfg.set_value("profile", "show_fps", show_fps)
+	cfg.set_value("profile", "vehicle_steering_mode", vehicle_steering_mode)
+	cfg.set_value("profile", "vehicle_camera_mode", vehicle_camera_mode)
 	cfg.set_value("stats", "kills", total_kills)
 	cfg.set_value("stats", "deaths", total_deaths)
 	cfg.set_value("stats", "wins", total_wins)
@@ -323,6 +327,8 @@ func load_settings() -> void:
 	auto_fire = bool(cfg.get_value("profile", "auto_fire", true))
 	aim_assist = bool(cfg.get_value("profile", "aim_assist", true))
 	show_fps = bool(cfg.get_value("profile", "show_fps", false))
+	vehicle_steering_mode = clampi(int(cfg.get_value("profile", "vehicle_steering_mode", 0)), 0, 1)
+	vehicle_camera_mode = clampi(int(cfg.get_value("profile", "vehicle_camera_mode", 0)), 0, 1)
 	total_kills = int(cfg.get_value("stats", "kills", 0))
 	total_deaths = int(cfg.get_value("stats", "deaths", 0))
 	total_wins = int(cfg.get_value("stats", "wins", 0))

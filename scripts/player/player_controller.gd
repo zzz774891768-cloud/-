@@ -680,10 +680,15 @@ func _physics_process(delta: float) -> void:
 
 	# Movement vs vehicle
 	if current_vehicle != null:
-		weapon_pivot.visible = (current_seat != 0)
+		weapon_pivot.visible = (current_seat != 0) and (GameState.vehicle_camera_mode == 1)
 		velocity = Vector3.ZERO
 		if _body_col:
 			_body_col.disabled = true
+		if camera:
+			if not camera.top_level:
+				camera.top_level = true
+			var desired_xform: Transform3D = current_vehicle.get_camera_world_transform(GameState.vehicle_camera_mode)
+			camera.global_transform = camera.global_transform.interpolate_with(desired_xform, minf(1.0, delta * 9.5))
 		if _energy_regen_delay <= 0.0:
 			energy = minf(max_energy, energy + 15.0 * delta)
 		vehicle_hud_updated.emit(
@@ -694,6 +699,9 @@ func _physics_process(delta: float) -> void:
 		)
 		vehicle_fuel_updated.emit(int(roundf((current_vehicle.fuel / maxf(1.0, current_vehicle.max_fuel)) * 100.0)), current_vehicle.turbo_active)
 	else:
+		if camera and camera.top_level:
+			camera.top_level = false
+			camera.transform = Transform3D.IDENTITY
 		_update_sniper_scope()
 		if _body_col:
 			_body_col.disabled = false
@@ -749,7 +757,7 @@ func _physics_process(delta: float) -> void:
 				_step_timer -= delta
 				if _step_timer <= 0.0:
 					_step_timer = 0.28 if is_sprinting else (0.58 if is_crouching else 0.42)
-					AudioManager.play("footstep", -10.0, randf_range(0.9, 1.12))
+					AudioManager.play("footstep", -15.0, randf_range(0.92, 1.08))
 		else:
 			velocity.x = move_toward(velocity.x, 0.0, 24.0 * delta)
 			velocity.z = move_toward(velocity.z, 0.0, 24.0 * delta)
@@ -879,6 +887,9 @@ func interact_vehicle() -> void:
 		current_vehicle = null
 		current_seat = -1
 		vehicle_reverse_mode = false
+		if camera:
+			camera.top_level = false
+			camera.transform = Transform3D.IDENTITY
 		if _body_col:
 			_body_col.disabled = false
 		global_position = exit_pos
@@ -912,6 +923,11 @@ func toggle_vehicle_reverse() -> void:
 func honk_vehicle() -> void:
 	if current_vehicle != null:
 		current_vehicle.honk()
+
+func toggle_vehicle_camera() -> void:
+	GameState.vehicle_camera_mode = 1 if GameState.vehicle_camera_mode == 0 else 0
+	GameState.save_settings()
+	AudioManager.play("ui_click", -6.0, 1.1 if GameState.vehicle_camera_mode == 1 else 0.95)
 
 func _update_stealth_state() -> void:
 	if current_vehicle != null:
@@ -947,6 +963,9 @@ func force_eject_from_vehicle(exit_pos: Vector3) -> void:
 	current_vehicle = null
 	current_seat = -1
 	vehicle_reverse_mode = false
+	if camera:
+		camera.top_level = false
+		camera.transform = Transform3D.IDENTITY
 	if _body_col:
 		_body_col.disabled = false
 	global_position = exit_pos
@@ -973,7 +992,7 @@ func _try_fire() -> void:
 	mag_ammo[weapon_idx] -= 1
 	GameState.emit_noise(global_position, 34.0 if str(w["name_ar"]).contains("قناص") else 28.0, team)
 	_fire_cooldown = float(w["fire_rate"])
-	AudioManager.play(str(w["sfx_shot"]), -1.5, randf_range(0.95, 1.06))
+	AudioManager.play(str(w["sfx_shot"]), -5.5, randf_range(0.96, 1.05))
 	GameState.vibrate(16)
 	if muzzle_flash: muzzle_flash.visible = true
 	if muzzle_light: muzzle_light.visible = true

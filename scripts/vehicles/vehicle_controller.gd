@@ -10,10 +10,10 @@ extends CharacterBody3D
 @export var accel: float = 14.0
 @export var turn_speed: float = 2.1
 @export var seat_offsets: Array[Vector3] = [
-	Vector3(-0.48, 0.72, 0.2),
-	Vector3(0.48, 0.72, 0.2),
-	Vector3(-0.48, 0.78, -1.15),
-	Vector3(0.48, 0.78, -1.15)
+	Vector3(-0.44, 1.08, 0.15),
+	Vector3(0.44, 1.08, 0.15),
+	Vector3(-0.46, 1.08, -1.05),
+	Vector3(0.46, 1.08, -1.05)
 ]
 @export var max_hp: int = 240
 
@@ -32,6 +32,7 @@ var is_destroyed: bool = false
 var _respawn_timer: float = 0.0
 var _mesh_root: Node3D = null
 var _ram_cooldown: float = 0.0
+var _smooth_steer: float = 0.0
 
 func _ready() -> void:
 	add_to_group("vehicles")
@@ -111,8 +112,8 @@ func _setup_audio() -> void:
 		return
 	engine_player = AudioStreamPlayer3D.new()
 	engine_player.stream = stream
-	engine_player.volume_db = -10.0
-	engine_player.max_distance = 50.0
+	engine_player.volume_db = -17.0
+	engine_player.max_distance = 36.0
 	add_child(engine_player)
 
 func _physics_process(delta: float) -> void:
@@ -136,13 +137,16 @@ func _physics_process(delta: float) -> void:
 	if driver != null and is_instance_valid(driver) and driver.has_method("get_vehicle_input"):
 		var inp: Vector2 = driver.get_vehicle_input()
 		throttle = inp.y
-		steer = inp.x
+		_smooth_steer = lerpf(_smooth_steer, clampf(inp.x, -1.0, 1.0), minf(1.0, delta * 9.0))
+		steer = _smooth_steer
 		if engine_player and GameState.sfx_enabled and not engine_player.playing:
 			engine_player.play()
 		if engine_player:
 			var ratio: float = clampf(absf(current_speed) / maxf(1.0, max_speed), 0.0, 1.0)
-			engine_player.pitch_scale = lerpf(0.75, 1.85, ratio)
+			engine_player.pitch_scale = lerpf(0.78, 1.55, ratio)
+			engine_player.volume_db = lerpf(-20.0, -13.0, ratio)
 	else:
+		_smooth_steer = lerpf(_smooth_steer, 0.0, minf(1.0, delta * 8.0))
 		if engine_player and engine_player.playing:
 			engine_player.stop()
 
@@ -226,8 +230,8 @@ func _physics_process(delta: float) -> void:
 		var occ = seats[i]
 		if occ != null and is_instance_valid(occ):
 			occ.global_position = to_global(seat_offsets[i])
-			if i == 0 and absf(yaw_delta) > 0.0001 and occ is Node3D:
-				occ.rotate_y(yaw_delta)
+			if absf(yaw_delta) > 0.0001 and occ is Node3D:
+				(occ as Node3D).rotate_y(yaw_delta)
 
 func get_first_free_seat() -> int:
 	for i in range(seats.size()):
@@ -370,3 +374,51 @@ func _respawn_vehicle() -> void:
 		_mesh_root.visible = true
 	if damaged_smoke:
 		damaged_smoke.visible = false
+
+func get_free_passenger_seat() -> int:
+	for i in range(1, seats.size()):
+		if seats[i] == null or not is_instance_valid(seats[i]):
+			return i
+	return -1
+
+func try_enter_passenger(actor: Node) -> int:
+	if is_destroyed:
+		return -1
+	var idx := get_free_passenger_seat()
+	if idx == -1:
+		return -1
+	seats[idx] = actor
+	return idx
+
+func get_driver() -> Node:
+	if seats.size() > 0 and is_instance_valid(seats[0]):
+		return seats[0]
+	return null
+
+func has_friendly_driver(t: String) -> bool:
+	var drv := get_driver()
+	return drv != null and ("team" in drv) and str(drv.team) == t
+
+func get_camera_world_transform(mode: int) -> Transform3D:
+	var fwd := transform.basis.z.normalized()
+	var up := Vector3.UP
+	if mode == 1:
+		# Clean raised interior cockpit view overlooking the hood
+		var eye := to_global(Vector3(-0.32, 1.88, 0.35))
+		var look_at_pt := eye + fwd * 12.0 + Vector3(0.0, -0.35, 0.0)
+		return Transform3D(Basis.looking_at((look_at_pt - eye).normalized(), up), eye)
+	# Exterior chase camera with raycast clearance
+	var pivot := global_position + Vector3(0.0, 2.25, 0.0)
+	var desired_pos := pivot - fwd * (7.2 if vehicle_id != "motorcycle" else 5.0) + Vector3(0.0, 1.45, 0.0)
+	var space := get_world_3d().direct_space_state
+	var q := PhysicsRayQueryParameters3D.create(pivot, desired_pos)
+	q.collision_mask = 1
+	q.exclude = [self]
+	var hit := space.intersect_ray(q)
+	var final_pos := desired_pos
+	if not hit.is_empty():
+		var hp: Vector3 = hit["position"]
+		var back_dir := (pivot - hp).normalized()
+		final_pos = hp + back_dir * 0.45
+	var target := global_position + fwd * 6.0 + Vector3(0.0, 1.15, 0.0)
+	return Transform3D(Basis.looking_at((target - final_pos).normalized(), up), final_pos)

@@ -144,7 +144,7 @@ func _build_menu() -> void:
 		_tab_pages.append(p)
 
 	# Subtle footer credit
-	var credit := UITheme.make_label("تطوير عبدالرحمن الراشدي — 774891768  |  الإصدار v1.9.3", 12, UITheme.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+	var credit := UITheme.make_label("تطوير عبدالرحمن الراشدي — 774891768  |  الإصدار v1.9.4", 12, UITheme.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER)
 	root_v.add_child(credit)
 
 func _build_tab_play() -> Control:
@@ -538,6 +538,7 @@ func _build_settings_controls_page() -> Control:
 func _build_settings_gameplay_page() -> Control:
 	var page := _settings_page("أسلوب اللعب", "خيارات المساعدة واللمس. عطّل المساعدة التي لا تحتاجها للحصول على تجربة أكثر تحدياً.")
 	page.add_child(_mk_toggle_btn("الاهتزاز عند الإطلاق والإصابة", GameState.vibration_enabled, func(on: bool): GameState.vibration_enabled = on))
+	page.add_child(_mk_toggle_btn("القيادة بالسكان الدائري (إيقاف = أزرار ◀ ▶)", GameState.vehicle_steering_mode == 1, func(on: bool): GameState.vehicle_steering_mode = 1 if on else 0; GameState.save_settings()))
 	page.add_child(_mk_toggle_btn("الإطلاق التلقائي عند التصويب على العدو", GameState.auto_fire, func(on: bool): GameState.auto_fire = on))
 	page.add_child(_mk_toggle_btn("مساعدة التصويب", GameState.aim_assist, func(on: bool): GameState.aim_assist = on))
 	page.add_child(_mk_toggle_btn("إعادة التلقيم تلقائياً عند نفاد المخزن", GameState.auto_reload, func(on: bool): GameState.auto_reload = on))

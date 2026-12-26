@@ -11,14 +11,17 @@ signal zombie_defeated(bot: BotAI)
 var hp: int = 85
 var is_dead: bool = false
 var _respawn_timer: float = 0.0
-var _fire_timer: float = 0.6
+var _fire_timer: float = 0.7
 var _patrol_target: Vector3 = Vector3.ZERO
 var _patrol_timer: float = 0.0
-var _groan_timer: float = 4.0
+var _patrol_pause_timer: float = 0.0
+var _wall_bump_cd: float = 0.0
+var _groan_timer: float = 5.0
 var _stuck_steer: float = 1.0
 var _stuck_timer: float = 0.0
 var _strafe_dir: float = 1.0
-var _strafe_timer: float = 1.6
+var _strafe_timer: float = 2.4
+var _combat_pause_timer: float = 0.0
 var _target_scan_timer: float = 0.0
 var _cached_target: Node3D = null
 var _investigate_pos: Vector3 = Vector3.ZERO
@@ -27,6 +30,9 @@ var _last_seen_pos: Vector3 = Vector3.ZERO
 var _last_seen_timer: float = 0.0
 var _anim_player: AnimationPlayer = null
 var _model_root: Node3D = null
+var _seated_vehicle: VehicleController = null
+var _seat_idx: int = -1
+var _veh_scan_timer: float = 0.8
 var spawn_pos: Vector3 = Vector3.ZERO
 var gravity: float = 20.0
 
@@ -93,12 +99,12 @@ func _pick_model_path() -> String:
 		_: return "res://assets/models/characters/soldier.glb"
 
 func _on_noise_heard(pos: Vector3, radius: float, source_team: String) -> void:
-	if is_dead or source_team == team:
+	if is_dead or source_team == team or _seated_vehicle != null:
 		return
-	var listen_mult: float = 1.25 if is_zombie else float([0.85, 1.0, 1.20][clampi(GameState.difficulty, 0, 2)])
+	var listen_mult: float = 1.25 if is_zombie else float([0.80, 0.95, 1.15][clampi(GameState.difficulty, 0, 2)])
 	if global_position.distance_to(pos) <= radius * listen_mult:
 		_investigate_pos = Vector3(pos.x, global_position.y, pos.z)
-		_investigate_timer = randf_range(4.0, 7.0)
+		_investigate_timer = randf_range(3.2, 5.8)
 		_target_scan_timer = 0.0
 
 func _find_anim_player(node: Node) -> AnimationPlayer:
@@ -121,51 +127,160 @@ func _play_anim(partial: String) -> void:
 	if target != "" and _anim_player.current_animation != target:
 		_anim_player.play(target)
 
+func _smooth_turn_toward(dir: Vector3, delta: float, rate: float = 6.5) -> void:
+	if dir.length_squared() < 0.002:
+		return
+	var desired_yaw := atan2(-dir.x, -dir.z)
+	rotation.y = lerp_angle(rotation.y, desired_yaw, minf(1.0, delta * rate))
+
 func _get_detection_range_for(n: Node3D) -> float:
-	var base: float = 62.0 if is_zombie else float([44.0, 52.0, 62.0][clampi(GameState.difficulty, 0, 2)])
+	var base: float = 54.0 if is_zombie else float([38.0, 46.0, 56.0][clampi(GameState.difficulty, 0, 2)])
 	if GameState.time_of_day == 2:
-		base *= 0.72 # Darker at night helps stealth
+		base *= 0.72
 	match GameState.weather:
-		1: base *= 0.60 # Sandstorm reduces visibility
-		2: base *= 0.55 # Heavy fog reduces visibility
-		3: base *= 0.82 # Rain slightly reduces visibility
+		1: base *= 0.62
+		2: base *= 0.56
+		3: base *= 0.84
 	if "is_crouching" in n and n.is_crouching:
-		base *= 0.52
+		base *= 0.55
 	if "is_hidden" in n and n.is_hidden:
-		base *= 0.42
+		base *= 0.44
 	if "is_sprinting" in n and n.is_sprinting:
-		base *= 1.18
+		base *= 1.15
 	return base
+
+func force_eject_from_vehicle(exit_pos: Vector3) -> void:
+	_seated_vehicle = null
+	_seat_idx = -1
+	collision_layer = 2
+	collision_mask = 1 | 2 | 4
+	global_position = exit_pos
+	_pick_new_patrol()
+
+func _leave_vehicle_safely() -> void:
+	if _seated_vehicle == null:
+		return
+	var v: VehicleController = _seated_vehicle
+	var exit_p: Vector3 = v.exit_seat(self) if is_instance_valid(v) else global_position
+	_seated_vehicle = null
+	_seat_idx = -1
+	collision_layer = 2
+	collision_mask = 1 | 2 | 4
+	global_position = exit_p
+	_play_anim("Idle_Gun")
+
+func _find_friendly_vehicle_to_board() -> VehicleController:
+	if is_zombie or team != GameState.player_team:
+		return null
+	var best_v: VehicleController = null
+	var best_d := 16.0
+	for v in get_tree().get_nodes_in_group("vehicles"):
+		if v is VehicleController and is_instance_valid(v) and not v.is_destroyed:
+			if v.has_friendly_driver(team) and v.get_free_passenger_seat() != -1:
+				var d := global_position.distance_to(v.global_position)
+				if d < best_d:
+					best_d = d
+					best_v = v
+	return best_v
 
 func _physics_process(delta: float) -> void:
 	if is_dead:
+		if _seated_vehicle != null:
+			_leave_vehicle_safely()
 		if not is_zombie:
 			_respawn_timer -= delta
 			if _respawn_timer <= 0.0:
 				respawn()
 		return
 
+	# Handle riding inside a friendly vehicle (up to 4 seats per vehicle!)
+	if _seated_vehicle != null:
+		if not is_instance_valid(_seated_vehicle) or _seated_vehicle.is_destroyed:
+			_leave_vehicle_safely()
+			return
+		var drv := _seated_vehicle.get_driver()
+		if drv == null or not is_instance_valid(drv) or ("team" in drv and str(drv.team) != team):
+			_leave_vehicle_safely()
+			return
+		collision_layer = 0
+		collision_mask = 0
+		velocity = Vector3.ZERO
+		_play_anim("Idle_Gun")
+		# Allow passengers to calmly shoot nearby enemies while riding
+		_target_scan_timer -= delta
+		if _target_scan_timer <= 0.0 or not is_instance_valid(_cached_target) or ("is_dead" in _cached_target and _cached_target.is_dead):
+			_cached_target = _find_nearest_enemy()
+			_target_scan_timer = 0.45
+		if _cached_target != null and _has_line_of_sight(_cached_target):
+			var td := _cached_target.global_position - global_position
+			td.y = 0.0
+			_smooth_turn_toward(td.normalized(), delta, 5.0)
+			_fire_timer -= delta
+			if td.length() < 36.0 and _fire_timer <= 0.0:
+				_fire_timer = float([1.7, 1.25, 0.9][clampi(GameState.difficulty, 0, 2)])
+				_bot_shoot(_cached_target)
+		return
+
+	# Periodically check if player is driving a nearby vehicle with an open seat
+	if not is_zombie and team == GameState.player_team:
+		_veh_scan_timer -= delta
+		if _veh_scan_timer <= 0.0:
+			_veh_scan_timer = 0.85
+			var v_to_board := _find_friendly_vehicle_to_board()
+			if v_to_board != null:
+				var dist_v := global_position.distance_to(v_to_board.global_position)
+				if dist_v <= 5.5:
+					var seat := v_to_board.try_enter_passenger(self)
+					if seat != -1:
+						_seated_vehicle = v_to_board
+						_seat_idx = seat
+						collision_layer = 0
+						collision_mask = 0
+						velocity = Vector3.ZERO
+						return
+				else:
+					var to_v := (v_to_board.global_position - global_position)
+					to_v.y = 0.0
+					if to_v.length() > 0.2:
+						to_v = to_v.normalized()
+						_smooth_turn_toward(to_v, delta, 7.0)
+						velocity.x = to_v.x * 4.4
+						velocity.z = to_v.z * 4.4
+						_play_anim("Walk")
+						if not is_on_floor():
+							velocity.y -= gravity * delta
+						move_and_slide()
+						return
+
 	if not is_on_floor():
 		velocity.y -= gravity * delta
 
 	if _stuck_timer > 0.0:
 		_stuck_timer -= delta
+	if _wall_bump_cd > 0.0:
+		_wall_bump_cd -= delta
 	if _investigate_timer > 0.0:
 		_investigate_timer -= delta
 	if _last_seen_timer > 0.0:
 		_last_seen_timer -= delta
+	if _combat_pause_timer > 0.0:
+		_combat_pause_timer -= delta
 	_strafe_timer -= delta
 	if _strafe_timer <= 0.0:
-		_strafe_timer = randf_range(1.2, 2.8)
+		_strafe_timer = randf_range(2.2, 4.0)
 		_strafe_dir = -1.0 if randf() < 0.5 else 1.0
+		if not is_zombie and randf() < 0.45:
+			_combat_pause_timer = randf_range(0.8, 1.8)
 
 	_target_scan_timer -= delta
 	if _target_scan_timer <= 0.0 or not is_instance_valid(_cached_target) or (_cached_target != null and "is_dead" in _cached_target and _cached_target.is_dead):
 		_cached_target = _find_nearest_enemy()
-		_target_scan_timer = 0.18 if not is_zombie else 0.14
+		_target_scan_timer = 0.30 if not is_zombie else 0.22
 	var target := _cached_target
-	var diff_speed: float = [4.0, 4.9, 5.8][clampi(GameState.difficulty, 0, 2)]
-	var move_spd: float = (4.1 + minf(GameState.zombie_wave * 0.22, 1.8)) if is_zombie else diff_speed
+
+	# Calm, natural speeds (no manic nonstop sprinting)
+	var diff_speed: float = [2.8, 3.4, 4.0][clampi(GameState.difficulty, 0, 2)]
+	var move_spd: float = (3.4 + minf(GameState.zombie_wave * 0.18, 1.4)) if is_zombie else diff_speed
 
 	if target != null:
 		var has_los := _has_line_of_sight(target)
@@ -175,67 +290,73 @@ func _physics_process(delta: float) -> void:
 
 		if has_los:
 			_last_seen_pos = target.global_position
-			_last_seen_timer = 3.5
+			_last_seen_timer = 3.0
 
-		if dir.length() > 0.05:
-			look_at(global_position + dir, Vector3.UP)
+		_smooth_turn_toward(dir, delta, 7.2)
 
 		var move_dir := dir
 		if is_on_wall():
 			if _stuck_timer <= 0.0:
 				_stuck_steer = -1.0 if randf() < 0.5 else 1.0
-				_stuck_timer = 1.2
-			move_dir = dir.rotated(Vector3.UP, deg_to_rad(65.0 * _stuck_steer))
+				_stuck_timer = 1.4
+			move_dir = dir.rotated(Vector3.UP, deg_to_rad(70.0 * _stuck_steer))
 
 		if is_zombie:
 			_groan_timer -= delta
 			if _groan_timer <= 0.0:
-				_groan_timer = randf_range(5.0, 9.0)
-				AudioManager.play_3d("zombie_groan", global_position, -9.0, randf_range(0.85, 1.15))
+				_groan_timer = randf_range(6.0, 11.0)
+				AudioManager.play_3d("zombie_groan", global_position, -13.0, randf_range(0.86, 1.12))
 			if dist > 1.85:
 				velocity.x = move_dir.x * move_spd
 				velocity.z = move_dir.z * move_spd
-				_play_anim("ZombieRun" if dist < 16.0 else "ZombieWalk")
+				_play_anim("ZombieWalk" if dist > 9.0 else "ZombieRun")
 			else:
 				velocity.x = 0.0
 				velocity.z = 0.0
 				_play_anim("ZombieBite")
 				_fire_timer -= delta
 				if _fire_timer <= 0.0:
-					_fire_timer = 1.1
+					_fire_timer = 1.15
 					if target.has_method("take_damage"):
-						target.take_damage(16 + (GameState.zombie_wave - 1) * 2, self)
+						target.take_damage(14 + (GameState.zombie_wave - 1) * 2, self)
 		else:
-			if dist > 16.0 or not has_los:
+			if dist > 22.0 or not has_los:
+				# Advance at measured walk/jog pace
 				velocity.x = move_dir.x * move_spd
 				velocity.z = move_dir.z * move_spd
-				_play_anim("Run_Shoot" if (dist < 28.0 and has_los) else "Run")
-			elif dist < 7.0:
-				velocity.x = -move_dir.x * (move_spd * 0.55)
-				velocity.z = -move_dir.z * (move_spd * 0.55)
-				_play_anim("Run_Back")
+				_play_anim("Walk")
+			elif dist < 6.5:
+				# Back off slowly while firing
+				velocity.x = -move_dir.x * (move_spd * 0.48)
+				velocity.z = -move_dir.z * (move_spd * 0.48)
+				_play_anim("Idle_Gun")
+			elif _combat_pause_timer > 0.0:
+				# Stand firmly to aim & fire calm bursts
+				velocity.x = move_toward(velocity.x, 0.0, 12.0 * delta)
+				velocity.z = move_toward(velocity.z, 0.0, 12.0 * delta)
+				_play_anim("Idle_Gun")
 			else:
-				# Tactical strafe while firing
+				# Gentle tactical strafe
 				var right := dir.cross(Vector3.UP).normalized() * _strafe_dir
-				velocity.x = right.x * (move_spd * 0.48)
-				velocity.z = right.z * (move_spd * 0.48)
-				_play_anim("Run_Shoot")
+				velocity.x = right.x * (move_spd * 0.38)
+				velocity.z = right.z * (move_spd * 0.38)
+				_play_anim("Walk")
 
 			_fire_timer -= delta
-			if dist < 44.0 and has_los and _fire_timer <= 0.0:
-				var cadence: float = [1.5, 1.0, 0.68][clampi(GameState.difficulty, 0, 2)]
-				_fire_timer = cadence + randf_range(0.0, 0.35)
+			if dist < 42.0 and has_los and _fire_timer <= 0.0:
+				var cadence: float = [1.65, 1.15, 0.80][clampi(GameState.difficulty, 0, 2)]
+				_fire_timer = cadence + randf_range(0.05, 0.45)
 				_bot_shoot(target)
 	elif _investigate_timer > 0.0 or _last_seen_timer > 0.0:
 		var goal := _last_seen_pos if _last_seen_timer > 0.0 else _investigate_pos
 		var idir := goal - global_position
 		idir.y = 0.0
-		if idir.length() > 2.2:
+		if idir.length() > 2.4:
 			idir = idir.normalized()
-			look_at(global_position + idir, Vector3.UP)
-			velocity.x = idir.x * (move_spd * 0.78)
-			velocity.z = idir.z * (move_spd * 0.78)
-			_play_anim("ZombieWalk" if is_zombie else "Run")
+			_smooth_turn_toward(idir, delta, 6.0)
+			velocity.x = idir.x * (move_spd * 0.72)
+			velocity.z = idir.z * (move_spd * 0.72)
+			_play_anim("ZombieWalk" if is_zombie else "Walk")
 		else:
 			_investigate_timer = 0.0
 			_last_seen_timer = 0.0
@@ -243,21 +364,36 @@ func _physics_process(delta: float) -> void:
 			velocity.z = 0.0
 			_play_anim("ZombieIdle" if is_zombie else "Idle_Gun")
 	else:
-		_patrol_timer -= delta
-		if _patrol_timer <= 0.0 or global_position.distance_to(_patrol_target) < 2.2 or is_on_wall():
-			_pick_new_patrol()
-		var pdir := (_patrol_target - global_position)
-		pdir.y = 0.0
-		if pdir.length() > 0.5:
-			pdir = pdir.normalized()
-			look_at(global_position + pdir, Vector3.UP)
-			velocity.x = pdir.x * (move_spd * 0.6)
-			velocity.z = pdir.z * (move_spd * 0.6)
-			_play_anim("ZombieWalk" if is_zombie else "Walk")
-		else:
-			velocity.x = 0.0
-			velocity.z = 0.0
+		# Calm patrol with natural idle pauses
+		if _patrol_pause_timer > 0.0:
+			_patrol_pause_timer -= delta
+			velocity.x = move_toward(velocity.x, 0.0, 10.0 * delta)
+			velocity.z = move_toward(velocity.z, 0.0, 10.0 * delta)
 			_play_anim("ZombieIdle" if is_zombie else "Idle_Gun")
+		else:
+			_patrol_timer -= delta
+			var hit_wall := is_on_wall() and _wall_bump_cd <= 0.0
+			if _patrol_timer <= 0.0 or global_position.distance_to(_patrol_target) < 2.2 or hit_wall:
+				if hit_wall:
+					_wall_bump_cd = 1.6
+				_patrol_pause_timer = randf_range(1.6, 3.8)
+				_pick_new_patrol()
+				velocity.x = 0.0
+				velocity.z = 0.0
+				_play_anim("ZombieIdle" if is_zombie else "Idle_Gun")
+			else:
+				var pdir := (_patrol_target - global_position)
+				pdir.y = 0.0
+				if pdir.length() > 0.6:
+					pdir = pdir.normalized()
+					_smooth_turn_toward(pdir, delta, 5.2)
+					velocity.x = pdir.x * (move_spd * 0.56)
+					velocity.z = pdir.z * (move_spd * 0.56)
+					_play_anim("ZombieWalk" if is_zombie else "Walk")
+				else:
+					velocity.x = 0.0
+					velocity.z = 0.0
+					_play_anim("ZombieIdle" if is_zombie else "Idle_Gun")
 
 	move_and_slide()
 
@@ -267,14 +403,15 @@ func _has_line_of_sight(target: Node3D) -> bool:
 	var dest_h := 0.85 if ("is_crouching" in target and target.is_crouching) else 1.25
 	var dest := target.global_position + Vector3(0, dest_h, 0)
 	var q := PhysicsRayQueryParameters3D.create(origin, dest)
-	q.collision_mask = 1 # Static world geometry (walls, buildings, doors, solid furniture)
+	q.collision_mask = 1
 	q.exclude = [self]
 	var hit := space.intersect_ray(q)
 	return hit.is_empty()
 
 func _pick_new_patrol() -> void:
-	_patrol_timer = randf_range(4.0, 8.0)
-	_patrol_target = Vector3(randf_range(-34.0, 34.0), global_position.y, randf_range(-34.0, 34.0))
+	_patrol_timer = randf_range(6.0, 12.0)
+	_patrol_target = spawn_pos + Vector3(randf_range(-18.0, 18.0), 0.0, randf_range(-18.0, 18.0))
+	_patrol_target.y = global_position.y
 
 func _find_nearest_enemy() -> Node3D:
 	var best: Node3D = null
@@ -290,22 +427,20 @@ func _find_nearest_enemy() -> Node3D:
 		var det_r := _get_detection_range_for(n)
 		if d > det_r:
 			continue
-		# Close footsteps can be heard through light cover; farther targets need line of sight.
 		if d > 8.5 and not _has_line_of_sight(n):
 			continue
-		# Slightly favor hostile human players over bots at comparable distances.
-		var score := d - (4.0 if n.is_in_group("players") else 0.0)
+		var score := d - (3.5 if n.is_in_group("players") else 0.0)
 		if score < best_score:
 			best_score = score
 			best = n
 	return best
 
 func _bot_shoot(target: Node3D) -> void:
-	AudioManager.play_3d("shot_rifle", global_position, -7.0, randf_range(0.92, 1.08))
-	GameState.emit_noise(global_position, 28.0, team)
-	var acc: float = [0.35, 0.52, 0.70][clampi(GameState.difficulty, 0, 2)]
+	AudioManager.play_3d("shot_rifle", global_position, -12.0, randf_range(0.92, 1.06))
+	GameState.emit_noise(global_position, 26.0, team)
+	var acc: float = [0.32, 0.48, 0.66][clampi(GameState.difficulty, 0, 2)]
 	var aim_distance := global_position.distance_to(target.global_position)
-	acc *= clampf(1.0 - aim_distance / 125.0, 0.48, 1.0)
+	acc *= clampf(1.0 - aim_distance / 120.0, 0.46, 1.0)
 	if "is_crouching" in target and target.is_crouching:
 		acc *= 0.80
 	if "is_hidden" in target and target.is_hidden:
@@ -313,12 +448,12 @@ func _bot_shoot(target: Node3D) -> void:
 	if target is CharacterBody3D and Vector2(target.velocity.x, target.velocity.z).length() > 3.5:
 		acc *= 0.82
 	match GameState.weather:
-		1: acc *= 0.72 # Sandstorm
-		2: acc *= 0.78 # Fog
-		3: acc *= 0.88 # Rain
-	acc = clampf(acc, 0.08, 0.82)
+		1: acc *= 0.72
+		2: acc *= 0.78
+		3: acc *= 0.88
+	acc = clampf(acc, 0.08, 0.78)
 	if randf() <= acc:
-		var dmg: int = [6, 9, 13][clampi(GameState.difficulty, 0, 2)]
+		var dmg: int = [6, 9, 12][clampi(GameState.difficulty, 0, 2)]
 		if aim_distance > 28.0:
 			dmg = maxi(3, int(roundf(float(dmg) * 0.78)))
 		if target.has_method("take_damage"):
@@ -344,8 +479,10 @@ func take_damage_check(amount: int, attacker: Node = null) -> bool:
 
 func _die(attacker: Node = null) -> void:
 	is_dead = true
-	_respawn_timer = 4.0
+	_respawn_timer = 4.5
 	collision_layer = 0
+	if _seated_vehicle != null:
+		_leave_vehicle_safely()
 	if not is_zombie:
 		_play_anim("Death")
 	var k_team := "blue"
@@ -371,8 +508,10 @@ func respawn() -> void:
 	is_dead = false
 	hp = max_hp
 	collision_layer = 2
+	collision_mask = 1 | 2 | 4
 	_investigate_timer = 0.0
 	_last_seen_timer = 0.0
+	_patrol_pause_timer = 1.0
 	global_position = spawn_pos + Vector3(randf_range(-2.5, 2.5), 0.2, randf_range(-2.5, 2.5))
 	_pick_new_patrol()
 	_play_anim("Idle_Gun")
