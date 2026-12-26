@@ -23,6 +23,14 @@ var _strafe_dir: float = 1.0
 var _strafe_timer: float = 2.4
 var _combat_pause_timer: float = 0.0
 var _target_scan_timer: float = 0.0
+var is_crouching: bool = false
+var _cover_pos: Vector3 = Vector3.ZERO
+var _has_cover: bool = false
+var _cover_timer: float = 0.0
+var _cover_scan_cd: float = 0.0
+var _burst_left: int = 0
+var _reload_timer: float = 0.0
+var _shots_in_mag: int = 12
 var _cached_target: Node3D = null
 var _investigate_pos: Vector3 = Vector3.ZERO
 var _investigate_timer: float = 0.0
@@ -154,6 +162,9 @@ func force_eject_from_vehicle(exit_pos: Vector3) -> void:
 	_seat_idx = -1
 	collision_layer = 2
 	collision_mask = 1 | 2 | 4
+	if _model_root:
+		_model_root.position.y = 0.0
+		_model_root.scale = Vector3.ONE
 	global_position = exit_pos
 	_pick_new_patrol()
 
@@ -166,6 +177,9 @@ func _leave_vehicle_safely() -> void:
 	_seat_idx = -1
 	collision_layer = 2
 	collision_mask = 1 | 2 | 4
+	if _model_root:
+		_model_root.position.y = 0.0
+		_model_root.scale = Vector3.ONE
 	global_position = exit_p
 	_play_anim("Idle_Gun")
 
@@ -205,6 +219,9 @@ func _physics_process(delta: float) -> void:
 		collision_layer = 0
 		collision_mask = 0
 		velocity = Vector3.ZERO
+		if _model_root:
+			_model_root.position.y = -0.32
+			_model_root.scale = Vector3(0.95, 0.78, 0.95)
 		_play_anim("Idle_Gun")
 		# Allow passengers to calmly shoot nearby enemies while riding
 		_target_scan_timer -= delta
@@ -249,7 +266,15 @@ func _physics_process(delta: float) -> void:
 						_play_anim("Walk")
 						if not is_on_floor():
 							velocity.y -= gravity * delta
-						move_and_slide()
+						# Smooth visual crouch height (when NOT seated in a vehicle)
+	if _model_root and _seated_vehicle == null:
+		var target_my: float = -0.22 if is_crouching else 0.0
+		var target_sy: float = 0.80 if is_crouching else 1.0
+		_model_root.position.y = lerpf(_model_root.position.y, target_my, minf(1.0, delta * 9.0))
+		_model_root.scale.y = lerpf(_model_root.scale.y, target_sy, minf(1.0, delta * 9.0))
+
+	move_and_slide()
+	_apply_slide_collision_physics(delta)
 						return
 
 	if not is_on_floor():
@@ -265,6 +290,16 @@ func _physics_process(delta: float) -> void:
 		_last_seen_timer -= delta
 	if _combat_pause_timer > 0.0:
 		_combat_pause_timer -= delta
+	if _cover_scan_cd > 0.0:
+		_cover_scan_cd -= delta
+	if _cover_timer > 0.0:
+		_cover_timer -= delta
+		if _cover_timer <= 0.0:
+			_has_cover = false
+	if _reload_timer > 0.0:
+		_reload_timer -= delta
+		if _reload_timer <= 0.0:
+			_shots_in_mag = 12
 	_strafe_timer -= delta
 	if _strafe_timer <= 0.0:
 		_strafe_timer = randf_range(2.2, 4.0)
@@ -295,13 +330,10 @@ func _physics_process(delta: float) -> void:
 		_smooth_turn_toward(dir, delta, 7.2)
 
 		var move_dir := dir
-		if is_on_wall():
-			if _stuck_timer <= 0.0:
-				_stuck_steer = -1.0 if randf() < 0.5 else 1.0
-				_stuck_timer = 1.4
-			move_dir = dir.rotated(Vector3.UP, deg_to_rad(70.0 * _stuck_steer))
+		move_dir = _avoid_wall_ahead(move_dir)
 
 		if is_zombie:
+			is_crouching = false
 			_groan_timer -= delta
 			if _groan_timer <= 0.0:
 				_groan_timer = randf_range(6.0, 11.0)
@@ -320,34 +352,71 @@ func _physics_process(delta: float) -> void:
 					if target.has_method("take_damage"):
 						target.take_damage(14 + (GameState.zombie_wave - 1) * 2, self)
 		else:
-			if dist > 22.0 or not has_los:
-				# Advance at measured walk/jog pace
+			# Tactical SFG2-style cover seeking when hurt, reloading, or mid-range firefight
+			var need_cover: bool = (_reload_timer > 0.0) or (hp < int(max_hp * 0.55)) or (has_los and dist > 10.0 and dist < 34.0 and randf() < 0.015)
+			if need_cover and not _has_cover and _cover_scan_cd <= 0.0:
+				_cover_scan_cd = 2.6
+				_try_pick_cover(target)
+
+			if _has_cover:
+				var to_cov: Vector3 = _cover_pos - global_position
+				to_cov.y = 0.0
+				if to_cov.length() > 1.1:
+					var cdir := _avoid_wall_ahead(to_cov.normalized())
+					velocity.x = cdir.x * (move_spd * 1.05)
+					velocity.z = cdir.z * (move_spd * 1.05)
+					is_crouching = false
+					_play_anim("Walk")
+				else:
+					# Hold behind cover and crouch down to reload/peek
+					velocity.x = move_toward(velocity.x, 0.0, 14.0 * delta)
+					velocity.z = move_toward(velocity.z, 0.0, 14.0 * delta)
+					is_crouching = true
+					_play_anim("Idle_Gun")
+			elif dist > 22.0 or not has_los:
+				is_crouching = false
 				velocity.x = move_dir.x * move_spd
 				velocity.z = move_dir.z * move_spd
 				_play_anim("Walk")
 			elif dist < 6.5:
-				# Back off slowly while firing
+				is_crouching = false
 				velocity.x = -move_dir.x * (move_spd * 0.48)
 				velocity.z = -move_dir.z * (move_spd * 0.48)
 				_play_anim("Idle_Gun")
 			elif _combat_pause_timer > 0.0:
-				# Stand firmly to aim & fire calm bursts
+				# Crouch slightly while taking calm aimed burst shots
+				is_crouching = true
 				velocity.x = move_toward(velocity.x, 0.0, 12.0 * delta)
 				velocity.z = move_toward(velocity.z, 0.0, 12.0 * delta)
 				_play_anim("Idle_Gun")
 			else:
-				# Gentle tactical strafe
-				var right := dir.cross(Vector3.UP).normalized() * _strafe_dir
+				is_crouching = false
+				var right := _avoid_wall_ahead(dir.cross(Vector3.UP).normalized() * _strafe_dir)
 				velocity.x = right.x * (move_spd * 0.38)
 				velocity.z = right.z * (move_spd * 0.38)
 				_play_anim("Walk")
 
+			# Burst-fire + realistic reload cycle
 			_fire_timer -= delta
-			if dist < 42.0 and has_los and _fire_timer <= 0.0:
-				var cadence: float = [1.65, 1.15, 0.80][clampi(GameState.difficulty, 0, 2)]
-				_fire_timer = cadence + randf_range(0.05, 0.45)
-				_bot_shoot(target)
+			if dist < 42.0 and has_los and _reload_timer <= 0.0 and _fire_timer <= 0.0:
+				if _shots_in_mag <= 0:
+					_reload_timer = 1.9
+					_burst_left = 0
+					is_crouching = true
+					AudioManager.play_3d("reload_rifle", global_position, -14.0, 1.0)
+				else:
+					if _burst_left <= 0:
+						_burst_left = randi_range(2, 3)
+					_burst_left -= 1
+					_shots_in_mag -= 1
+					_bot_shoot(target)
+					if _burst_left > 0:
+						_fire_timer = 0.16 # Rapid burst inside volley
+					else:
+						var cadence: float = [1.55, 1.10, 0.78][clampi(GameState.difficulty, 0, 2)]
+						_fire_timer = cadence + randf_range(0.10, 0.45)
 	elif _investigate_timer > 0.0 or _last_seen_timer > 0.0:
+		is_crouching = false
 		var goal := _last_seen_pos if _last_seen_timer > 0.0 else _investigate_pos
 		var idir := goal - global_position
 		idir.y = 0.0
@@ -365,6 +434,7 @@ func _physics_process(delta: float) -> void:
 			_play_anim("ZombieIdle" if is_zombie else "Idle_Gun")
 	else:
 		# Calm patrol with natural idle pauses
+		is_crouching = false
 		if _patrol_pause_timer > 0.0:
 			_patrol_pause_timer -= delta
 			velocity.x = move_toward(velocity.x, 0.0, 10.0 * delta)
@@ -396,6 +466,118 @@ func _physics_process(delta: float) -> void:
 					_play_anim("ZombieIdle" if is_zombie else "Idle_Gun")
 
 	move_and_slide()
+
+func _avoid_wall_ahead(desired_dir: Vector3) -> Vector3:
+	if desired_dir.length_squared() < 0.01:
+		return desired_dir
+	var space := get_world_3d().direct_space_state
+	var origin := global_position + Vector3(0, 1.0, 0)
+	var fwd_ray := PhysicsRayQueryParameters3D.create(origin, origin + desired_dir * 2.1)
+	fwd_ray.collision_mask = 1
+	fwd_ray.exclude = [self]
+	var hit := space.intersect_ray(fwd_ray)
+	if hit.is_empty():
+		return desired_dir
+	var n: Vector3 = hit["normal"]
+	n.y = 0.0
+	if n.length_squared() < 0.001:
+		return desired_dir
+	n = n.normalized()
+	# Slide cleanly along the wall tangent instead of bashing into it!
+	var slide_dir := desired_dir.slide(n)
+	slide_dir.y = 0.0
+	if slide_dir.length_squared() > 0.04:
+		return slide_dir.normalized()
+	var side_dir := n.cross(Vector3.UP).normalized() * _stuck_steer
+	return side_dir
+
+func _try_pick_cover(threat: Node3D) -> void:
+	if threat == null or not is_instance_valid(threat):
+		return
+	var space := get_world_3d().direct_space_state
+	var away: Vector3 = global_position - threat.global_position
+	away.y = 0.0
+	if away.length_squared() < 0.01:
+		away = Vector3.FORWARD
+	away = away.normalized()
+	var best_pos := Vector3.ZERO
+	var best_dist := INF
+	# Cast 8 short probes to find a nearby wall/crate surface to tuck behind
+	for i in range(8):
+		var ang: float = (TAU * float(i)) / 8.0
+		var pdir := Vector3(cos(ang), 0.0, sin(ang))
+		var origin := global_position + Vector3(0, 0.9, 0)
+		var rq := PhysicsRayQueryParameters3D.create(origin, origin + pdir * 10.5)
+		rq.collision_mask = 1
+		rq.exclude = [self]
+		var hit := space.intersect_ray(rq)
+		if hit.is_empty():
+			continue
+		var hit_p: Vector3 = hit["position"]
+		var candidate: Vector3 = hit_p + away * 1.15
+		candidate.y = global_position.y
+		var d := global_position.distance_to(candidate)
+		if d < 1.8 or d > best_dist:
+			continue
+		# Confirm the cover spot actually blocks the threat's line of sight
+		var blk := PhysicsRayQueryParameters3D.create(candidate + Vector3(0, 1.0, 0), threat.global_position + Vector3(0, 1.3, 0))
+		blk.collision_mask = 1
+		blk.exclude = [self]
+		if not space.intersect_ray(blk).is_empty():
+			best_dist = d
+			best_pos = candidate
+	if best_dist < INF:
+		_cover_pos = best_pos
+		_has_cover = true
+		_cover_timer = randf_range(3.5, 6.0)
+
+func _apply_slide_collision_physics(delta: float) -> void:
+	var col_count: int = get_slide_collision_count()
+	for i in range(col_count):
+		var col := get_slide_collision(i)
+		if col == null:
+			continue
+		var n := col.get_normal()
+		var other := col.get_collider()
+		if absf(n.y) < 0.45:
+			# Solid bump against another character (player or bot) — gentle physical push separation
+			if other is CharacterBody3D and other != self:
+				var push_dir := Vector3(n.x, 0.0, n.z)
+				if push_dir.length_squared() > 0.01:
+					push_dir = push_dir.normalized()
+					velocity.x += push_dir.x * 2.2 * delta * 6.0
+					velocity.z += push_dir.z * 2.2 * delta * 6.0
+			else:
+				# Real wall bump: slide velocity along the wall tangent and pick side turn
+				if _stuck_timer <= 0.0:
+					var right_side := Vector3(-n.z, 0.0, n.x)
+					_stuck_steer = 1.0 if velocity.dot(right_side) >= 0.0 else -1.0
+					_stuck_timer = 1.1
+
+func _spawn_bot_tracer(start_p: Vector3, end_p: Vector3) -> void:
+	if get_tree().current_scene == null:
+		return
+	var dist := start_p.distance_to(end_p)
+	if dist < 1.0:
+		return
+	var mesh := MeshInstance3D.new()
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 0.014
+	cyl.bottom_radius = 0.014
+	cyl.height = minf(dist, 42.0)
+	mesh.mesh = cyl
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(1.0, 0.88, 0.42, 0.72)
+	mat.emission_enabled = true
+	mat.emission = Color(1.0, 0.72, 0.20)
+	mat.emission_energy_multiplier = 2.6
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mesh.material_override = mat
+	get_tree().current_scene.add_child(mesh)
+	mesh.global_position = (start_p + end_p) * 0.5
+	mesh.look_at(end_p, Vector3.UP)
+	mesh.rotate_object_local(Vector3.RIGHT, PI * 0.5)
+	get_tree().create_timer(0.05).timeout.connect(mesh.queue_free)
 
 func _has_line_of_sight(target: Node3D) -> bool:
 	var space := get_world_3d().direct_space_state
@@ -458,6 +640,7 @@ func _bot_shoot(target: Node3D) -> void:
 			dmg = maxi(3, int(roundf(float(dmg) * 0.78)))
 		if target.has_method("take_damage"):
 			target.take_damage(dmg, self)
+	_spawn_bot_tracer(global_position + Vector3(0, 1.32, 0), target.global_position + Vector3(0, 1.15, 0))
 
 func take_damage(amount: int, attacker: Node = null) -> void:
 	take_damage_check(amount, attacker)

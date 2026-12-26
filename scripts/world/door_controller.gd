@@ -6,6 +6,7 @@ var is_open: bool = false
 var _closed_rot_y: float = 0.0
 var _target_rot_y: float = 0.0
 var _pivot: Node3D = null
+var _col_body: StaticBody3D = null
 var _col_shape: CollisionShape3D = null
 var _swing_speed: float = 7.5
 
@@ -16,15 +17,15 @@ func _ready() -> void:
 	_pivot = Node3D.new()
 	add_child(_pivot)
 
-	var col_body := StaticBody3D.new()
-	col_body.collision_layer = 1
+	_col_body = StaticBody3D.new()
+	_col_body.collision_layer = 1
 	_col_shape = CollisionShape3D.new()
 	var box := BoxShape3D.new()
 	box.size = Vector3(1.22, 2.30, 0.14)
 	_col_shape.shape = box
 	_col_shape.position = Vector3(0.61, 1.15, 0.0)
-	col_body.add_child(_col_shape)
-	_pivot.add_child(col_body)
+	_col_body.add_child(_col_shape)
+	_pivot.add_child(_col_body)
 
 	var path := "res://assets/models/buildings/door.glb"
 	if ResourceLoader.exists(path):
@@ -62,9 +63,11 @@ func kick_open(actor_team: String = "") -> void:
 func set_open(open_state: bool, sync_net: bool = false, fast: bool = false) -> void:
 	is_open = open_state
 	_swing_speed = 15.0 if fast else 7.5
-	_target_rot_y = deg_to_rad(95.0) if is_open else 0.0
+	_target_rot_y = deg_to_rad(105.0) if is_open else 0.0
 	if _col_shape:
 		_col_shape.disabled = is_open
+	if _col_body:
+		_col_body.collision_layer = 0 if is_open else 1
 	AudioManager.play_3d("door", global_position, 1.0 if fast else -2.0, 1.25 if fast else 1.0)
 	if sync_net and door_id >= 0 and GameState.is_multiplayer:
 		NetworkManager.broadcast_door_state(door_id, is_open)

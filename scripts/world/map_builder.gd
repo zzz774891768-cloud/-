@@ -146,6 +146,8 @@ func _setup_environment() -> void:
 	add_child(we)
 
 	sun.shadow_enabled = (GameState.graphics_quality >= 1)
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	sun.directional_shadow_max_distance = 62.0
 	add_child(sun)
 
 func _add_solid_box(pos: Vector3, size: Vector3, mat: Material) -> StaticBody3D:
@@ -466,7 +468,14 @@ func _build_simple_walk_in_house(origin: Vector3, rot_deg: float, tint: Color) -
 	add_part.call(Vector3(-3.4, 0.62, -1.6), Vector3(2.0, 0.8, 1.2), roof_mat, false)
 	add_part.call(Vector3(2.6, 0.55, -2.6), Vector3(1.4, 0.7, 0.8), wood_mat, false)
 	# Small exterior step helps the doorway read clearly.
-	add_part.call(Vector3(0, 0.12, 4.8), Vector3(2.1, 0.24, 1.0), _mat_curb, true)
+	add_part.call(Vector3(0, 0.04, 4.9), Vector3(2.2, 0.08, 1.2), _mat_curb, false)
+	var entry_ramp := CollisionShape3D.new()
+	var er_box := BoxShape3D.new()
+	er_box.size = Vector3(2.1, 0.12, 1.85)
+	entry_ramp.shape = er_box
+	entry_ramp.position = Vector3(0.0, 0.08, 4.72)
+	entry_ramp.rotation_degrees = Vector3(8.5, 0.0, 0.0)
+	house_collision.add_child(entry_ramp)
 
 func _build_single_enterable_house(origin: Vector3, rot_deg: float) -> void:
 	var root := Node3D.new()
@@ -517,12 +526,40 @@ func _build_single_enterable_house(origin: Vector3, rot_deg: float) -> void:
 	add_local.call(Vector3(3.2, h / 2, d / 2), Vector3(4.6, h, t), _mat_wall)
 	add_local.call(Vector3(0, 3.0, d / 2), Vector3(1.8, 1.2, t), _mat_wall)
 
-	# Smooth 10-step exterior stairs leading to roof + top landing
+	# Doorway threshold ramp (smoothly climbs 0.20m floor lip!)
+	var door_ramp_sb := StaticBody3D.new()
+	door_ramp_sb.collision_layer = 1
+	var dr_col := CollisionShape3D.new()
+	var dr_box := BoxShape3D.new()
+	dr_box.size = Vector3(2.0, 0.12, 1.65)
+	dr_col.shape = dr_box
+	door_ramp_sb.position = Vector3(0.0, 0.08, d / 2.0 + 0.55)
+	door_ramp_sb.rotation_degrees = Vector3(9.0, 0.0, 0.0)
+	door_ramp_sb.add_child(dr_col)
+	root.add_child(door_ramp_sb)
+
+	# Smooth 10-step exterior stairs visual + continuous invisible climbable ramp!
 	for step in range(10):
-		var sy := 0.18 + step * 0.35
-		var sz := -4.2 + step * 0.72
-		add_local.call(Vector3(-w / 2 - 1.0, sy, sz), Vector3(1.7, 0.36, 0.78), _mat_curb)
-	add_local.call(Vector3(-w / 2 - 0.65, h - 0.05, 3.0), Vector3(2.2, 0.25, 1.9), _mat_curb)
+		var sy: float = 0.18 + float(step) * 0.35
+		var sz: float = -4.2 + float(step) * 0.72
+		var step_mi := MeshInstance3D.new()
+		var step_bm := BoxMesh.new()
+		step_bm.size = Vector3(1.7, 0.36, 0.78)
+		step_mi.mesh = step_bm
+		step_mi.material_override = _mat_curb
+		step_mi.position = Vector3(-w / 2.0 - 1.0, sy, sz)
+		root.add_child(step_mi)
+	var stair_ramp_sb := StaticBody3D.new()
+	stair_ramp_sb.collision_layer = 1
+	var sr_col := CollisionShape3D.new()
+	var sr_box := BoxShape3D.new()
+	sr_box.size = Vector3(1.9, 0.22, 8.2)
+	sr_col.shape = sr_box
+	stair_ramp_sb.position = Vector3(-w / 2.0 - 1.0, 1.82, -0.75)
+	stair_ramp_sb.rotation_degrees = Vector3(-25.5, 0.0, 0.0)
+	stair_ramp_sb.add_child(sr_col)
+	root.add_child(stair_ramp_sb)
+	add_local.call(Vector3(-w / 2.0 - 0.65, h - 0.05, 3.0), Vector3(2.2, 0.25, 1.9), _mat_curb)
 
 	var door := DoorController.new()
 	door.door_id = _next_door_id
@@ -534,7 +571,8 @@ func _build_single_enterable_house(origin: Vector3, rot_deg: float) -> void:
 	var lamp_light := OmniLight3D.new()
 	lamp_light.light_color = Color(1.0, 0.88, 0.65)
 	lamp_light.light_energy = 2.4 if GameState.time_of_day == 2 else 1.5
-	lamp_light.omni_range = 11.0
+	lamp_light.omni_range = 10.0
+	lamp_light.visible = (GameState.time_of_day >= 1)
 	lamp_light.position = Vector3(0, 2.9, 0)
 	root.add_child(lamp_light)
 

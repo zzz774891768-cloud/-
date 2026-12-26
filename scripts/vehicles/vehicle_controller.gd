@@ -10,10 +10,10 @@ extends CharacterBody3D
 @export var accel: float = 14.0
 @export var turn_speed: float = 2.1
 @export var seat_offsets: Array[Vector3] = [
-	Vector3(-0.44, 1.08, 0.15),
-	Vector3(0.44, 1.08, 0.15),
-	Vector3(-0.46, 1.08, -1.05),
-	Vector3(0.46, 1.08, -1.05)
+	Vector3(-0.44, 0.78, 0.05),
+	Vector3(0.44, 0.78, 0.05),
+	Vector3(-0.48, 0.86, -1.25),
+	Vector3(0.48, 0.86, -1.25)
 ]
 @export var max_hp: int = 240
 
@@ -256,7 +256,7 @@ func exit_seat(actor: Node) -> Vector3:
 	var preferred_side := -2.35 if (safe_seat_idx % 2 == 0) else 2.35
 	var space := get_world_3d().direct_space_state
 	for side in [preferred_side, -preferred_side, 0.0]:
-		var local_pt := Vector3(side, 0.35, -2.9 if side == 0.0 else 0.0)
+		var local_pt: Vector3 = Vector3(float(side), 0.35, -2.9 if float(side) == 0.0 else 0.0)
 		var world_pt := to_global(local_pt)
 		var q := PhysicsRayQueryParameters3D.create(global_position + Vector3(0, 0.9, 0), world_pt + Vector3(0, 0.55, 0))
 		q.exclude = [self]
@@ -403,9 +403,11 @@ func get_camera_world_transform(mode: int) -> Transform3D:
 	var fwd := transform.basis.z.normalized()
 	var up := Vector3.UP
 	if mode == 1:
-		# Clean raised interior cockpit view overlooking the hood
-		var eye := to_global(Vector3(-0.32, 1.88, 0.35))
-		var look_at_pt := eye + fwd * 12.0 + Vector3(0.0, -0.35, 0.0)
+		# Clean unobstructed hood/roof driver view (zero roof/wheel clipping on any vehicle height)
+		var cam_h: float = maxf(target_height + 0.36, 2.15)
+		var cam_z: float = 1.05 if vehicle_id != "motorcycle" else 0.35
+		var eye := to_global(Vector3(0.0, cam_h, cam_z))
+		var look_at_pt := eye + fwd * 14.0 + Vector3(0.0, -0.42, 0.0)
 		return Transform3D(Basis.looking_at((look_at_pt - eye).normalized(), up), eye)
 	# Exterior chase camera with raycast clearance
 	var pivot := global_position + Vector3(0.0, 2.25, 0.0)

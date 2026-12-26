@@ -84,11 +84,16 @@ var head: Node3D
 var camera: Camera3D
 var weapon_pivot: Node3D
 var current_weapon_node: Node3D = null
+var _fp_hands: Node3D = null
+var _fp_body: Node3D = null
+var _aim_scan_timer: float = 0.0
 var muzzle_flash: MeshInstance3D = null
 var muzzle_light: OmniLight3D = null
 var _flash_timer: float = 0.0
 var _bob_phase: float = 0.0
 var _shake_amount: float = 0.0
+var _weapon_kick: float = 0.0
+var _bump_cd: float = 0.0
 
 var weapon_idx: int = 0
 var mag_ammo: Array[int] = []
@@ -167,6 +172,160 @@ func _setup_body() -> void:
 	muzzle_light.position = Vector3(0, 0.05, -0.6)
 	muzzle_light.visible = false
 	weapon_pivot.add_child(muzzle_light)
+
+	_build_fp_hands_and_legs()
+
+func _build_fp_hands_and_legs() -> void:
+	var skin_mat := StandardMaterial3D.new()
+	skin_mat.albedo_color = Color(0.76, 0.56, 0.42)
+	skin_mat.roughness = 0.85
+
+	var glove_mat := StandardMaterial3D.new()
+	glove_mat.albedo_color = Color(0.14, 0.15, 0.17)
+	glove_mat.roughness = 0.78
+
+	var sleeve_col: Color = GameState.get_team_color(team).darkened(0.45)
+	var sleeve_mat := StandardMaterial3D.new()
+	sleeve_mat.albedo_color = sleeve_col
+	sleeve_mat.roughness = 0.88
+
+	var pants_mat := StandardMaterial3D.new()
+	pants_mat.albedo_color = Color(0.18, 0.20, 0.23)
+	pants_mat.roughness = 0.92
+
+	var boot_mat := StandardMaterial3D.new()
+	boot_mat.albedo_color = Color(0.10, 0.09, 0.08)
+	boot_mat.roughness = 0.72
+
+	# --- FIRST-PERSON HANDS & TACTICAL FOREARMS (attached to weapon_pivot) ---
+	_fp_hands = Node3D.new()
+	_fp_hands.name = "FirstPersonHands"
+	weapon_pivot.add_child(_fp_hands)
+
+	# Right hand (trigger/grip hand)
+	var r_hand := MeshInstance3D.new()
+	var rh_mesh := BoxMesh.new()
+	rh_mesh.size = Vector3(0.085, 0.09, 0.10)
+	r_hand.mesh = rh_mesh
+	r_hand.material_override = glove_mat
+	r_hand.position = Vector3(0.015, -0.055, 0.11)
+	r_hand.rotation_degrees = Vector3(12, 0, -4)
+	_fp_hands.add_child(r_hand)
+
+	var r_thumb := MeshInstance3D.new()
+	var rt_mesh := BoxMesh.new()
+	rt_mesh.size = Vector3(0.032, 0.036, 0.058)
+	r_thumb.mesh = rt_mesh
+	r_thumb.material_override = skin_mat
+	r_thumb.position = Vector3(-0.025, -0.015, 0.095)
+	_fp_hands.add_child(r_thumb)
+
+	var r_wrist := MeshInstance3D.new()
+	var rw_mesh := CylinderMesh.new()
+	rw_mesh.top_radius = 0.036
+	rw_mesh.bottom_radius = 0.042
+	rw_mesh.height = 0.06
+	r_wrist.mesh = rw_mesh
+	r_wrist.material_override = skin_mat
+	r_wrist.position = Vector3(0.04, -0.08, 0.175)
+	r_wrist.rotation_degrees = Vector3(72, -16, 0)
+	_fp_hands.add_child(r_wrist)
+
+	var r_arm := MeshInstance3D.new()
+	var ra_mesh := CylinderMesh.new()
+	ra_mesh.top_radius = 0.044
+	ra_mesh.bottom_radius = 0.056
+	ra_mesh.height = 0.34
+	r_arm.mesh = ra_mesh
+	r_arm.material_override = sleeve_mat
+	r_arm.position = Vector3(0.11, -0.145, 0.34)
+	r_arm.rotation_degrees = Vector3(72, -22, 0)
+	_fp_hands.add_child(r_arm)
+
+	# Left support hand (under barrel/foregrip)
+	var l_hand := MeshInstance3D.new()
+	var lh_mesh := BoxMesh.new()
+	lh_mesh.size = Vector3(0.088, 0.075, 0.105)
+	l_hand.mesh = lh_mesh
+	l_hand.material_override = glove_mat
+	l_hand.position = Vector3(-0.03, -0.065, -0.09)
+	l_hand.rotation_degrees = Vector3(14, 18, 12)
+	_fp_hands.add_child(l_hand)
+
+	var l_wrist := MeshInstance3D.new()
+	var lw_mesh := CylinderMesh.new()
+	lw_mesh.top_radius = 0.035
+	lw_mesh.bottom_radius = 0.040
+	lw_mesh.height = 0.055
+	l_wrist.mesh = lw_mesh
+	l_wrist.material_override = skin_mat
+	l_wrist.position = Vector3(-0.085, -0.10, -0.025)
+	l_wrist.rotation_degrees = Vector3(68, 34, 0)
+	_fp_hands.add_child(l_wrist)
+
+	var l_arm := MeshInstance3D.new()
+	var la_mesh := CylinderMesh.new()
+	la_mesh.top_radius = 0.042
+	la_mesh.bottom_radius = 0.054
+	la_mesh.height = 0.36
+	l_arm.mesh = la_mesh
+	l_arm.material_override = sleeve_mat
+	l_arm.position = Vector3(-0.21, -0.175, 0.13)
+	l_arm.rotation_degrees = Vector3(68, 38, 0)
+	_fp_hands.add_child(l_arm)
+
+	# --- FIRST-PERSON LOWER BODY, LEGS & BOOTS (visible when looking down!) ---
+	_fp_body = Node3D.new()
+	_fp_body.name = "FirstPersonBody"
+	_fp_body.position = Vector3(0.0, 0.0, 0.09)
+	add_child(_fp_body)
+
+	# Tactical belt & vest hem
+	var vest := MeshInstance3D.new()
+	var vm := BoxMesh.new()
+	vm.size = Vector3(0.36, 0.24, 0.20)
+	vest.mesh = vm
+	vest.material_override = sleeve_mat
+	vest.position = Vector3(0.0, 0.96, 0.02)
+	_fp_body.add_child(vest)
+
+	var belt := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.38, 0.06, 0.22)
+	belt.mesh = bm
+	belt.material_override = glove_mat
+	belt.position = Vector3(0.0, 0.84, 0.01)
+	_fp_body.add_child(belt)
+
+	for side in [-1.0, 1.0]:
+		var sx: float = float(side) * 0.115
+		var thigh := MeshInstance3D.new()
+		var tm := CylinderMesh.new()
+		tm.top_radius = 0.092
+		tm.bottom_radius = 0.074
+		tm.height = 0.44
+		thigh.mesh = tm
+		thigh.material_override = pants_mat
+		thigh.position = Vector3(sx, 0.62, -0.02)
+		_fp_body.add_child(thigh)
+
+		var shin := MeshInstance3D.new()
+		var sm2 := CylinderMesh.new()
+		sm2.top_radius = 0.070
+		sm2.bottom_radius = 0.056
+		sm2.height = 0.38
+		shin.mesh = sm2
+		shin.material_override = pants_mat
+		shin.position = Vector3(sx, 0.24, -0.03)
+		_fp_body.add_child(shin)
+
+		var boot := MeshInstance3D.new()
+		var btm := BoxMesh.new()
+		btm.size = Vector3(0.115, 0.10, 0.26)
+		boot.mesh = btm
+		boot.material_override = boot_mat
+		boot.position = Vector3(sx, 0.05, -0.10)
+		_fp_body.add_child(boot)
 
 func _init_weapons() -> void:
 	mag_ammo.clear()
@@ -426,6 +585,10 @@ func _update_sniper_scope() -> void:
 	var show_scope := is_ads and str(w["id"]) == "sniper" and current_vehicle == null
 	sniper_scope_changed.emit(show_scope)
 	weapon_pivot.visible = (not show_scope) and (current_vehicle == null or current_seat != 0)
+	if _fp_hands:
+		_fp_hands.visible = weapon_pivot.visible
+	if _fp_body:
+		_fp_body.visible = (not is_dead) and (current_vehicle == null) and (not show_scope)
 
 func throw_grenade() -> void:
 	if is_dead or grenades <= 0 or _grenade_cooldown > 0.0:
@@ -590,8 +753,11 @@ func _physics_process(delta: float) -> void:
 		camera.h_offset = 0.0
 		camera.v_offset = 0.0
 
-	# Smart aim-assist & auto-fire detection
-	_aiming_at_enemy = _check_crosshair_enemy()
+	# Smart aim-assist & auto-fire detection (throttled ~12 Hz for smooth mobile FPS)
+	_aim_scan_timer -= delta
+	if _aim_scan_timer <= 0.0:
+		_aim_scan_timer = 0.08
+		_aiming_at_enemy = _check_crosshair_enemy()
 
 	# Smooth ADS / Sprint FOV & weapon bobbing
 	var w: Dictionary = WeaponData.WEAPONS[weapon_idx]
@@ -610,8 +776,12 @@ func _physics_process(delta: float) -> void:
 			_bob_phase += delta * 2.0
 			bob_y = sin(_bob_phase) * 0.004
 
-	var target_wp := Vector3(0.0, -0.17, -0.44) if is_ads else Vector3(0.28 + bob_x, -0.27 + bob_y, -0.52)
-	weapon_pivot.position = weapon_pivot.position.lerp(target_wp, 12.0 * delta)
+	_weapon_kick = lerpf(_weapon_kick, 0.0, minf(1.0, delta * 14.0))
+	var target_wp := Vector3(0.0, -0.17, -0.44 + _weapon_kick) if is_ads else Vector3(0.28 + bob_x, -0.27 + bob_y, -0.52 + _weapon_kick)
+	weapon_pivot.position = weapon_pivot.position.lerp(target_wp, 14.0 * delta)
+	weapon_pivot.rotation_degrees.x = lerpf(weapon_pivot.rotation_degrees.x, _weapon_kick * 110.0, minf(1.0, delta * 16.0))
+	if _bump_cd > 0.0:
+		_bump_cd -= delta
 
 	var target_eye: float = 0.68 if current_vehicle != null else (1.08 if is_crouching else 1.58)
 	head.position.y = lerpf(head.position.y, target_eye, 10.0 * delta)
@@ -681,6 +851,10 @@ func _physics_process(delta: float) -> void:
 	# Movement vs vehicle
 	if current_vehicle != null:
 		weapon_pivot.visible = (current_seat != 0) and (GameState.vehicle_camera_mode == 1)
+		if _fp_hands:
+			_fp_hands.visible = weapon_pivot.visible
+		if _fp_body:
+			_fp_body.visible = false
 		velocity = Vector3.ZERO
 		if _body_col:
 			_body_col.disabled = true
@@ -762,6 +936,7 @@ func _physics_process(delta: float) -> void:
 			velocity.x = move_toward(velocity.x, 0.0, 24.0 * delta)
 			velocity.z = move_toward(velocity.z, 0.0, 24.0 * delta)
 		move_and_slide()
+		_handle_player_collision_physics(delta)
 
 	# Periodically sync energy bar to HUD
 	_stats_emit_timer += delta
@@ -776,6 +951,29 @@ func _physics_process(delta: float) -> void:
 			NetworkManager.broadcast_player_state(global_position, rotation.y, hp, team, display_name)
 
 	_update_context_interactions()
+
+func _handle_player_collision_physics(delta: float) -> void:
+	var col_count: int = get_slide_collision_count()
+	for i in range(col_count):
+		var col := get_slide_collision(i)
+		if col == null:
+			continue
+		var n := col.get_normal()
+		var other := col.get_collider()
+		if absf(n.y) < 0.45:
+			var push_dir := Vector3(n.x, 0.0, n.z)
+			if push_dir.length_squared() < 0.01:
+				continue
+			push_dir = push_dir.normalized()
+			# Solid bump against bots/players: gentle push-apart so nobody passes through
+			if other is CharacterBody3D and other != self:
+				velocity.x += push_dir.x * 2.4 * delta * 5.0
+				velocity.z += push_dir.z * 2.4 * delta * 5.0
+			# Sprinting straight into a solid wall gives a realistic micro-thud
+			elif _bump_cd <= 0.0 and is_sprinting and velocity.dot(-push_dir) > 4.2:
+				_bump_cd = 0.45
+				_shake_amount = maxf(_shake_amount, 0.032)
+				GameState.vibrate(18)
 
 func _read_keyboard_fallback() -> void:
 	var kb := Vector2.ZERO
@@ -1000,6 +1198,7 @@ func _try_fire() -> void:
 	var rec := float(w["recoil"]) * (0.50 if is_ads else 1.0)
 	head.rotation.x = clampf(head.rotation.x + rec, deg_to_rad(-75.0), deg_to_rad(75.0))
 	_shake_amount = maxf(_shake_amount, rec * 1.25)
+	_weapon_kick = clampf(_weapon_kick + 0.075, 0.0, 0.14)
 
 	var space := get_world_3d().direct_space_state
 	var origin := camera.global_position
@@ -1150,6 +1349,8 @@ func _die_raw(k_name: String, k_team: String) -> void:
 	_respawn_timer = 3.0
 	is_firing = false
 	is_ads = false
+	if _fp_body:
+		_fp_body.visible = false
 	_update_sniper_scope()
 	GameState.total_deaths += 1
 	GameState.match_deaths += 1
