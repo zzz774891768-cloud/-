@@ -1,6 +1,9 @@
 name: Build Iron Squad APK
 
 on:
+  push:
+    paths:
+      - '*.zip'
   workflow_dispatch:
 
 permissions:
@@ -17,16 +20,23 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Extract ZIP (without touching .github/workflows)
+      - name: Extract latest ZIP (without touching .github/workflows)
         run: |
-          if [ -f IronSquad-Godot4-v1.0.0.zip ]; then
-            unzip -o IronSquad-Godot4-v1.0.0.zip -x ".github/workflows/*" -d .
-            rm -f IronSquad-Godot4-v1.0.0.zip
+          shopt -s nullglob
+          ZIPS=(*.zip)
+          if [ ${#ZIPS[@]} -gt 0 ]; then
+            LATEST_ZIP=$(ls -t *.zip | head -n 1)
+            echo "Extracting: $LATEST_ZIP"
+            rm -rf assets scenes scripts
+            unzip -o "$LATEST_ZIP" -x ".github/workflows/*" -d .
+            rm -f *.zip
             git config user.name "github-actions"
             git config user.email "actions@github.com"
             git add -A
-            git commit -m "Extract IronSquad Godot 4 project files" || true
+            git commit -m "Extract $LATEST_ZIP" || true
             git push || true
+          else
+            echo "No ZIP file found to extract; building existing project files."
           fi
 
       - name: Setup Java 17
@@ -107,7 +117,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: "الفرقة الحديدية — أحدث نسخة APK"
+          name: "لعبة الراشدي — أحدث نسخة APK"
           body: "بناء تلقائي لـ Godot 4.3 Android APK — تطوير عبدالرحمن الراشدي (774891768)"
           files: build/${{ env.EXPORT_NAME }}
         continue-on-error: true
