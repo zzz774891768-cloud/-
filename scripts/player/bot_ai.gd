@@ -38,6 +38,8 @@ var _last_seen_pos: Vector3 = Vector3.ZERO
 var _last_seen_timer: float = 0.0
 var _anim_player: AnimationPlayer = null
 var _model_root: Node3D = null
+var _bot_gun_node: Node3D = null
+var _gun_recoil: float = 0.0
 var _seated_vehicle: VehicleController = null
 var _seat_idx: int = -1
 var _veh_scan_timer: float = 0.8
@@ -82,6 +84,71 @@ func _setup_collider_and_model() -> void:
 				_model_root.add_child(inst)
 				_anim_player = _find_anim_player(inst)
 	_play_anim("ZombieIdle" if is_zombie else "Idle_Gun")
+
+	# Tactical Helmet, Visor, Shoulders & Held Gun for realistic armed soldiers
+	if not is_zombie:
+		var helm_col: Color = GameState.get_team_color(team).darkened(0.42)
+		var helm_mat := StandardMaterial3D.new()
+		helm_mat.albedo_color = helm_col
+		helm_mat.roughness = 0.62
+		var visor_mat := StandardMaterial3D.new()
+		visor_mat.albedo_color = Color(0.08, 0.12, 0.18)
+		visor_mat.roughness = 0.25
+		var gun_mat := StandardMaterial3D.new()
+		gun_mat.albedo_color = Color(0.11, 0.12, 0.14)
+		gun_mat.metallic = 0.55
+		gun_mat.roughness = 0.42
+
+		# Tactical Helmet dome
+		var helmet := MeshInstance3D.new()
+		var hm := SphereMesh.new()
+		hm.radius = 0.165
+		hm.height = 0.21
+		helmet.mesh = hm
+		helmet.material_override = helm_mat
+		helmet.position = Vector3(0.0, 1.73, 0.0)
+		_model_root.add_child(helmet)
+
+		# Dark tactical visor band across eyes
+		var visor := MeshInstance3D.new()
+		var vm := BoxMesh.new()
+		vm.size = Vector3(0.24, 0.065, 0.12)
+		visor.mesh = vm
+		visor.material_override = visor_mat
+		visor.position = Vector3(0.0, 1.66, -0.10)
+		_model_root.add_child(visor)
+
+		# Shoulder armor pads
+		for side in [-1.0, 1.0]:
+			var pad := MeshInstance3D.new()
+			var pm := BoxMesh.new()
+			pm.size = Vector3(0.13, 0.10, 0.18)
+			pad.mesh = pm
+			pad.material_override = helm_mat
+			pad.position = Vector3(float(side) * 0.27, 1.38, 0.0)
+			_model_root.add_child(pad)
+
+		# Realistic tactical pistol held forward on right side (with recoil pivot)
+		_bot_gun_node = Node3D.new()
+		_bot_gun_node.position = Vector3(0.22, 1.18, -0.30)
+		_model_root.add_child(_bot_gun_node)
+
+		var gun_body := MeshInstance3D.new()
+		var gm := BoxMesh.new()
+		gm.size = Vector3(0.052, 0.062, 0.34)
+		gun_body.mesh = gm
+		gun_body.material_override = gun_mat
+		gun_body.position = Vector3(0.0, 0.02, -0.06)
+		_bot_gun_node.add_child(gun_body)
+
+		var gun_grip := MeshInstance3D.new()
+		var gg := BoxMesh.new()
+		gg.size = Vector3(0.044, 0.11, 0.058)
+		gun_grip.mesh = gg
+		gun_grip.material_override = gun_mat
+		gun_grip.position = Vector3(0.0, -0.06, 0.05)
+		gun_grip.rotation_degrees = Vector3(15.0, 0.0, 0.0)
+		_bot_gun_node.add_child(gun_grip)
 
 	# Overhead team dot indicator for fast 4-squad friend/foe readability
 	var dot := MeshInstance3D.new()
@@ -457,6 +524,15 @@ func _physics_process(delta: float) -> void:
 					velocity.z = 0.0
 					_play_anim("ZombieIdle" if is_zombie else "Idle_Gun")
 
+	# Speed-synced foot animation & gun recoil recovery (SFG2 natural walk feel)
+	_gun_recoil = lerpf(_gun_recoil, 0.0, minf(1.0, delta * 14.0))
+	if _bot_gun_node:
+		_bot_gun_node.position.z = -0.30 + _gun_recoil
+		_bot_gun_node.rotation_degrees.x = _gun_recoil * 160.0
+	if _anim_player and _seated_vehicle == null:
+		var hspd: float = Vector2(velocity.x, velocity.z).length()
+		_anim_player.speed_scale = clampf(hspd / 3.1, 0.72, 1.32) if hspd > 0.25 else 1.0
+
 	# Smooth visual crouch height (when NOT seated in a vehicle)
 	if _model_root and _seated_vehicle == null:
 		var target_my: float = -0.22 if is_crouching else 0.0
@@ -562,9 +638,9 @@ func _spawn_bot_tracer(start_p: Vector3, end_p: Vector3) -> void:
 		return
 	var mesh := MeshInstance3D.new()
 	var cyl := CylinderMesh.new()
-	cyl.top_radius = 0.014
-	cyl.bottom_radius = 0.014
-	cyl.height = minf(dist, 42.0)
+	cyl.top_radius = 0.006
+	cyl.bottom_radius = 0.008
+	cyl.height = minf(dist, 28.0)
 	mesh.mesh = cyl
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = Color(1.0, 0.88, 0.42, 0.72)
@@ -640,6 +716,7 @@ func _bot_shoot(target: Node3D) -> void:
 			dmg = maxi(3, int(roundf(float(dmg) * 0.78)))
 		if target.has_method("take_damage"):
 			target.take_damage(dmg, self)
+	_gun_recoil = 0.08
 	_spawn_bot_tracer(global_position + Vector3(0, 1.32, 0), target.global_position + Vector3(0, 1.15, 0))
 
 func take_damage(amount: int, attacker: Node = null) -> void:

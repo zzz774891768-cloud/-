@@ -79,9 +79,9 @@ var _joy_touch_id: int = -1
 var _joy_center: Vector2 = Vector2.ZERO
 var _joy_home_pos: Vector2 = Vector2.ZERO
 var _joy_home_captured: bool = false
-var _joy_size: float = 154.0
-var _knob_size: float = 60.0
-var _knob_home: Vector2 = Vector2(47.0, 47.0)
+var _joy_size: float = 176.0
+var _knob_size: float = 68.0
+var _knob_home: Vector2 = Vector2(54.0, 54.0)
 
 var _current_hp: int = 100
 var _current_energy: int = 100
@@ -275,18 +275,18 @@ func _build_ui() -> void:
 	root.add_child(_btn_shop_open)
 
 	# --- TOP-RIGHT: MENU ICON (≡) + WEAPON SELECTOR ICON + AMMO ---
-	_btn_pause = _make_icon_btn("menu", 54.0, Color(1, 1, 1, 0.95), Color(0.05, 0.07, 0.11, 0.52), Color(1, 1, 1, 0.65))
-	_place_fixed(_btn_pause, 1.0, 0.0, -64.0, 10.0, 54.0, 54.0)
+	_btn_pause = _make_icon_btn("menu", 60.0, Color(1, 1, 1, 0.95), Color(0.05, 0.07, 0.11, 0.52), Color(1, 1, 1, 0.65))
+	_place_fixed(_btn_pause, 1.0, 0.0, -70.0, 10.0, 60.0, 60.0)
 	_btn_pause.pressed.connect(_on_pause_pressed)
 	root.add_child(_btn_pause)
 
-	_weapon_btn = _make_icon_btn("w_pistol", 66.0, Color(1, 1, 1, 0.96), Color(0.05, 0.07, 0.11, 0.55), Color(0.98, 0.82, 0.28, 0.82))
-	_place_fixed(_weapon_btn, 1.0, 0.0, -140.0, 10.0, 66.0, 66.0)
+	_weapon_btn = _make_icon_btn("w_pistol", 74.0, Color(1, 1, 1, 0.96), Color(0.05, 0.07, 0.11, 0.55), Color(0.98, 0.82, 0.28, 0.82))
+	_place_fixed(_weapon_btn, 1.0, 0.0, -154.0, 10.0, 74.0, 74.0)
 	_weapon_btn.pressed.connect(_on_weapon_wheel_toggle)
 	root.add_child(_weapon_btn)
 
 	_lbl_ammo_top = UITheme.make_label("12/90", 13, UITheme.GOLD, HORIZONTAL_ALIGNMENT_CENTER)
-	_place_fixed(_lbl_ammo_top, 1.0, 0.0, -144.0, 78.0, 74.0, 20.0)
+	_place_fixed(_lbl_ammo_top, 1.0, 0.0, -154.0, 86.0, 74.0, 20.0)
 	_lbl_ammo_top.add_theme_color_override("font_outline_color", Color(0.02, 0.03, 0.05))
 	_lbl_ammo_top.add_theme_constant_override("outline_size", 3)
 	_lbl_ammo_top.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -295,7 +295,7 @@ func _build_ui() -> void:
 	# Quiet compact killfeed below top-right weapon icon
 	_lbl_killfeed = UITheme.make_label("", 11, Color(1.0, 0.96, 0.84), HORIZONTAL_ALIGNMENT_RIGHT)
 	_lbl_killfeed.anchor_left = 0.72; _lbl_killfeed.anchor_right = 0.98
-	_lbl_killfeed.offset_top = 88; _lbl_killfeed.offset_bottom = 152
+	_lbl_killfeed.offset_top = 114; _lbl_killfeed.offset_bottom = 178
 	_lbl_killfeed.add_theme_color_override("font_outline_color", Color(0.02, 0.03, 0.05))
 	_lbl_killfeed.add_theme_constant_override("outline_size", 3)
 	_lbl_killfeed.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -384,7 +384,7 @@ func _build_ui() -> void:
 
 	# Dynamic hollow Joystick (bottom-left, comfortable medium size)
 	_joy_base = JoystickVisual.new()
-	_place_fixed(_joy_base, 0.0, 1.0, 26.0, -176.0, _joy_size, _joy_size)
+	_place_fixed(_joy_base, 0.0, 1.0, 22.0, -198.0, _joy_size, _joy_size)
 	_joy_base.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_foot_group.add_child(_joy_base)
 
@@ -401,70 +401,70 @@ func _build_ui() -> void:
 	_joy_base.add_child(_joy_knob)
 
 	# Clean medium secondary icons near joystick edge (never overlapping!)
-	var btn_sprint := _make_icon_btn("sprint", 56.0, Color(0.75, 1.0, 0.88))
-	_place_fixed(btn_sprint, 0.0, 1.0, 192.0, -112.0, 56.0, 56.0)
+	var btn_sprint := _make_icon_btn("sprint", 68.0, Color(0.75, 1.0, 0.88))
+	_place_fixed(btn_sprint, 0.0, 1.0, 212.0, -124.0, 68.0, 68.0)
 	btn_sprint.pressed.connect(_on_sprint_pressed)
 	_foot_group.add_child(btn_sprint)
 
-	var btn_bag := _make_icon_btn("bag", 54.0, Color(0.88, 0.80, 1.0))
-	_place_fixed(btn_bag, 0.0, 1.0, 26.0, -242.0, 54.0, 54.0)
+	var btn_bag := _make_icon_btn("bag", 64.0, Color(0.88, 0.80, 1.0))
+	_place_fixed(btn_bag, 0.0, 1.0, 22.0, -274.0, 64.0, 64.0)
 	btn_bag.pressed.connect(_on_bag_toggle)
 	_foot_group.add_child(btn_bag)
 
-	_btn_bandage = _make_icon_btn("bandage", 54.0, Color(0.45, 1.0, 0.65))
+	_btn_bandage = _make_icon_btn("bandage", 64.0, Color(0.45, 1.0, 0.65))
 	_btn_bandage.badge_text = "2"
-	_place_fixed(_btn_bandage, 0.0, 1.0, 90.0, -242.0, 54.0, 54.0)
+	_place_fixed(_btn_bandage, 0.0, 1.0, 98.0, -274.0, 64.0, 64.0)
 	_btn_bandage.pressed.connect(_on_bandage_pressed)
 	_foot_group.add_child(_btn_bandage)
 
 	# Right thumb arc (comfortable medium size, strictly non-overlapping!)
-	var btn_fire := _make_icon_btn("fire", 104.0, Color(1.0, 1.0, 1.0), Color(0.78, 0.16, 0.16, 0.56), Color(1.0, 0.88, 0.82, 0.90))
-	_place_fixed(btn_fire, 1.0, 1.0, -124.0, -138.0, 104.0, 104.0)
+	var btn_fire := _make_icon_btn("fire", 124.0, Color(1.0, 1.0, 1.0), Color(0.78, 0.16, 0.16, 0.58), Color(1.0, 0.88, 0.82, 0.92))
+	_place_fixed(btn_fire, 1.0, 1.0, -142.0, -154.0, 124.0, 124.0)
 	btn_fire.button_down.connect(_on_fire_down)
 	btn_fire.button_up.connect(_on_fire_up)
 	_foot_group.add_child(btn_fire)
 
-	var btn_ads := _make_icon_btn("ads", 68.0, Color(0.72, 0.90, 1.0))
-	_place_fixed(btn_ads, 1.0, 1.0, -206.0, -116.0, 68.0, 68.0)
+	var btn_ads := _make_icon_btn("ads", 82.0, Color(0.72, 0.90, 1.0))
+	_place_fixed(btn_ads, 1.0, 1.0, -238.0, -128.0, 82.0, 82.0)
 	btn_ads.pressed.connect(_on_ads_pressed)
 	_foot_group.add_child(btn_ads)
 
-	var btn_reload := _make_icon_btn("reload", 62.0, Color(1.0, 0.95, 0.75))
-	_place_fixed(btn_reload, 1.0, 1.0, -184.0, -196.0, 62.0, 62.0)
+	var btn_reload := _make_icon_btn("reload", 74.0, Color(1.0, 0.95, 0.75))
+	_place_fixed(btn_reload, 1.0, 1.0, -214.0, -220.0, 74.0, 74.0)
 	btn_reload.pressed.connect(_on_reload_pressed)
 	_foot_group.add_child(btn_reload)
 
-	var btn_jump := _make_icon_btn("jump", 68.0, Color(1.0, 1.0, 1.0))
-	_place_fixed(btn_jump, 1.0, 1.0, -98.0, -222.0, 68.0, 68.0)
+	var btn_jump := _make_icon_btn("jump", 80.0, Color(1.0, 1.0, 1.0))
+	_place_fixed(btn_jump, 1.0, 1.0, -108.0, -248.0, 80.0, 80.0)
 	btn_jump.pressed.connect(_on_jump_pressed)
 	_foot_group.add_child(btn_jump)
 
-	var btn_crouch := _make_icon_btn("crouch", 60.0, Color(0.88, 0.92, 1.0))
-	_place_fixed(btn_crouch, 1.0, 1.0, -280.0, -86.0, 60.0, 60.0)
+	var btn_crouch := _make_icon_btn("crouch", 72.0, Color(0.88, 0.92, 1.0))
+	_place_fixed(btn_crouch, 1.0, 1.0, -324.0, -96.0, 72.0, 72.0)
 	btn_crouch.pressed.connect(_on_crouch_pressed)
 	_foot_group.add_child(btn_crouch)
 
-	_btn_grenade = _make_icon_btn("grenade", 60.0, Color(1.0, 0.76, 0.36))
+	_btn_grenade = _make_icon_btn("grenade", 72.0, Color(1.0, 0.76, 0.36))
 	_btn_grenade.badge_text = "3"
-	_place_fixed(_btn_grenade, 1.0, 1.0, -258.0, -168.0, 60.0, 60.0)
+	_place_fixed(_btn_grenade, 1.0, 1.0, -300.0, -186.0, 72.0, 72.0)
 	_btn_grenade.pressed.connect(_on_grenade_pressed)
 	_foot_group.add_child(_btn_grenade)
 
 	# --- CONTEXT ICON BUTTONS (car door / open door / bomb) ---
 	_btn_enter = _make_icon_btn("car_enter", 72.0, Color(1.0, 0.92, 0.42), Color(0.06, 0.16, 0.10, 0.72), Color(0.42, 0.98, 0.56, 0.95))
-	_place_fixed(_btn_enter, 1.0, 1.0, -100.0, -308.0, 72.0, 72.0)
+	_place_fixed(_btn_enter, 1.0, 1.0, -108.0, -342.0, 80.0, 80.0)
 	_btn_enter.visible = false
 	_btn_enter.pressed.connect(_on_vehicle_interact)
 	root.add_child(_btn_enter)
 
 	_btn_door = _make_icon_btn("door", 64.0, Color(1.0, 0.85, 0.45), Color(0.14, 0.10, 0.05, 0.68), Color(1.0, 0.72, 0.28, 0.92))
-	_place_fixed(_btn_door, 1.0, 1.0, -96.0, -302.0, 64.0, 64.0)
+	_place_fixed(_btn_door, 1.0, 1.0, -104.0, -338.0, 74.0, 74.0)
 	_btn_door.visible = false
 	_btn_door.pressed.connect(_on_door_interact)
 	root.add_child(_btn_door)
 
 	_btn_bomb = _make_icon_btn("bomb", 66.0, Color(1.0, 0.45, 0.40), Color(0.20, 0.06, 0.06, 0.75), Color(1.0, 0.35, 0.30, 0.95))
-	_place_fixed(_btn_bomb, 1.0, 1.0, -98.0, -304.0, 66.0, 66.0)
+	_place_fixed(_btn_bomb, 1.0, 1.0, -104.0, -338.0, 74.0, 74.0)
 	_btn_bomb.visible = false
 	_btn_bomb.pressed.connect(_on_bomb_interact)
 	root.add_child(_btn_bomb)
@@ -508,15 +508,15 @@ func _build_ui() -> void:
 	_steer_arrows_group.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_veh_group.add_child(_steer_arrows_group)
 
-	var v_left := _make_icon_btn("steer_left", 86.0, Color(1, 1, 1, 0.95), Color(0.06, 0.08, 0.12, 0.56))
-	_place_fixed(v_left, 0.0, 1.0, 24.0, -122.0, 86.0, 86.0)
+	var v_left := _make_icon_btn("steer_left", 100.0, Color(1, 1, 1, 0.95), Color(0.06, 0.08, 0.12, 0.56))
+	_place_fixed(v_left, 0.0, 1.0, 22.0, -138.0, 100.0, 100.0)
 	v_left.button_down.connect(_on_steer_left_down)
 	v_left.button_up.connect(_on_steer_release)
 	v_left.gui_input.connect(_on_steer_left_input)
 	_steer_arrows_group.add_child(v_left)
 
-	var v_right := _make_icon_btn("steer_right", 86.0, Color(1, 1, 1, 0.95), Color(0.06, 0.08, 0.12, 0.56))
-	_place_fixed(v_right, 0.0, 1.0, 124.0, -122.0, 86.0, 86.0)
+	var v_right := _make_icon_btn("steer_right", 100.0, Color(1, 1, 1, 0.95), Color(0.06, 0.08, 0.12, 0.56))
+	_place_fixed(v_right, 0.0, 1.0, 138.0, -138.0, 100.0, 100.0)
 	v_right.button_down.connect(_on_steer_right_down)
 	v_right.button_up.connect(_on_steer_release)
 	v_right.gui_input.connect(_on_steer_right_input)
@@ -524,7 +524,7 @@ func _build_ui() -> void:
 
 	# Left: Interactive draggable Steering Wheel
 	_steer_wheel = SteeringWheelControl.new()
-	_place_fixed(_steer_wheel, 0.0, 1.0, 24.0, -192.0, 170.0, 170.0)
+	_place_fixed(_steer_wheel, 0.0, 1.0, 22.0, -214.0, 192.0, 192.0)
 	_steer_wheel.steer_changed.connect(_on_wheel_steer_changed)
 	_veh_group.add_child(_steer_wheel)
 
@@ -545,14 +545,14 @@ func _build_ui() -> void:
 	_veh_group.add_child(_veh_steer_toggle_btn)
 
 	# Bottom-right driving pedals & utility icons (comfortable medium size, strictly spaced!)
-	var v_gas := _make_icon_btn("gas", 100.0, Color(0.46, 1.0, 0.64), Color(0.06, 0.18, 0.10, 0.62), Color(0.35, 0.95, 0.56, 0.88))
-	_place_fixed(v_gas, 1.0, 1.0, -120.0, -166.0, 100.0, 100.0)
+	var v_gas := _make_icon_btn("gas", 118.0, Color(0.46, 1.0, 0.64), Color(0.06, 0.18, 0.10, 0.62), Color(0.35, 0.95, 0.56, 0.88))
+	_place_fixed(v_gas, 1.0, 1.0, -138.0, -184.0, 118.0, 118.0)
 	v_gas.button_down.connect(_on_gas_down)
 	v_gas.button_up.connect(_on_throttle_release)
 	_veh_group.add_child(v_gas)
 
-	var v_brk := _make_icon_btn("brake", 82.0, Color(1.0, 0.45, 0.42), Color(0.20, 0.06, 0.06, 0.62), Color(1.0, 0.36, 0.34, 0.88))
-	_place_fixed(v_brk, 1.0, 1.0, -214.0, -108.0, 82.0, 82.0)
+	var v_brk := _make_icon_btn("brake", 96.0, Color(1.0, 0.45, 0.42), Color(0.20, 0.06, 0.06, 0.62), Color(1.0, 0.36, 0.34, 0.88))
+	_place_fixed(v_brk, 1.0, 1.0, -246.0, -124.0, 96.0, 96.0)
 	v_brk.button_down.connect(_on_brake_down)
 	v_brk.button_up.connect(_on_throttle_release)
 	_veh_group.add_child(v_brk)
@@ -1169,7 +1169,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventScreenDrag:
 		if event.index == _joy_touch_id:
 			var d: Vector2 = (event as InputEventScreenDrag).position - _joy_center
-			var max_r: float = 52.0
+			var max_r: float = 60.0
 			if d.length() > max_r:
 				d = d.normalized() * max_r
 			_joy_knob.position = _knob_home + d

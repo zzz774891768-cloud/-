@@ -105,13 +105,16 @@ func _setup_environment() -> void:
 			sky_mat.sky_horizon_color = Color(0.84, 0.88, 0.92)
 			sky_mat.ground_horizon_color = Color(0.82, 0.76, 0.62)
 			sky_mat.ground_bottom_color = Color(0.45, 0.38, 0.28)
-			env.ambient_light_color = Color(0.90, 0.86, 0.78)
-			env.ambient_light_energy = 0.75
-			env.fog_light_color = Color(0.86, 0.80, 0.68)
-			env.fog_density = 0.0032
+			env.ambient_light_color = Color(0.84, 0.82, 0.78)
+			env.ambient_light_energy = 0.44
+			env.fog_light_color = Color(0.82, 0.80, 0.74)
+			env.fog_density = 0.0014
 			sun.rotation_degrees = Vector3(-48, -32, 0)
-			sun.light_color = Color(1.0, 0.95, 0.84)
-			sun.light_energy = 1.40
+			sun.light_color = Color(1.0, 0.96, 0.88)
+			sun.light_energy = 1.15
+			env.adjustment_enabled = true
+			env.adjustment_contrast = 1.12
+			env.adjustment_saturation = 1.08
 
 	if GameState.graphics_quality >= 1:
 		var sky := Sky.new()
@@ -473,8 +476,8 @@ func _build_simple_walk_in_house(origin: Vector3, rot_deg: float, tint: Color) -
 	var er_box := BoxShape3D.new()
 	er_box.size = Vector3(2.1, 0.12, 1.85)
 	entry_ramp.shape = er_box
-	entry_ramp.position = Vector3(0.0, 0.08, 4.72)
-	entry_ramp.rotation_degrees = Vector3(8.5, 0.0, 0.0)
+	entry_ramp.position = Vector3(0.0, 0.04, 4.82)
+	entry_ramp.rotation_degrees = Vector3(7.5, 0.0, 0.0)
 	house_collision.add_child(entry_ramp)
 
 func _build_single_enterable_house(origin: Vector3, rot_deg: float) -> void:
@@ -533,8 +536,8 @@ func _build_single_enterable_house(origin: Vector3, rot_deg: float) -> void:
 	var dr_box := BoxShape3D.new()
 	dr_box.size = Vector3(2.0, 0.12, 1.65)
 	dr_col.shape = dr_box
-	door_ramp_sb.position = Vector3(0.0, 0.08, d / 2.0 + 0.55)
-	door_ramp_sb.rotation_degrees = Vector3(9.0, 0.0, 0.0)
+	door_ramp_sb.position = Vector3(0.0, 0.04, d / 2.0 + 0.65)
+	door_ramp_sb.rotation_degrees = Vector3(7.5, 0.0, 0.0)
 	door_ramp_sb.add_child(dr_col)
 	root.add_child(door_ramp_sb)
 
@@ -553,10 +556,11 @@ func _build_single_enterable_house(origin: Vector3, rot_deg: float) -> void:
 	stair_ramp_sb.collision_layer = 1
 	var sr_col := CollisionShape3D.new()
 	var sr_box := BoxShape3D.new()
-	sr_box.size = Vector3(1.9, 0.22, 8.2)
+	sr_box.size = Vector3(2.2, 0.14, 9.2)
 	sr_col.shape = sr_box
-	stair_ramp_sb.position = Vector3(-w / 2.0 - 1.0, 1.82, -0.75)
-	stair_ramp_sb.rotation_degrees = Vector3(-25.5, 0.0, 0.0)
+	# Bottom edge starts BELOW y=0.0 so CharacterBody3D glides up effortlessly with zero lip!
+	stair_ramp_sb.position = Vector3(-w / 2.0 - 1.0, 1.62, -0.95)
+	stair_ramp_sb.rotation_degrees = Vector3(-24.8, 0.0, 0.0)
 	stair_ramp_sb.add_child(sr_col)
 	root.add_child(stair_ramp_sb)
 	add_local.call(Vector3(-w / 2.0 - 0.65, h - 0.05, 3.0), Vector3(2.2, 0.25, 1.9), _mat_curb)

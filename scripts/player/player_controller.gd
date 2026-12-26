@@ -197,81 +197,51 @@ func _build_fp_hands_and_legs() -> void:
 	boot_mat.albedo_color = Color(0.10, 0.09, 0.08)
 	boot_mat.roughness = 0.72
 
-	# --- FIRST-PERSON HANDS & TACTICAL FOREARMS (attached to weapon_pivot) ---
+	# --- FIRST-PERSON SLEEK TACTICAL GLOVED HANDS (compact & clean) ---
 	_fp_hands = Node3D.new()
 	_fp_hands.name = "FirstPersonHands"
 	weapon_pivot.add_child(_fp_hands)
 
-	# Right hand (trigger/grip hand)
 	var r_hand := MeshInstance3D.new()
-	var rh_mesh := BoxMesh.new()
-	rh_mesh.size = Vector3(0.085, 0.09, 0.10)
+	var rh_mesh := SphereMesh.new()
+	rh_mesh.radius = 0.046
+	rh_mesh.height = 0.092
 	r_hand.mesh = rh_mesh
 	r_hand.material_override = glove_mat
-	r_hand.position = Vector3(0.015, -0.055, 0.11)
-	r_hand.rotation_degrees = Vector3(12, 0, -4)
+	r_hand.position = Vector3(0.015, -0.055, 0.09)
+	r_hand.scale = Vector3(0.88, 0.95, 1.15)
 	_fp_hands.add_child(r_hand)
-
-	var r_thumb := MeshInstance3D.new()
-	var rt_mesh := BoxMesh.new()
-	rt_mesh.size = Vector3(0.032, 0.036, 0.058)
-	r_thumb.mesh = rt_mesh
-	r_thumb.material_override = skin_mat
-	r_thumb.position = Vector3(-0.025, -0.015, 0.095)
-	_fp_hands.add_child(r_thumb)
-
-	var r_wrist := MeshInstance3D.new()
-	var rw_mesh := CylinderMesh.new()
-	rw_mesh.top_radius = 0.036
-	rw_mesh.bottom_radius = 0.042
-	rw_mesh.height = 0.06
-	r_wrist.mesh = rw_mesh
-	r_wrist.material_override = skin_mat
-	r_wrist.position = Vector3(0.04, -0.08, 0.175)
-	r_wrist.rotation_degrees = Vector3(72, -16, 0)
-	_fp_hands.add_child(r_wrist)
 
 	var r_arm := MeshInstance3D.new()
 	var ra_mesh := CylinderMesh.new()
-	ra_mesh.top_radius = 0.044
-	ra_mesh.bottom_radius = 0.056
-	ra_mesh.height = 0.34
+	ra_mesh.top_radius = 0.032
+	ra_mesh.bottom_radius = 0.042
+	ra_mesh.height = 0.24
 	r_arm.mesh = ra_mesh
 	r_arm.material_override = sleeve_mat
-	r_arm.position = Vector3(0.11, -0.145, 0.34)
-	r_arm.rotation_degrees = Vector3(72, -22, 0)
+	r_arm.position = Vector3(0.065, -0.105, 0.22)
+	r_arm.rotation_degrees = Vector3(76, -18, 0)
 	_fp_hands.add_child(r_arm)
 
-	# Left support hand (under barrel/foregrip)
 	var l_hand := MeshInstance3D.new()
-	var lh_mesh := BoxMesh.new()
-	lh_mesh.size = Vector3(0.088, 0.075, 0.105)
+	var lh_mesh := SphereMesh.new()
+	lh_mesh.radius = 0.044
+	lh_mesh.height = 0.088
 	l_hand.mesh = lh_mesh
 	l_hand.material_override = glove_mat
-	l_hand.position = Vector3(-0.03, -0.065, -0.09)
-	l_hand.rotation_degrees = Vector3(14, 18, 12)
+	l_hand.position = Vector3(-0.025, -0.062, -0.06)
+	l_hand.scale = Vector3(0.90, 0.82, 1.15)
 	_fp_hands.add_child(l_hand)
-
-	var l_wrist := MeshInstance3D.new()
-	var lw_mesh := CylinderMesh.new()
-	lw_mesh.top_radius = 0.035
-	lw_mesh.bottom_radius = 0.040
-	lw_mesh.height = 0.055
-	l_wrist.mesh = lw_mesh
-	l_wrist.material_override = skin_mat
-	l_wrist.position = Vector3(-0.085, -0.10, -0.025)
-	l_wrist.rotation_degrees = Vector3(68, 34, 0)
-	_fp_hands.add_child(l_wrist)
 
 	var l_arm := MeshInstance3D.new()
 	var la_mesh := CylinderMesh.new()
-	la_mesh.top_radius = 0.042
-	la_mesh.bottom_radius = 0.054
-	la_mesh.height = 0.36
+	la_mesh.top_radius = 0.030
+	la_mesh.bottom_radius = 0.040
+	la_mesh.height = 0.26
 	l_arm.mesh = la_mesh
 	l_arm.material_override = sleeve_mat
-	l_arm.position = Vector3(-0.21, -0.175, 0.13)
-	l_arm.rotation_degrees = Vector3(68, 38, 0)
+	l_arm.position = Vector3(-0.12, -0.125, 0.11)
+	l_arm.rotation_degrees = Vector3(72, 34, 0)
 	_fp_hands.add_child(l_arm)
 
 	# --- FIRST-PERSON LOWER BODY, LEGS & BOOTS (visible when looking down!) ---
@@ -349,19 +319,101 @@ func equip_weapon(idx: int) -> void:
 		current_weapon_node.queue_free()
 		current_weapon_node = null
 	var w: Dictionary = WeaponData.WEAPONS[weapon_idx]
-	var mpath: String = str(w["model"])
-	if ResourceLoader.exists(mpath):
-		var scene: PackedScene = load(mpath)
-		if scene:
-			var inst := scene.instantiate() as Node3D
-			if inst:
-				var desired_len: float = float(w.get("desired_len", 0.56))
-				ModelUtils.fit_to_max_dim(inst, desired_len, true, false)
-				inst.rotation_degrees = Vector3(0, 90, 0)
-				weapon_pivot.add_child(inst)
-				current_weapon_node = inst
+	var wid: String = str(w.get("id", "pistol"))
+	if wid == "pistol":
+		var modern_pistol := _build_modern_pistol()
+		weapon_pivot.add_child(modern_pistol)
+		current_weapon_node = modern_pistol
+	else:
+		var mpath: String = str(w["model"])
+		if ResourceLoader.exists(mpath):
+			var scene: PackedScene = load(mpath)
+			if scene:
+				var inst := scene.instantiate() as Node3D
+				if inst:
+					var desired_len: float = float(w.get("desired_len", 0.56))
+					ModelUtils.fit_to_max_dim(inst, desired_len, true, false)
+					inst.rotation_degrees = Vector3(0, 90, 0)
+					weapon_pivot.add_child(inst)
+					current_weapon_node = inst
 	_update_sniper_scope()
 	_emit_stats()
+
+func _build_modern_pistol() -> Node3D:
+	var root := Node3D.new()
+	root.name = "ModernTacticalPistol"
+
+	var slide_mat := StandardMaterial3D.new()
+	slide_mat.albedo_color = Color(0.14, 0.15, 0.17)
+	slide_mat.metallic = 0.72
+	slide_mat.roughness = 0.34
+
+	var frame_mat := StandardMaterial3D.new()
+	frame_mat.albedo_color = Color(0.08, 0.085, 0.095)
+	frame_mat.metallic = 0.15
+	frame_mat.roughness = 0.72
+
+	var steel_mat := StandardMaterial3D.new()
+	steel_mat.albedo_color = Color(0.32, 0.34, 0.37)
+	steel_mat.metallic = 0.85
+	steel_mat.roughness = 0.28
+
+	var sight_mat := StandardMaterial3D.new()
+	sight_mat.albedo_color = Color(0.35, 1.0, 0.48)
+	sight_mat.emission_enabled = true
+	sight_mat.emission = Color(0.28, 0.95, 0.42)
+	sight_mat.emission_energy_multiplier = 1.6
+
+	var add_box = func(sz: Vector3, pos: Vector3, mat: Material, rot: Vector3 = Vector3.ZERO):
+		var mi := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = sz
+		mi.mesh = bm
+		mi.material_override = mat
+		mi.position = pos
+		mi.rotation_degrees = rot
+		root.add_child(mi)
+
+	# Upper metal slide (Glock/Beretta profile)
+	add_box.call(Vector3(0.044, 0.050, 0.275), Vector3(0.0, 0.032, -0.045), slide_mat)
+	# Top bevel ridge
+	add_box.call(Vector3(0.034, 0.010, 0.268), Vector3(0.0, 0.059, -0.045), slide_mat)
+	# Ejection port accent
+	add_box.call(Vector3(0.008, 0.022, 0.068), Vector3(0.021, 0.038, -0.025), steel_mat)
+	# Exposed steel barrel tip
+	var barrel := MeshInstance3D.new()
+	var bc := CylinderMesh.new()
+	bc.top_radius = 0.011
+	bc.bottom_radius = 0.011
+	bc.height = 0.045
+	barrel.mesh = bc
+	barrel.material_override = steel_mat
+	barrel.position = Vector3(0.0, 0.032, -0.195)
+	barrel.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+	root.add_child(barrel)
+
+	# Lower polymer frame & tactical rail
+	add_box.call(Vector3(0.040, 0.030, 0.255), Vector3(0.0, -0.004, -0.038), frame_mat)
+	add_box.call(Vector3(0.032, 0.012, 0.095), Vector3(0.0, -0.022, -0.115), frame_mat)
+
+	# Angled ergonomic grip & magazine baseplate
+	add_box.call(Vector3(0.042, 0.145, 0.068), Vector3(0.0, -0.080, 0.068), frame_mat, Vector3(15.0, 0.0, 0.0))
+	add_box.call(Vector3(0.046, 0.018, 0.074), Vector3(0.0, -0.150, 0.088), slide_mat, Vector3(15.0, 0.0, 0.0))
+
+	# Trigger guard & trigger
+	add_box.call(Vector3(0.014, 0.009, 0.065), Vector3(0.0, -0.056, -0.012), frame_mat)
+	add_box.call(Vector3(0.014, 0.040, 0.010), Vector3(0.0, -0.038, -0.042), frame_mat)
+	add_box.call(Vector3(0.008, 0.026, 0.008), Vector3(0.0, -0.032, 0.005), steel_mat, Vector3(-16.0, 0.0, 0.0))
+
+	# Crisp 3-dot tactical night sights (front + rear)
+	add_box.call(Vector3(0.010, 0.014, 0.014), Vector3(0.0, 0.068, -0.168), slide_mat)
+	add_box.call(Vector3(0.006, 0.006, 0.004), Vector3(0.0, 0.070, -0.160), sight_mat)
+	add_box.call(Vector3(0.011, 0.014, 0.018), Vector3(-0.012, 0.068, 0.078), slide_mat)
+	add_box.call(Vector3(0.011, 0.014, 0.018), Vector3(0.012, 0.068, 0.078), slide_mat)
+	add_box.call(Vector3(0.005, 0.005, 0.004), Vector3(-0.012, 0.070, 0.088), sight_mat)
+	add_box.call(Vector3(0.005, 0.005, 0.004), Vector3(0.012, 0.070, 0.088), sight_mat)
+
+	return root
 
 func next_weapon() -> void:
 	var owned: Array[int] = GameState.get_owned_weapon_indices()
@@ -1271,22 +1323,22 @@ func _spawn_tracer(start_p: Vector3, end_p: Vector3) -> void:
 		return
 	var mesh := MeshInstance3D.new()
 	var cyl := CylinderMesh.new()
-	cyl.top_radius = 0.012
-	cyl.bottom_radius = 0.012
-	cyl.height = minf(dist, 55.0)
+	cyl.top_radius = 0.005
+	cyl.bottom_radius = 0.007
+	cyl.height = minf(dist, 32.0)
 	mesh.mesh = cyl
 	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(1.0, 0.90, 0.45, 0.72)
+	mat.albedo_color = Color(1.0, 0.76, 0.22, 0.58)
 	mat.emission_enabled = true
-	mat.emission = Color(1.0, 0.78, 0.25)
-	mat.emission_energy_multiplier = 3.0
+	mat.emission = Color(1.0, 0.65, 0.12)
+	mat.emission_energy_multiplier = 2.4
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mesh.material_override = mat
 	get_tree().current_scene.add_child(mesh)
 	mesh.global_position = (start_p + end_p) * 0.5
 	mesh.look_at(end_p, Vector3.UP)
 	mesh.rotate_object_local(Vector3.RIGHT, PI * 0.5)
-	get_tree().create_timer(0.05).timeout.connect(mesh.queue_free)
+	get_tree().create_timer(0.028).timeout.connect(mesh.queue_free)
 
 func _spawn_impact_dot(pos: Vector3) -> void:
 	if get_tree().current_scene == null:
@@ -1304,6 +1356,9 @@ func _spawn_impact_dot(pos: Vector3) -> void:
 	get_tree().current_scene.add_child(dot)
 	dot.global_position = pos
 	get_tree().create_timer(0.16).timeout.connect(dot.queue_free)
+
+func add_camera_shake(strength: float) -> void:
+	_shake_amount = maxf(_shake_amount, strength)
 
 func _on_peer_damage_received(target_peer_id: int, amount: int, attacker_name: String, attacker_team: String) -> void:
 	if target_peer_id == NetworkManager.get_my_peer_id():

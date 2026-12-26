@@ -200,23 +200,49 @@ func _physics_process(delta: float) -> void:
 
 	# Collision response: impact with solid geometry scrubs speed; enemy contact
 	# transfers speed-scaled damage to any opposing combatant, not only AI bots.
-	if absf(current_speed) > 5.5 and _ram_cooldown <= 0.0:
+	if absf(current_speed) > 4.0 and _ram_cooldown <= 0.0:
 		for i in range(get_slide_collision_count()):
 			var col := get_slide_collision(i)
+			if col == null:
+				continue
+			var n := col.get_normal()
+			if absf(n.y) > 0.65:
+				continue
 			var collider := col.get_collider()
 			if collider == null or collider == driver:
 				continue
 			if collider.is_in_group("combatants") and collider.has_method("take_damage"):
 				if "team" in collider and driver != null and "team" in driver and collider.team == driver.team:
 					continue
-				var impact_damage := int(clampf(absf(current_speed) * 4.0, 18.0, 105.0))
+				var impact_damage: int = int(clampf(absf(current_speed) * 4.8, 22.0, 120.0))
 				collider.take_damage(impact_damage, driver if driver != null else self)
-				current_speed *= 0.66
-				_ram_cooldown = 0.55
+				if collider is CharacterBody3D:
+					var knock: Vector3 = (collider.global_position - global_position)
+					knock.y = 0.0
+					if knock.length_squared() > 0.01:
+						knock = knock.normalized()
+						(collider as CharacterBody3D).velocity += knock * clampf(absf(current_speed) * 1.15, 6.0, 18.0) + Vector3(0, 4.5, 0)
+				current_speed *= 0.68
+				_ram_cooldown = 0.48
+				AudioManager.play_3d("explosion", global_position, -10.0, 1.4)
+				if driver != null and is_instance_valid(driver) and driver.has_method("add_camera_shake"):
+					driver.add_camera_shake(0.08)
+				GameState.vibrate(45)
 				break
-			elif collider is StaticBody3D or collider is CSGShape3D:
-				current_speed *= 0.72
-				_ram_cooldown = 0.25
+			elif collider is StaticBody3D or collider is CSGShape3D or collider is VehicleController:
+				# Realistic wall/vehicle crash bounce, shake, audio & hull damage
+				var crash_spd: float = absf(current_speed)
+				var bounce_dir: Vector3 = Vector3(n.x, 0.0, n.z).normalized()
+				velocity.x = bounce_dir.x * minf(crash_spd * 0.35, 6.0)
+				velocity.z = bounce_dir.z * minf(crash_spd * 0.35, 6.0)
+				current_speed = -current_speed * 0.22 if crash_spd > 9.0 else current_speed * 0.45
+				_ram_cooldown = 0.32
+				if crash_spd > 10.0:
+					take_damage(int(clampf((crash_spd - 8.0) * 1.8, 4.0, 28.0)), null)
+					AudioManager.play_3d("explosion", global_position, -12.0, 1.25)
+					if driver != null and is_instance_valid(driver) and driver.has_method("add_camera_shake"):
+						driver.add_camera_shake(clampf(crash_spd * 0.008, 0.04, 0.14))
+					GameState.vibrate(55)
 				break
 
 	if _mesh_root:
