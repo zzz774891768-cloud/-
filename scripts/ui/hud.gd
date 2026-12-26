@@ -1264,25 +1264,25 @@ class MinimapRadar extends Control:
 			return
 		for sh in get_tree().get_nodes_in_group("shop_hub"):
 			if sh is Node3D:
-				var sp := center + Vector2(sh.global_position.x, sh.global_position.z) * scale
+				var sp: Vector2 = center + Vector2((sh as Node3D).global_position.x, (sh as Node3D).global_position.z) * scale
 				sp = Vector2(clampf(sp.x, pad, size.x - pad), clampf(sp.y, pad, size.y - pad))
 				draw_rect(Rect2(sp - Vector2(4.5, 4.5), Vector2(9, 9)), Color(1.0, 0.85, 0.15))
 		for bp in get_tree().get_nodes_in_group("build_plot"):
 			if bp is Node3D:
-				var bpos := center + Vector2(bp.global_position.x, bp.global_position.z) * scale
+				var bpos: Vector2 = center + Vector2((bp as Node3D).global_position.x, (bp as Node3D).global_position.z) * scale
 				bpos = Vector2(clampf(bpos.x, pad, size.x - pad), clampf(bpos.y, pad, size.y - pad))
 				draw_rect(Rect2(bpos - Vector2(3.5, 3.5), Vector2(7, 7)), Color(0.32, 0.88, 1.0))
 		for v in get_tree().get_nodes_in_group("vehicles"):
 			if v is Node3D and not v.is_destroyed:
-				var p := center + Vector2(v.global_position.x, v.global_position.z) * scale
+				var p: Vector2 = center + Vector2((v as Node3D).global_position.x, (v as Node3D).global_position.z) * scale
 				p = Vector2(clampf(p.x, pad, size.x - pad), clampf(p.y, pad, size.y - pad))
 				draw_rect(Rect2(p - Vector2(3, 3), Vector2(6, 6)), Color(0.98, 0.85, 0.28))
 		for c in get_tree().get_nodes_in_group("combatants"):
 			if c is Node3D and ("is_dead" in c and not c.is_dead):
-				var p := center + Vector2(c.global_position.x, c.global_position.z) * scale
+				var p: Vector2 = center + Vector2((c as Node3D).global_position.x, (c as Node3D).global_position.z) * scale
 				p = Vector2(clampf(p.x, pad, size.x - pad), clampf(p.y, pad, size.y - pad))
 				if c.is_in_group("players"):
-					var fwd := -c.global_transform.basis.z
+					var fwd: Vector3 = -(c as Node3D).global_transform.basis.z
 					var f2 := Vector2(fwd.x, fwd.z).normalized() * 10.0
 					draw_line(p, p + f2, Color(0.3, 1.0, 0.45), 2.0)
 					draw_circle(p, 3.8, Color(0.3, 1.0, 0.45))

@@ -498,12 +498,12 @@ func _detonate_grenade(pos: Vector3) -> void:
 	var any_kill := false
 	for c in get_tree().get_nodes_in_group("combatants"):
 		if c is Node3D and is_instance_valid(c):
-			var d := pos.distance_to(c.global_position)
+			var d: float = pos.distance_to((c as Node3D).global_position)
 			if d < 9.0:
 				# Solid cover absorbs the blast; this prevents damage through intact walls.
 				var blast_space := get_world_3d().direct_space_state
 				var blast_origin := pos + Vector3(0, 0.35, 0)
-				var target_point := c.global_position + Vector3(0, 0.9, 0)
+				var target_point: Vector3 = (c as Node3D).global_position + Vector3(0, 0.9, 0)
 				var blast_query := PhysicsRayQueryParameters3D.create(blast_origin, target_point)
 				blast_query.collision_mask = 1
 				blast_query.exclude = [self]
@@ -1011,7 +1011,7 @@ func _try_fire() -> void:
 					was_enemy = false
 				if was_enemy:
 					# Headshots apply consistently to bots and networked human players.
-					var is_hs := col_obj is Node3D and col_obj.is_in_group("combatants") and (hit_pos.y - col_obj.global_position.y >= 1.34)
+					var is_hs: bool = col_obj is Node3D and (col_obj as Node3D).is_in_group("combatants") and (hit_pos.y - (col_obj as Node3D).global_position.y >= 1.34)
 					var range_factor := clampf(1.0 - maxf(0.0, origin.distance_to(hit_pos) - rng_dist * 0.42) / maxf(1.0, rng_dist * 1.35), 0.58, 1.0)
 					var dmg := maxi(1, int(roundf(float(base_dmg) * range_factor * (2.0 if is_hs else 1.0))))
 					var killed := false
