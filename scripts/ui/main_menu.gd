@@ -144,7 +144,7 @@ func _build_menu() -> void:
 		_tab_pages.append(p)
 
 	# Subtle footer credit
-	var credit := UITheme.make_label("تطوير عبدالرحمن الراشدي — 774891768  |  الإصدار v1.9.2", 12, UITheme.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+	var credit := UITheme.make_label("تطوير عبدالرحمن الراشدي — 774891768  |  الإصدار v1.9.3", 12, UITheme.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER)
 	root_v.add_child(credit)
 
 func _build_tab_play() -> Control:

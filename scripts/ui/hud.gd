@@ -1062,14 +1062,14 @@ func _unhandled_input(event: InputEvent) -> void:
 				_look_touch_id = -1
 	elif event is InputEventScreenDrag:
 		if event.index == _joy_touch_id:
-			var d := event.position - _joy_center
+			var d: Vector2 = (event as InputEventScreenDrag).position - _joy_center
 			var max_r := 52.0
 			if d.length() > max_r:
 				d = d.normalized() * max_r
 			_joy_knob.position = Vector2(43, 43) + d
 			player.move_input = Vector2(d.x / max_r, d.y / max_r)
 		elif event.index == _look_touch_id:
-			var delta := event.position - _last_look_pos
+			var delta: Vector2 = (event as InputEventScreenDrag).position - _last_look_pos
 			_last_look_pos = event.position
 			player.look_delta(clampf(delta.x, -85.0, 85.0), clampf(delta.y, -85.0, 85.0))
 
@@ -1254,8 +1254,8 @@ class MinimapRadar extends Control:
 		draw_line(Vector2(center.x, 4), Vector2(center.x, size.y - 4), Color(0.35, 0.35, 0.38, 0.65), 4.0)
 		draw_line(Vector2(4, center.y), Vector2(size.x - 4, center.y), Color(0.35, 0.35, 0.38, 0.65), 4.0)
 		for lane in [-75.0, 75.0]:
-			var rx := center.x + lane * scale
-			var rz := center.y + lane * scale
+			var rx: float = center.x + float(lane) * scale
+			var rz: float = center.y + float(lane) * scale
 			draw_line(Vector2(rx, pad), Vector2(rx, size.y - pad), Color(0.32, 0.35, 0.39, 0.40), 1.4)
 			draw_line(Vector2(pad, rz), Vector2(size.x - pad, rz), Color(0.32, 0.35, 0.39, 0.40), 1.4)
 		var border_rect := Rect2(center - Vector2(145.0 * scale, 145.0 * scale), Vector2(290.0 * scale, 290.0 * scale))
