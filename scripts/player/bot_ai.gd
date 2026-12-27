@@ -60,6 +60,13 @@ var _mag: int = 12
 var _base_scale: float = 1.0
 var _far := false
 var _lod_timer := 0.0
+var _move_vel := Vector2.ZERO
+var _model_name := "soldier"
+var _locomotion := ""
+var _anim_hold := 0.0
+var _thinking := false
+var _sep := Vector2.ZERO
+var _sep_timer := 0.0
 var _route: Array[Vector3] = []
 var _on_route: bool = false
 var _hp_label: Label3D = null
@@ -109,6 +116,8 @@ func _apply_class() -> void:
 	damage_mult = c["damage"]
 	_base_scale = float(c["scale"]) * randf_range(0.96, 1.04)
 	head_height = 1.34 * _base_scale
+	if is_zombie and _variant == 3:
+		head_height = 0.6
 	if not is_zombie:
 		_cadence_mult = c["cadence"]
 		_burst = c["burst"]
@@ -165,9 +174,10 @@ func _setup_collider_and_model() -> void:
 	var cap := CapsuleShape3D.new()
 	var girth := clampf(_base_scale, 0.9, 1.15)
 	cap.radius = 0.44 * girth
-	cap.height = 1.82 * _base_scale
+	var tall := 1.0 if (is_zombie and _variant == 3) else 1.82 * _base_scale
+	cap.height = tall
 	col.shape = cap
-	col.position = Vector3(0, 0.91 * _base_scale, 0)
+	col.position = Vector3(0, tall * 0.5, 0)
 	add_child(col)
 
 	_model_root = Node3D.new()
@@ -184,22 +194,12 @@ func _setup_collider_and_model() -> void:
 				_model_root.add_child(inst)
 				_anim_player = _find_anim_player(inst)
 				_loop_movement_anims()
+				_tint_model(inst)
 	_play_anim("ZombieIdle" if is_zombie else "Idle_Gun")
 
 	_model_root.scale = Vector3.ONE * _base_scale
-	# عتاد الصنف مدمج في مجسم واحد (أمر رسم واحد)
-	var gear := BotClass.gear(team, _variant, is_zombie)
-	if gear:
-		var mi := MeshInstance3D.new()
-		mi.mesh = gear
-		_model_root.add_child(mi)
 	if not is_zombie:
-		_bot_gun_node = Node3D.new()
-		_bot_gun_node.position = Vector3(0.22, 1.18, -0.30)
-		_model_root.add_child(_bot_gun_node)
-		var gun := MeshInstance3D.new()
-		gun.mesh = BotClass.gun(_variant)
-		_bot_gun_node.add_child(gun)
+		_attach_gun()
 
 	# Overhead team dot indicator for fast 4-squad friend/foe readability
 	var dot := MeshInstance3D.new()
@@ -214,17 +214,63 @@ func _setup_collider_and_model() -> void:
 	mat.emission_enabled = true
 	mat.emission = mat.albedo_color
 	dot.material_override = mat
-	dot.position = Vector3(0, 2.22 * _base_scale, 0)
+	dot.position = Vector3(0, 1.15 if (is_zombie and _variant == 3) else 2.22 * _base_scale, 0)
 	add_child(dot)
 
 func _pick_model_path() -> String:
 	if is_zombie:
 		return "res://assets/models/zombies/zombie.glb"
-	match team:
-		"blue": return "res://assets/models/characters/swat.glb"
-		"green": return "res://assets/models/characters/worker.glb"
-		"yellow": return "res://assets/models/characters/swat.glb"
-		_: return "res://assets/models/characters/soldier.glb"
+	# الأزرق والأصفر قوات خاصة، والأحمر والأخضر جنود، مع تنويع داخل الفرقة
+	var swat := team == "blue" or team == "yellow"
+	if _variant == 1 or _variant == 5:
+		swat = not swat
+	_model_name = "swat" if swat else "soldier"
+	return "res://assets/models/characters/%s.glb" % _model_name
+
+# لون الزي يميز الفرقة والصنف، ولون الزومبي يميز نوعه
+func _tint_model(inst: Node3D) -> void:
+	var uniform := GameState.get_team_color(team).darkened(0.35)
+	if _variant == 3:
+		uniform = uniform.lerp(Color(0.30, 0.34, 0.18), 0.55)
+	var skin: Color = [Color(0.80, 0.60, 0.45), Color(0.66, 0.47, 0.33), Color(0.54, 0.37, 0.25)].pick_random()
+	var rot: Color = [Color(0.95, 1.0, 0.92), Color(1.0, 0.68, 0.60), Color(0.62, 0.80, 0.58), Color(0.68, 0.70, 0.82)][_variant % 4]
+	for n in inst.find_children("*", "MeshInstance3D", true, false):
+		var mi := n as MeshInstance3D
+		for i in range(mi.mesh.get_surface_count()):
+			var src := mi.mesh.surface_get_material(i) as BaseMaterial3D
+			if src == null:
+				continue
+			if is_zombie:
+				mi.set_surface_override_material(i, Civilian._tinted(src, rot))
+			elif src.resource_name == "Swat":
+				mi.set_surface_override_material(i, Civilian._tinted(src, uniform))
+			elif src.resource_name == "Skin":
+				mi.set_surface_override_material(i, Civilian._tinted(src, skin))
+			elif _variant == 5 and (src.resource_name == "Black" or src.resource_name == "Swat_Black"):
+				mi.set_surface_override_material(i, Civilian._tinted(src, Color(0.45, 0.33, 0.08)))
+
+func _attach_gun() -> void:
+	var skeletons := _model_root.find_children("*", "Skeleton3D", true, false)
+	if skeletons.is_empty():
+		return
+	var skeleton := skeletons[0] as Skeleton3D
+	var bone := skeleton.find_bone("Wrist.R")
+	if bone == -1:
+		bone = skeleton.find_bone("Wrist_R")
+	var info: Array = BotClass.GUNS[_variant]
+	var path := "res://assets/models/weapons/%s.glb" % info[0]
+	if bone == -1 or not ResourceLoader.exists(path):
+		return
+	var hand := BoneAttachment3D.new()
+	skeleton.add_child(hand)
+	hand.bone_name = skeleton.get_bone_name(bone)
+	var holder := Node3D.new()
+	hand.add_child(holder)
+	var gun := ModelUtils.load_scene(path).instantiate() as Node3D
+	var box := ModelUtils.compute_local_aabb(gun)
+	var size := float(info[1]) / maxf(0.001, box.size.x)
+	holder.transform = BotClass.grip(_model_name) * Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * size), Vector3.ZERO)
+	holder.add_child(gun)
 
 func _on_noise_heard(pos: Vector3, radius: float, source_team: String) -> void:
 	if is_dead or source_team == team or _seated_vehicle != null:
@@ -249,7 +295,7 @@ func _loop_movement_anims() -> void:
 		return
 	for n in _anim_player.get_animation_list():
 		var low := n.to_lower()
-		if low.contains("idle") or low.contains("walk") or low.contains("run") or low.contains("bite"):
+		if low.contains("idle") or low.contains("walk") or low.contains("run") or low.contains("bite") or low.contains("crawl"):
 			_anim_player.get_animation(n).loop_mode = Animation.LOOP_LINEAR
 
 func _play_anim(partial: String) -> void:
@@ -258,13 +304,21 @@ func _play_anim(partial: String) -> void:
 	# لا تقطع حركة التأثر بالإصابة قبل أن تظهر
 	if _hit_anim > 0.0 and partial != "Death" and not partial.begins_with("Hit"):
 		return
+	if _thinking and (partial == "Walk" or partial == "Idle_Gun"):
+		return
+	if is_zombie and _variant == 3 and partial.begins_with("Zombie"):
+		partial = "ZombieCrawl"
 	var target := ""
 	for n in _anim_player.get_animation_list():
+		if n == partial or n.ends_with("|" + partial):
+			target = n
+			break
+	for n in _anim_player.get_animation_list() if target == "" else PackedStringArray():
 		if n.to_lower().ends_with(partial.to_lower()) or n.to_lower().contains(partial.to_lower()):
 			target = n
 			break
 	if target != "" and _anim_player.current_animation != target:
-		_anim_player.play(target)
+		_anim_player.play(target, 0.2)
 
 func _smooth_turn_toward(dir: Vector3, delta: float, rate: float = 6.5) -> void:
 	if dir.length_squared() < 0.002:
@@ -345,6 +399,7 @@ func _update_lod(delta: float) -> void:
 
 func _physics_process(delta: float) -> void:
 	if _knock_timer > 0.0:
+		_move_vel = Vector2.ZERO
 		_knock_timer -= delta
 		velocity.y -= gravity * delta
 		if is_on_floor():
@@ -420,7 +475,7 @@ func _physics_process(delta: float) -> void:
 						_smooth_turn_toward(to_v, delta, 7.0)
 						velocity.x = to_v.x * 4.4
 						velocity.z = to_v.z * 4.4
-						_play_anim("Walk")
+						_play_anim("Run")
 						if not is_on_floor():
 							velocity.y -= gravity * delta
 						move_and_slide()
@@ -453,16 +508,17 @@ func _physics_process(delta: float) -> void:
 			_shots_in_mag = _mag
 	_strafe_timer -= delta
 	if _strafe_timer <= 0.0:
-		_strafe_timer = randf_range(2.2, 4.0)
+		_strafe_timer = randf_range(3.5, 6.0)
 		_strafe_dir = -1.0 if randf() < 0.5 else 1.0
 		if not is_zombie and randf() < 0.45:
 			_combat_pause_timer = randf_range(0.8, 1.8)
 
 	_target_scan_timer -= delta
 	if _target_scan_timer <= 0.0 or _target_lost():
-		_cached_target = _find_nearest_enemy()
+		_cached_target = _choose_target()
 		_target_scan_timer = 0.7 if _far else (0.22 if not is_zombie else 0.18)
 	var target := _cached_target
+	_thinking = not is_zombie
 
 	# Calm, natural speeds (no manic nonstop sprinting)
 	var diff_speed: float = [2.8, 3.4, 4.0][clampi(GameState.difficulty, 0, 2)]
@@ -479,7 +535,7 @@ func _physics_process(delta: float) -> void:
 			_last_seen_pos = target.global_position
 			_last_seen_timer = 3.0
 
-		_smooth_turn_toward(dir, delta, 7.2)
+		_smooth_turn_toward(dir, delta, 5.5)
 
 		var move_dir := dir
 		move_dir = _avoid_wall_ahead(move_dir)
@@ -528,7 +584,7 @@ func _physics_process(delta: float) -> void:
 					# Hold behind cover and crouch down to reload/peek
 					velocity.x = move_toward(velocity.x, 0.0, 14.0 * delta)
 					velocity.z = move_toward(velocity.z, 0.0, 14.0 * delta)
-					is_crouching = true
+					is_crouching = _reload_timer > 0.0 or _fire_timer > 0.45
 					_play_anim("Idle_Gun")
 			elif dist > _engage_dist() or not has_los:
 				is_crouching = false
@@ -647,17 +703,42 @@ func _physics_process(delta: float) -> void:
 	# Smooth visual crouch height (when NOT seated in a vehicle)
 	if _model_root and _seated_vehicle == null:
 		var target_my: float = -0.22 if is_crouching else 0.0
-		var target_sy: float = (0.80 if is_crouching else 1.0) * _base_scale
+		var target_sy: float = (0.88 if is_crouching else 1.0) * _base_scale
 		_model_root.position.y = lerpf(_model_root.position.y, target_my, minf(1.0, delta * 9.0))
 		_model_root.scale.y = lerpf(_model_root.scale.y, target_sy, minf(1.0, delta * 9.0))
 
+	_thinking = false
 	_unstick(delta)
+	_smooth_velocity(delta, target == null)
+	if not is_zombie:
+		_update_locomotion(delta, target != null or _last_seen_timer > 0.0)
 	move_and_slide()
 	_apply_slide_collision_physics(delta)
 	_door_timer -= delta
 	if _door_timer <= 0.0:
 		_door_timer = 0.25
 		_try_open_nearby_door()
+
+# تسارع وتباطؤ تدريجي، والجسم يلتفت باتجاه المشي عند عدم وجود هدف
+func _smooth_velocity(delta: float, face_move: bool) -> void:
+	var accel := 11.0 if is_zombie else 8.0
+	_sep_timer -= delta
+	if _sep_timer <= 0.0:
+		_sep_timer = 0.2
+		_sep = Vector2.ZERO
+		for n in get_tree().get_nodes_in_group("bots"):
+			var mate := n as BotAI
+			if mate == null or mate == self or mate.is_dead or mate.team != team:
+				continue
+			var away := Vector2(global_position.x - mate.global_position.x, global_position.z - mate.global_position.z)
+			var gap := away.length()
+			if gap > 0.05 and gap < 1.8:
+				_sep += away / gap * (1.8 - gap)
+	_move_vel = _move_vel.move_toward(Vector2(velocity.x, velocity.z) + _sep, accel * delta)
+	velocity.x = _move_vel.x
+	velocity.z = _move_vel.y
+	if face_move and _move_vel.length() > 0.6:
+		_smooth_turn_toward(Vector3(_move_vel.x, 0.0, _move_vel.y).normalized(), delta, 5.0)
 
 # إذا أراد الحركة ولم يتقدم: يتنحى جانباً لحظة
 func _unstick(delta: float) -> void:
@@ -846,6 +927,46 @@ func _sees(target: Node3D) -> bool:
 		_los_next_ms = now + 150
 		_los_value = _has_line_of_sight(target)
 	return _los_value
+
+# لا يبدّل هدفه كل لحظة: يغيّره فقط إذا ظهر عدو أقرب بوضوح أو اختفى الحالي
+func _choose_target() -> Node3D:
+	var found := _find_nearest_enemy()
+	if _target_lost() or typeof(_cached_target) == TYPE_NIL or found == _cached_target:
+		return found
+	if not _sees(_cached_target):
+		return found
+	var keep := global_position.distance_to(_cached_target.global_position)
+	if found != null and global_position.distance_to(found.global_position) < keep * 0.65:
+		return found
+	return _cached_target if keep < _get_detection_range_for(_cached_target) else found
+
+# حركة الرجلين حسب اتجاه السير: أمام، خلف، يمين، يسار
+func _update_locomotion(delta: float, alert: bool) -> void:
+	_anim_hold -= delta
+	if _anim_player == null or _hit_anim > 0.0:
+		return
+	var move := Vector3(velocity.x, 0.0, velocity.z)
+	var speed := move.length()
+	var want := "Idle_Gun_Pointing" if alert else "Idle_Gun"
+	if speed > 0.35:
+		var facing := global_transform.basis
+		var ahead := move.dot(-facing.z)
+		var side := move.dot(facing.x)
+		if alert and ahead < -0.4 * speed:
+			want = "Run_Back"
+		elif alert and absf(side) > absf(ahead):
+			want = "Run_Right" if side > 0.0 else "Run_Left"
+		elif speed > 2.4:
+			want = "Run_Shoot" if alert else "Run"
+		else:
+			want = "Walk"
+	if want != _locomotion and _anim_hold <= 0.0:
+		_locomotion = want
+		_anim_hold = 0.25
+	if _locomotion != "":
+		_play_anim(_locomotion)
+	if speed > 0.35 and _anim_player.speed_scale > 0.0:
+		_anim_player.speed_scale = clampf(speed / (1.7 if _locomotion == "Walk" else 3.4), 0.7, 1.35)
 
 func _find_nearest_enemy() -> Node3D:
 	var best: Node3D = null

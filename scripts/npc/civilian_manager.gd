@@ -18,7 +18,7 @@ var _frame := 0
 
 func _ready() -> void:
 	add_to_group("civilian_manager")
-	population = [12, 22, 32][clampi(GameState.graphics_quality, 0, 2)]
+	population = [8, 14, 20][clampi(GameState.graphics_quality, 0, 2)]
 	if GameState.game_mode == GameState.GameMode.ZOMBIE:
 		population = 0
 	elif GameState.time_of_day == 2:
@@ -91,6 +91,7 @@ func _physics_process(delta: float) -> void:
 			_relocate(c, 45.0)
 			c.lag = 0.0
 			continue
+		c.set_animating(dist < 45.0)
 		# البعيد يتحرك كل أربعة إطارات بنفس سرعته
 		c.lag += delta
 		if dist < 50.0 or c.down_time > 0.0 or (_frame + index) % 4 == 0:

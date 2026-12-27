@@ -1,7 +1,7 @@
 class_name Civilian
 extends Node3D
 
-## A townsperson. Cheap kinematic walker: no physics body, 5 draw calls.
+## أحد الأهالي: مجسم بشري متحرك بألوان ملابس وبشرة مختلفة، بدون جسم فيزيائي.
 
 const TYPES := ["thobe", "elder", "abaya", "worker", "vendor", "police", "casual"]
 const NAMES := {
@@ -28,107 +28,125 @@ var lag := 0.0
 var idle_time := 0.0
 var _goal_b := true
 var _knock := Vector3.ZERO
-var _phase := 0.0
 var _probe := 0.0
 var _talked := false
 var _body: Node3D
-var _limbs: Array[Node3D] = []
-var _robe := false
+var _anim: AnimationPlayer
+var _clips: Dictionary = {}
+var _clip := ""
+
+const MODEL_DIR := "res://assets/models/people/"
+const LOOKS := {
+	"thobe": ["casual", "business_man"], "elder": ["farmer"], "abaya": ["woman", "woman_b", "woman_c"],
+	"worker": ["worker_man"], "vendor": ["farmer", "man_b"], "police": ["business_man"],
+	"casual": ["man", "man_b", "punk", "casual", "woman_b"],
+}
+# أسماء خامات الملابس في كل مجسم: [العلوي، السفلي]
+const CLOTHES := {
+	"man": [["Shirt"], ["Pants"]], "man_b": [["Shirt", "Shirt2"], ["Pants"]],
+	"business_man": [["Suit"], []], "casual": [["White"], ["LightBlue"]],
+	"farmer": [["Brown"], ["LightBlue"]], "punk": [["White"], ["LightBlue"]],
+	"worker_man": [[], []], "woman": [["Shirt", "LightJacket", "Jacket"], ["Pants"]],
+	"woman_b": [["White"], ["Orange"]], "woman_c": [["Black"], []],
+}
+const SKINS := [Color(0.80, 0.60, 0.45), Color(0.70, 0.50, 0.35), Color(0.60, 0.42, 0.29), Color(0.52, 0.35, 0.23), Color(0.86, 0.68, 0.53)]
+const HAIRS := [Color(0.07, 0.05, 0.04), Color(0.14, 0.09, 0.06), Color(0.24, 0.15, 0.08), Color(0.10, 0.08, 0.07)]
+
+static var _scenes: Dictionary = {}
+static var _mats: Dictionary = {}
 
 func _ready() -> void:
 	add_to_group("civilians")
-	_robe = type in ["thobe", "elder", "abaya"]
 	_body = Node3D.new()
 	add_child(_body)
-	var variant := randi() % 4
-	var key := "civ_%s_%d" % [type, variant]
-	var torso := MeshInstance3D.new()
-	torso.mesh = MeshKit.build(key, _fill_body.bind(type, variant))
-	torso.visibility_range_end = 120.0
-	_body.add_child(torso)
-	var limb_col := _outfit(type, variant)
-	for spec in [[-0.12, 0.82, true], [0.12, 0.82, true], [-0.31, 1.42, false], [0.31, 1.42, false]]:
-		var pivot := Node3D.new()
-		pivot.position = Vector3(spec[0], spec[1], 0)
-		var mi := MeshInstance3D.new()
-		var is_leg: bool = spec[2]
-		if is_leg:
-			mi.mesh = MeshKit.build("leg_%s" % limb_col[1].to_html(), _fill_leg.bind(limb_col[1]))
-		else:
-			mi.mesh = MeshKit.build("arm_%s" % limb_col[0].to_html(), _fill_arm.bind(limb_col[0]))
-		mi.visibility_range_end = 70.0
-		pivot.add_child(mi)
-		_body.add_child(pivot)
-		_limbs.append(pivot)
-	var s := randf_range(0.94, 1.05)
-	_body.scale = Vector3(s, s, s)
-	speed = randf_range(0.9, 1.6) * (0.65 if type == "elder" else 1.0)
+	var looks: Array = LOOKS[type]
+	_build_model(str(looks[randi() % looks.size()]))
+	speed = randf_range(0.9, 1.5) * (0.65 if type == "elder" else 1.0)
 
-## [upper colour, leg colour]
-static func _outfit(t: String, v: int) -> Array:
+func _build_model(model: String) -> void:
+	if not _scenes.has(model):
+		_scenes[model] = load(MODEL_DIR + model + ".glb")
+	var scene := _scenes[model] as PackedScene
+	if scene == null:
+		return
+	var inst := scene.instantiate() as Node3D
+	var height := randf_range(1.60, 1.70) if type == "abaya" else randf_range(1.70, 1.84)
+	ModelUtils.fit_to_height(inst, height, true)
+	inst.rotation_degrees.y = 180.0
+	_body.add_child(inst)
+	_recolor(inst, model)
+	for n in inst.find_children("*", "AnimationPlayer", true, false):
+		_anim = n as AnimationPlayer
+		break
+	if _anim == null:
+		return
+	for full in _anim.get_animation_list():
+		var low := String(full).to_lower()
+		for key in ["idle", "walk", "run"]:
+			if low == key or low.ends_with("|" + key) or low.ends_with("_" + key):
+				_clips[key] = full
+				_anim.get_animation(full).loop_mode = Animation.LOOP_LINEAR
+	_animate("idle", 1.0)
+
+## [upper colour, lower colour]
+static func _outfit(t: String) -> Array:
 	match t:
 		"thobe":
-			var c: Color = [Color(0.95, 0.95, 0.93), Color(0.82, 0.80, 0.74), Color(0.62, 0.68, 0.74), Color(0.48, 0.38, 0.30)][v]
-			return [c, c.darkened(0.25)]
-		"elder": return [Color(0.90, 0.87, 0.78), Color(0.55, 0.50, 0.42)]
-		"abaya":
-			var c: Color = [Color(0.07, 0.07, 0.09), Color(0.12, 0.10, 0.18), Color(0.08, 0.12, 0.16), Color(0.16, 0.10, 0.10)][v]
+			var c: Color = [Color(0.93, 0.92, 0.88), Color(0.80, 0.76, 0.66), Color(0.58, 0.63, 0.70), Color(0.45, 0.35, 0.27)].pick_random()
 			return [c, c]
-		"worker": return [Color(0.24, 0.30, 0.42), Color(0.20, 0.22, 0.28)]
-		"vendor": return [[Color(0.56, 0.20, 0.18), Color(0.18, 0.40, 0.30), Color(0.20, 0.28, 0.50), Color(0.50, 0.36, 0.16)][v], Color(0.26, 0.22, 0.18)]
-		"police": return [Color(0.12, 0.20, 0.36), Color(0.08, 0.10, 0.18)]
-		_: return [[Color(0.86, 0.30, 0.24), Color(0.22, 0.56, 0.78), Color(0.90, 0.72, 0.18), Color(0.30, 0.62, 0.38)][v], Color(0.20, 0.28, 0.44)]
-
-static func _fill_leg(b: StaticBatch, col: Color) -> void:
-	var I := Transform3D.IDENTITY
-	b.box(I, Vector3(0, -0.39, 0), Vector3(0.17, 0.78, 0.19), col, false)
-	b.box(I, Vector3(0, -0.78, -0.05), Vector3(0.18, 0.09, 0.30), Color(0.16, 0.10, 0.07), false)
-
-static func _fill_arm(b: StaticBatch, col: Color) -> void:
-	var I := Transform3D.IDENTITY
-	b.box(I, Vector3(0, -0.28, 0), Vector3(0.13, 0.58, 0.15), col, false)
-	b.box(I, Vector3(0, -0.63, 0), Vector3(0.10, 0.12, 0.10), Color(0.72, 0.52, 0.38), false)
-
-static func _fill_body(b: StaticBatch, t: String, v: int) -> void:
-	var I := Transform3D.IDENTITY
-	var cols := _outfit(t, v)
-	var top: Color = cols[0]
-	var skin: Color = [Color(0.78, 0.58, 0.42), Color(0.66, 0.46, 0.32), Color(0.84, 0.66, 0.50), Color(0.56, 0.38, 0.26)][v]
-	b.box(I, Vector3(0, 1.17, 0), Vector3(0.48, 0.70, 0.27), top, false)
-	b.box(I, Vector3(0, 1.66, 0), Vector3(0.27, 0.30, 0.27), skin, false)
-	for x in [-0.065, 0.065]:
-		b.box(I, Vector3(x, 1.69, -0.138), Vector3(0.045, 0.035, 0.012), Color(0.08, 0.05, 0.04), false)
-	match t:
-		"thobe", "elder":
-			b.cylinder(I, Vector3(0, 0.56, 0), 0.25, 0.31, 0.66, top, false, null, 8)
-			var shawl: Color = Color(0.96, 0.96, 0.96) if t == "elder" else [Color(0.78, 0.16, 0.14), Color(0.92, 0.92, 0.88), Color(0.22, 0.34, 0.26), Color(0.80, 0.62, 0.24)][v]
-			b.box(I, Vector3(0, 1.85, 0.01), Vector3(0.33, 0.13, 0.33), shawl, false)
-			b.box(I, Vector3(0, 1.66, 0.15), Vector3(0.32, 0.36, 0.06), shawl, false)
-			b.box(I, Vector3(0, 0.92, 0), Vector3(0.52, 0.11, 0.31), Color(0.38, 0.24, 0.10), false)
-			b.box(I, Vector3(0.02, 0.90, -0.17), Vector3(0.07, 0.24, 0.05), Color(0.86, 0.70, 0.26), false, null, 0.0, Vector3(0, 0, 0.5))
-			if t == "elder":
-				b.box(I, Vector3(0, 1.52, -0.13), Vector3(0.22, 0.17, 0.07), Color(0.90, 0.90, 0.90), false)
 		"abaya":
-			b.cylinder(I, Vector3(0, 0.50, 0), 0.24, 0.36, 0.82, top, false, null, 8)
-			b.box(I, Vector3(0, 1.84, 0.02), Vector3(0.34, 0.12, 0.34), top, false)
-			b.box(I, Vector3(0, 1.62, 0.13), Vector3(0.36, 0.46, 0.12), top, false)
-			for x in [-0.15, 0.15]:
-				b.box(I, Vector3(x, 1.64, -0.02), Vector3(0.06, 0.38, 0.28), top, false)
-			b.box(I, Vector3(0, 1.55, -0.14), Vector3(0.26, 0.13, 0.03), top, false)
-		"worker":
-			b.box(I, Vector3(0, 1.22, 0), Vector3(0.50, 0.46, 0.29), Color(0.98, 0.50, 0.06), false)
-			b.box(I, Vector3(0, 1.14, 0), Vector3(0.51, 0.06, 0.30), Color(0.94, 0.94, 0.80), false)
-			b.sphere(I, Vector3(0, 1.84, 0), 0.18, 0.2, Color(0.98, 0.82, 0.10))
-		"vendor":
-			b.box(I, Vector3(0, 0.98, -0.145), Vector3(0.38, 0.66, 0.03), Color(0.92, 0.90, 0.84), false)
-			b.box(I, Vector3(0, 1.84, 0), Vector3(0.29, 0.08, 0.29), Color(0.92, 0.92, 0.90), false)
-		"police":
-			b.box(I, Vector3(0, 1.84, 0), Vector3(0.31, 0.10, 0.31), top, false)
-			b.box(I, Vector3(0, 1.80, -0.19), Vector3(0.27, 0.03, 0.10), Color(0.05, 0.05, 0.07), false)
-			b.box(I, Vector3(-0.12, 1.34, -0.14), Vector3(0.09, 0.11, 0.02), Color(0.90, 0.76, 0.22), false)
-			b.box(I, Vector3(0, 0.86, 0), Vector3(0.50, 0.08, 0.29), Color(0.05, 0.05, 0.06), false)
+			var c: Color = [Color(0.06, 0.06, 0.08), Color(0.11, 0.09, 0.16), Color(0.07, 0.11, 0.15), Color(0.15, 0.09, 0.09)].pick_random()
+			return [c, c]
+		"elder": return [Color(0.78, 0.74, 0.62), Color(0.46, 0.42, 0.34)]
+		"police": return [Color(0.10, 0.19, 0.38), Color(0.10, 0.19, 0.38)]
 		_:
-			b.box(I, Vector3(0, 1.83, 0.02), Vector3(0.30, 0.09, 0.31), Color(0.10, 0.07, 0.05), false)
+			var top: Color = [Color(0.72, 0.22, 0.18), Color(0.16, 0.42, 0.62), Color(0.82, 0.64, 0.18), Color(0.22, 0.48, 0.30), Color(0.86, 0.86, 0.82), Color(0.36, 0.20, 0.42), Color(0.16, 0.18, 0.22), Color(0.52, 0.34, 0.22)].pick_random()
+			var low: Color = [Color(0.14, 0.20, 0.34), Color(0.16, 0.16, 0.18), Color(0.40, 0.34, 0.24), Color(0.28, 0.30, 0.22)].pick_random()
+			return [top, low]
+
+func _recolor(root: Node3D, model: String) -> void:
+	var parts: Array = CLOTHES[model]
+	var cols := _outfit(type)
+	var skin: Color = SKINS.pick_random()
+	var hair: Color = Color(0.72, 0.72, 0.70) if type == "elder" else HAIRS.pick_random()
+	for n in root.find_children("*", "MeshInstance3D", true, false):
+		var mi := n as MeshInstance3D
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.visibility_range_end = 85.0
+		for i in range(mi.mesh.get_surface_count()):
+			var src := mi.mesh.surface_get_material(i) as BaseMaterial3D
+			if src == null:
+				continue
+			var mat_name := src.resource_name
+			if mat_name == "Skin":
+				mi.set_surface_override_material(i, _tinted(src, skin))
+			elif mat_name.begins_with("Hair"):
+				mi.set_surface_override_material(i, _tinted(src, hair))
+			elif mat_name in parts[0]:
+				mi.set_surface_override_material(i, _tinted(src, cols[0]))
+			elif mat_name in parts[1]:
+				mi.set_surface_override_material(i, _tinted(src, cols[1]))
+
+# خامة مشتركة لكل لون لتقليل استهلاك الذاكرة
+static func _tinted(src: BaseMaterial3D, color: Color) -> Material:
+	var key := "%d:%s" % [src.get_instance_id(), color.to_html()]
+	if not _mats.has(key):
+		var m := src.duplicate() as BaseMaterial3D
+		m.albedo_color = color
+		_mats[key] = m
+	return _mats[key]
+
+func _animate(key: String, rate: float) -> void:
+	if _anim == null or not _clips.has(key):
+		return
+	_anim.speed_scale = rate
+	if _clip != key:
+		_clip = key
+		_anim.play(_clips[key], 0.25)
+
+func set_animating(on: bool) -> void:
+	if _anim and _anim.active != on:
+		_anim.active = on
 
 func place(a: Vector3, b: Vector3, at: float) -> void:
 	line_a = a
@@ -179,6 +197,7 @@ func tick(delta: float) -> void:
 			_knock = _knock.move_toward(Vector3.ZERO, 30.0 * delta)
 			_knock.y = 0.0
 		var lying := down_time > 0.6
+		_animate("idle", 0.3)
 		_body.rotation.x = lerp_angle(_body.rotation.x, PI * 0.5 if lying else 0.0, minf(1.0, delta * 8.0))
 		_body.position.y = lerpf(_body.position.y, 0.2 if lying else 0.0, minf(1.0, delta * 8.0))
 		if down_time <= 0.0:
@@ -217,10 +236,10 @@ func tick(delta: float) -> void:
 			moving = v
 			if randf() < delta * 0.03:
 				idle_time = randf_range(1.5, 4.0)
-	_phase += delta * (2.0 + moving * 2.8)
-	var swing := sin(_phase) * clampf(moving * 0.42, 0.0, 0.95)
-	var leg := swing * (0.45 if _robe else 1.0)
-	_limbs[0].rotation.x = leg
-	_limbs[1].rotation.x = -leg
-	_limbs[2].rotation.x = -swing * 0.8
-	_limbs[3].rotation.x = swing * 0.8
+	# سرعة الحركة تطابق سرعة المشي حتى لا تنزلق الأقدام
+	if moving > 2.6:
+		_animate("run", clampf(moving / 4.2, 0.7, 1.3))
+	elif moving > 0.05:
+		_animate("walk", clampf(moving / 1.35, 0.7, 1.4))
+	else:
+		_animate("idle", 1.0)

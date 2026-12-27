@@ -67,7 +67,7 @@ func _ready() -> void:
 func _pick_team_model(t: String) -> String:
 	match t:
 		"blue": return "res://assets/models/characters/swat.glb"
-		"green": return "res://assets/models/characters/worker.glb"
+		"green": return "res://assets/models/characters/soldier.glb"
 		_: return "res://assets/models/characters/soldier.glb"
 
 func _find_anim_player(node: Node) -> AnimationPlayer:

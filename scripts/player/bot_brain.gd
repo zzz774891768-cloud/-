@@ -40,20 +40,19 @@ func think(delta: float, target: Node3D, speed: float) -> void:
 	_recover(delta, speed)
 	if _dodge > 0.0:
 		_dodge -= delta
-		bot.velocity.x = _dodge_dir.x * speed * 1.7
-		bot.velocity.z = _dodge_dir.z * speed * 1.7
+		bot.velocity.x = _dodge_dir.x * speed * 0.9
+		bot.velocity.z = _dodge_dir.z * speed * 0.9
 
 func _on_hurt(target: Node3D) -> void:
 	_calm = 0.0
 	if bot.is_zombie:
 		return
-	if randf() < 0.55:
+	# خطوة جانبية أحياناً بدل القفز والمراوغة السريعة
+	if randf() < 0.25 and _dodge <= 0.0:
 		var from := target.global_position if target else bot.global_position - bot.global_transform.basis.z
 		var to := (from - bot.global_position).normalized()
 		_dodge_dir = to.cross(Vector3.UP).normalized() * (1.0 if randf() < 0.5 else -1.0)
-		_dodge = 0.35
-		if bot.is_on_floor() and randf() < 0.25:
-			bot.velocity.y = 5.5
+		_dodge = 0.45
 	_alert_squad(target.global_position if target else bot.global_position)
 
 func _alert_squad(pos: Vector3) -> void:
@@ -84,7 +83,7 @@ func _fight(target: Node3D, speed: float) -> void:
 			goal += side * 14.0
 		if role != Role.HOLDER or not sees or d > bot._reach():
 			bot.is_crouching = false
-			_walk(goal, speed * (1.25 if role == Role.ASSAULT else 1.1))
+			_walk(goal, speed * (1.08 if role == Role.ASSAULT else 1.0))
 
 # صحة منخفضة: ينسحب، ثم يتعافى إذا هدأ الاشتباك
 func _recover(delta: float, speed: float) -> void:
@@ -97,8 +96,8 @@ func _recover(delta: float, speed: float) -> void:
 		var away := bot.global_position - t.global_position
 		away.y = 0.0
 		var dir := bot._avoid_wall_ahead(away.normalized())
-		bot.velocity.x = dir.x * speed * 1.3
-		bot.velocity.z = dir.z * speed * 1.3
+		bot.velocity.x = dir.x * speed * 1.12
+		bot.velocity.z = dir.z * speed * 1.12
 	elif _calm > 4.0:
 		_regen(delta)
 

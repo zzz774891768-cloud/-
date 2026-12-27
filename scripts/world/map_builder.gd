@@ -248,7 +248,7 @@ func _spawn_civilians() -> void:
 		var a := Vector2(r[1], r[2]) if vertical else Vector2(r[2], r[1])
 		var b := Vector2(r[1], r[3]) if vertical else Vector2(r[3], r[1])
 		crowd.roads.append({"a": a, "b": b, "w": r[4]})
-	crowd.wander_areas = [{"pos": Vector3(0, 0.06, 0), "r": 9.0}]
+	crowd.wander_areas = [{"pos": Vector3(0, 0.06, 0), "r": 9.0}, {"pos": Vector3(-30, 0.06, 204), "r": 9.0}]
 	for n in get_tree().get_nodes_in_group("city_hall"):
 		var city: Node3D = n.get_meta("city")
 		crowd.wander_areas.append({"pos": city.global_position + Vector3(0, 0.06, 0), "r": 8.0})
@@ -264,6 +264,7 @@ func _build_ground_and_roads() -> void:
 	_add_solid_box(Vector3(WORLD_HALF, 2.0, 0), Vector3(2.0, 4.0, WORLD_HALF * 2.0), _mat_wall)
 
 	add_child(RoadBuilder.new())
+	add_child(Districts.new())
 
 func _build_district_roads() -> void:
 	pass # صارت ضمن RoadBuilder
