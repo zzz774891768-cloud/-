@@ -64,6 +64,10 @@ var _route: Array[Vector3] = []
 var _on_route: bool = false
 var _hp_label: Label3D = null
 var _brain: BotBrain = null
+var _aim_target: Node3D = null
+var _aim_ready_at: int = 0
+var _last_aim_at: int = 0
+var _knock_timer: float = 0.0
 var _los_value := false
 var _los_target: Node3D = null
 var _los_next_ms := 0
@@ -342,6 +346,16 @@ func _update_lod(delta: float) -> void:
 		_anim_player.active = d < 110.0
 
 func _physics_process(delta: float) -> void:
+	if _knock_timer > 0.0:
+		_knock_timer -= delta
+		velocity.y -= gravity * delta
+		if is_on_floor():
+			velocity.x = move_toward(velocity.x, 0.0, 14.0 * delta)
+			velocity.z = move_toward(velocity.z, 0.0, 14.0 * delta)
+		move_and_slide()
+		if _knock_timer <= 0.0 and not is_dead and _model_root:
+			_model_root.rotation.x = 0.0
+		return
 	_update_lod(delta)
 	if is_dead:
 		if _seated_vehicle != null:
@@ -518,7 +532,7 @@ func _physics_process(delta: float) -> void:
 					velocity.z = move_toward(velocity.z, 0.0, 14.0 * delta)
 					is_crouching = true
 					_play_anim("Idle_Gun")
-			elif dist > advance_dist or not has_los:
+			elif dist > _engage_dist() or not has_los:
 				is_crouching = false
 				velocity.x = move_dir.x * move_spd
 				velocity.z = move_dir.z * move_spd
@@ -543,7 +557,7 @@ func _physics_process(delta: float) -> void:
 
 			# Burst-fire + realistic reload cycle
 			_fire_timer -= delta
-			if dist < fire_range and has_los and _reload_timer <= 0.0 and _fire_timer <= 0.0:
+			if has_los and _reload_timer <= 0.0 and _fire_timer <= 0.0 and _can_fire_at(target):
 				if _shots_in_mag <= 0:
 					_reload_timer = 1.9
 					_burst_left = 0
@@ -857,12 +871,42 @@ func _find_nearest_enemy() -> Node3D:
 			best = n
 	return best
 
+# لا إطلاق عبر الجدران أو من بعيد جداً، مع زمن رد فعل عند أول رؤية
+# أبعد مسافة يطلق منها هذا الصنف على الصعوبة الحالية
+func _reach() -> float:
+	var scale_by_level: float = [0.6, 0.75, 0.95][clampi(GameState.difficulty, 0, 2)]
+	return fire_range * scale_by_level
+
+# مسافة التقدم يجب أن تبقى داخل مدى الإطلاق حتى لا يقف دون فعل
+func _engage_dist() -> float:
+	return minf(advance_dist, _reach() - 3.0)
+
+func _can_fire_at(target: Node3D) -> bool:
+	var level := clampi(GameState.difficulty, 0, 2)
+	var d := global_position.distance_to(target.global_position)
+	if d > _reach() or not _has_line_of_sight(target):
+		return false
+	var now := Time.get_ticks_msec()
+	if target != _aim_target or now - _last_aim_at > 5000:
+		_aim_target = target
+		_aim_ready_at = now + int([1300.0, 900.0, 550.0][level] + d * 12.0)
+	_last_aim_at = now
+	return now >= _aim_ready_at
+
+func hit_by_vehicle(push: Vector3) -> void:
+	velocity = push
+	_knock_timer = 0.9
+	if _model_root and not is_dead:
+		_model_root.rotation.x = -1.35
+
 func _bot_shoot(target: Node3D) -> void:
+	if not _can_fire_at(target):
+		return
 	AudioManager.play_3d("shot_rifle", global_position, -12.0, randf_range(0.92, 1.06))
 	GameState.emit_noise(global_position, 26.0, team)
 	var acc: float = [0.32, 0.48, 0.66][clampi(GameState.difficulty, 0, 2)]
 	var aim_distance := global_position.distance_to(target.global_position)
-	acc *= clampf(1.0 - aim_distance / 120.0, 0.46, 1.0)
+	acc *= clampf(1.0 - (aim_distance - 8.0) / fire_range, 0.15, 1.0)
 	if "is_crouching" in target and target.is_crouching:
 		acc *= 0.80
 	if "is_hidden" in target and target.is_hidden:
@@ -873,8 +917,9 @@ func _bot_shoot(target: Node3D) -> void:
 		1: acc *= 0.72
 		2: acc *= 0.78
 		3: acc *= 0.88
-	acc = clampf(acc, 0.08, 0.78)
-	if randf() <= acc:
+	acc = clampf(acc, 0.03, 0.7)
+	var hit := randf() <= acc
+	if hit:
 		var dmg: int = [6, 9, 12][clampi(GameState.difficulty, 0, 2)]
 		dmg = int(roundf(dmg * damage_mult))
 		if aim_distance > 28.0 and fire_range <= 42.0:
@@ -882,7 +927,9 @@ func _bot_shoot(target: Node3D) -> void:
 		if target.has_method("take_damage"):
 			target.take_damage(dmg, self)
 	_gun_recoil = 0.08
-	_spawn_bot_tracer(global_position + Vector3(0, 1.32, 0), target.global_position + Vector3(0, 1.15, 0))
+	# أثر الرصاصة الخائبة يمر بجانب الهدف
+	var miss := Vector3.ZERO if hit else Vector3(randf_range(-1.4, 1.4), randf_range(-0.3, 0.9), randf_range(-1.4, 1.4))
+	_spawn_bot_tracer(global_position + Vector3(0, 1.32, 0), target.global_position + Vector3(0, 1.15, 0) + miss)
 
 func take_damage(amount: int, attacker: Node = null) -> void:
 	take_damage_check(amount, attacker)
@@ -946,6 +993,9 @@ func _die(attacker: Node = null) -> void:
 func respawn() -> void:
 	is_dead = false
 	hp = max_hp
+	_knock_timer = 0.0
+	if _model_root:
+		_model_root.rotation.x = 0.0
 	_update_hp_label()
 	_route.clear()
 	collision_layer = 2

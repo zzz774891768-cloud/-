@@ -172,7 +172,8 @@ func _physics_process(delta: float) -> void:
 		if engine_player and engine_player.playing:
 			engine_player.stop()
 
-	var has_fuel := fuel > 0.1
+	fuel = max_fuel # لا حاجة للبنزين
+	var has_fuel := true
 	var reverse_gear := false
 	if driver != null and is_instance_valid(driver) and "vehicle_reverse_mode" in driver:
 		reverse_gear = bool(driver.vehicle_reverse_mode)
@@ -181,7 +182,7 @@ func _physics_process(delta: float) -> void:
 	var eff_accel := accel * (1.55 if eff_turbo else 1.0)
 	if driver != null and has_fuel:
 		var drain := (7.5 if eff_turbo else (2.4 if throttle > 0.05 else 0.12))
-		fuel = maxf(0.0, fuel - drain * delta)
+		fuel = maxf(max_fuel, fuel - drain * delta)
 
 	# المكبح يوقف المركبة، وإذا استمر الضغط وهي واقفة ترجع للخلف تلقائياً
 	var reversing := false
@@ -233,6 +234,8 @@ func _physics_process(delta: float) -> void:
 	velocity.z = fwd.z * current_speed + right.z * lateral_speed
 	move_and_slide()
 
+	_run_over(driver)
+
 	# Collision response: impact with solid geometry scrubs speed; enemy contact
 	# transfers speed-scaled damage to any opposing combatant, not only AI bots.
 	if absf(current_speed) > 4.0 and _ram_cooldown <= 0.0:
@@ -251,25 +254,9 @@ func _physics_process(delta: float) -> void:
 			if impact < 0.45 and not collider.is_in_group("combatants"):
 				current_speed = move_toward(current_speed, 0.0, absf(current_speed) * impact * 2.0 * delta)
 				continue
-			if collider.is_in_group("combatants") and collider.has_method("take_damage"):
-				if "team" in collider and driver != null and "team" in driver and collider.team == driver.team:
-					continue
-				var impact_damage: int = int(clampf(absf(current_speed) * 4.8, 22.0, 120.0))
-				collider.take_damage(impact_damage, driver if driver != null else self)
-				if collider is CharacterBody3D:
-					var knock: Vector3 = (collider.global_position - global_position)
-					knock.y = 0.0
-					if knock.length_squared() > 0.01:
-						knock = knock.normalized()
-						(collider as CharacterBody3D).velocity += knock * clampf(absf(current_speed) * 1.15, 6.0, 18.0) + Vector3(0, 4.5, 0)
-				current_speed *= 0.68
-				_ram_cooldown = 0.48
-				AudioManager.play_3d("explosion", global_position, -10.0, 1.4)
-				if driver != null and is_instance_valid(driver) and driver.has_method("add_camera_shake"):
-					driver.add_camera_shake(0.08)
-				GameState.vibrate(45)
-				break
-			elif collider is StaticBody3D or collider is CSGShape3D or collider is VehicleController:
+			if collider.is_in_group("combatants"):
+				continue # يعالجها _run_over
+			if collider is StaticBody3D or collider is CSGShape3D or collider is VehicleController:
 				# Realistic wall/vehicle crash bounce, shake, audio & hull damage
 				var crash_spd: float = absf(current_speed)
 				var bounce_raw := Vector3(n.x, 0.0, n.z)
@@ -585,3 +572,41 @@ func _build_procedural_motorcycle(parent: Node3D) -> void:
 		mi.position = part[0]
 		mi.rotation_degrees = part[3]
 		parent.add_child(mi)
+
+# الدهس: يُفحص بالمسافة أمام المركبة، فيطير المصاب ويتضرر حسب السرعة
+func _run_over(driver) -> void:
+	var speed := absf(current_speed)
+	if speed < 3.5:
+		return
+	var dir := -global_transform.basis.z * signf(current_speed)
+	dir.y = 0.0
+	dir = dir.normalized()
+	var now := Time.get_ticks_msec()
+	for n in get_tree().get_nodes_in_group("combatants"):
+		var c := n as CharacterBody3D
+		if c == null or c == driver or seats.has(c) or now < int(c.get_meta("rammed_until", 0)):
+			continue
+		if "is_dead" in c and c.is_dead:
+			continue
+		var rel := c.global_position - global_position
+		if absf(rel.y) > 2.0:
+			continue
+		rel.y = 0.0
+		var ahead := rel.dot(dir)
+		if ahead < 0.0 or ahead > 3.2 or (rel - dir * ahead).length() > 1.6:
+			continue
+		if driver != null and "team" in driver and "team" in c and c.team == driver.team:
+			continue
+		c.set_meta("rammed_until", now + 900)
+		if c.has_method("take_damage"):
+			c.take_damage(int(clampf(speed * 7.0, 20.0, 200.0)), driver if driver != null else self)
+		var push := dir * clampf(speed * 0.9, 5.0, 20.0) + Vector3(0, clampf(speed * 0.3, 2.5, 7.0), 0)
+		if c.has_method("hit_by_vehicle"):
+			c.hit_by_vehicle(push)
+		else:
+			c.velocity += push
+		current_speed *= 0.82
+		AudioManager.play_3d("explosion", global_position, -12.0, 1.5)
+		GameState.vibrate(60)
+		if driver != null and driver.has_method("add_camera_shake"):
+			driver.add_camera_shake(0.12)

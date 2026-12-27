@@ -75,14 +75,14 @@ func _fight(target: Node3D, speed: float) -> void:
 		_grenade_cd = 16.0
 		_throw_grenade(target.global_position)
 	# لا يغادر الساتر وهو يحتمي فيه
-	if bot._has_cover:
+	if bot._has_cover and d <= bot._reach():
 		return
-	if not sees or d > bot.advance_dist + 4.0:
+	if not sees or d > bot._engage_dist() + 2.0:
 		var goal := target.global_position
 		if role == Role.FLANKER and d > 14.0:
 			var side := (goal - bot.global_position).cross(Vector3.UP).normalized()
 			goal += side * 14.0
-		if role != Role.HOLDER or not sees:
+		if role != Role.HOLDER or not sees or d > bot._reach():
 			bot.is_crouching = false
 			_walk(goal, speed * (1.25 if role == Role.ASSAULT else 1.1))
 

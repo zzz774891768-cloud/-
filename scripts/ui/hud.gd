@@ -116,6 +116,13 @@ var _shop_money_label: Label = null
 # never stretches anchored controls to the edge of the screen.
 # ==============================================================================
 func _place_fixed(ctrl: Control, ax: float, ay: float, ox: float, oy: float, w: float, h: float) -> void:
+	var is_button: bool = ctrl is HudIconButton
+	var is_stick: bool = ctrl is JoystickVisual
+	if is_button or is_stick:
+		if not ctrl.has_meta("layout_key"):
+			var kind: String = "stick" if is_stick else str(ctrl.get("icon_kind"))
+			ctrl.set_meta("layout_key", "%s_%d_%d_%d_%d" % [kind, int(ax * 10.0), int(ay * 10.0), int(ox), int(oy)])
+			ctrl.set_meta("layout_args", [ax, ay, ox, oy, w, h])
 	# أزرار أسفل الشاشة أكبر بنسبة 18% مع بقاء ترتيبها
 	if ay == 1.0 and ctrl is HudIconButton:
 		ox *= BUTTON_SCALE
@@ -131,6 +138,38 @@ func _place_fixed(ctrl: Control, ax: float, ay: float, ox: float, oy: float, w: 
 	ctrl.offset_right = ox + w
 	ctrl.offset_bottom = oy + h
 	ctrl.custom_minimum_size = Vector2(w, h)
+	if is_button or is_stick:
+		_apply_user_layout(ctrl, ox, oy, w, h, is_stick)
+
+# تعديلات المستخدم: الحجم حول مركز الزر ثم الإزاحة
+func _apply_user_layout(ctrl: Control, ox: float, oy: float, w: float, h: float, is_stick: bool) -> void:
+	var key: String = ctrl.get_meta("layout_key")
+	var factor: float = ControlSettings.button_scale(key)
+	var shift: Vector2 = ControlSettings.button_offset(key)
+	var left: float = ox - (w * factor - w) * 0.5 + shift.x
+	var top: float = oy - (h * factor - h) * 0.5 + shift.y
+	# العصا تُكبَّر بالمقياس حتى تبقى الكرة في مكانها داخلها
+	var width: float = w if is_stick else w * factor
+	var height: float = h if is_stick else h * factor
+	if is_stick:
+		ctrl.scale = Vector2(factor, factor)
+	ctrl.offset_left = left
+	ctrl.offset_top = top
+	ctrl.offset_right = left + width
+	ctrl.offset_bottom = top + height
+	ctrl.custom_minimum_size = Vector2(width, height)
+
+func reapply_layout(ctrl: Control) -> void:
+	var args: Array = ctrl.get_meta("layout_args")
+	_place_fixed(ctrl, args[0], args[1], args[2], args[3], args[4], args[5])
+
+func _open_layout_editor() -> void:
+	_pause_panel.visible = false
+	release_touches()
+	var editor := HudLayoutEditor.new()
+	editor.hud = self
+	editor.closed.connect(func(): _pause_panel.visible = true)
+	add_child(editor)
 
 func _make_icon_btn(kind: String, size_px: float, accent: Color = Color(1.0, 1.0, 1.0, 0.94), bg: Color = Color(0.05, 0.07, 0.11, 0.42), ring: Color = Color(1.0, 1.0, 1.0, 0.62)) -> HudIconButton:
 	var b := HudIconButton.new()
@@ -524,6 +563,7 @@ func _build_ui() -> void:
 	_veh_fuel_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_veh_fuel_bar.min_value = 0; _veh_fuel_bar.max_value = 100; _veh_fuel_bar.value = 100
 	vbars.add_child(_veh_fuel_bar)
+	_veh_fuel_bar.visible = false # البنزين ملغى
 
 	# --- VEHICLE CONTROLS (CLEAN ICON-ONLY + STEERING WHEEL OPTION) ---
 	_veh_group = Control.new()
@@ -755,6 +795,13 @@ func _build_ui() -> void:
 	var cb_fps := CheckButton.new(); cb_fps.text = "إظهار عدّاد FPS"; cb_fps.button_pressed = GameState.show_fps
 	cb_fps.toggled.connect(_on_toggle_fps)
 	pv.add_child(cb_fps)
+
+	var btn_layout := Button.new()
+	btn_layout.text = "تخصيص الأزرار والحساسية"
+	btn_layout.custom_minimum_size = Vector2(0, 52)
+	UITheme.style_button(btn_layout, UITheme.ORANGE)
+	btn_layout.pressed.connect(_open_layout_editor)
+	pv.add_child(btn_layout)
 
 	var btn_res := Button.new(); btn_res.text = "متابعة اللعب"; btn_res.custom_minimum_size = Vector2(0, 52)
 	UITheme.style_button(btn_res, UITheme.EMERALD)
@@ -1224,7 +1271,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		if event.position.x < half_w and _joy_touch_id == -1 and _foot_group.visible:
 			_joy_touch_id = event.index
-			var half_j := _joy_base.size * 0.5
+			var half_j := _joy_base.size * _joy_base.scale * 0.5
 			var shown := Vector2(
 				clampf(event.position.x, half_j.x + 8.0, vp.x * 0.40),
 				clampf(event.position.y, half_j.y + 90.0, vp.y - half_j.y - 8.0)
@@ -1240,7 +1287,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event.index == _joy_touch_id:
 			var d: Vector2 = (event as InputEventScreenDrag).position - _joy_center
 			d = d.limit_length(JOY_RADIUS)
-			_joy_knob.position = _knob_home + d
+			_joy_knob.position = _knob_home + d / _joy_base.scale.x
 			# منطقة ميتة صغيرة ثم استجابة متدرجة
 			var amount := clampf((d.length() / JOY_RADIUS - JOY_DEADZONE) / (1.0 - JOY_DEADZONE), 0.0, 1.0)
 			player.move_input = d.normalized() * amount

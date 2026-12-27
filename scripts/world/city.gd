@@ -2,7 +2,9 @@ class_name City
 extends Node3D
 ## مدينة تنمو على 4 مستويات: 8 ثم 12 ثم 18 ثم 24 مبنى.
 
-const HALL_OFFSET := Vector3(13, 0, 13)
+const HALL_OFFSET := Vector3(11.5, 0, 11.5)
+# توزيع الأنواع: الأقرب للمركز محلات ومسجد، ثم بيوت ومدرسة
+const MIX := [3, 0, 5, 1, 4, 6, 2, 0, 1, 7, 2, 0, 5, 1, 3, 2]
 
 var city_id := ""
 var city_name := ""
@@ -26,7 +28,7 @@ func _ready() -> void:
 	# بوابة المدينة على الطريق المؤدي إلى المركز
 	var dir := -position.normalized()
 	var side := Vector3(-dir.z, 0, dir.x).abs()
-	var at := dir * 80.0
+	var at := dir * 92.0
 	for s in [-1.0, 1.0]:
 		_box(self, at + side * (8.0 * s) + Vector3(0, 4, 0), Vector3(2, 8, 2), tint, true)
 	_box(self, at + Vector3(0, 8.6, 0), side * 16.0 + Vector3(2, 1.4, 2), tint.darkened(0.35), false)
@@ -46,12 +48,12 @@ func rebuild() -> void:
 	add_child(_growth)
 	var lv := Progress.city_level(city_id)
 	var slots := _slots()
-	var counts := [8, 12, 18, 24]
+	var counts := [12, 18, 24, 32]
 	for i in range(counts[lv]):
 		_building(i, slots[i], lv)
 	if lv >= 1:
 		for x in [-9.0, 9.0]:
-			for z in [-68.0, -48.0, -28.0, 28.0, 48.0, 68.0]:
+			for z in [-68.0, -48.0, -24.0, 24.0, 48.0, 68.0]:
 				_box(_growth, Vector3(x, 2.5, z), Vector3(0.25, 5, 0.25), Color(0.2, 0.2, 0.22), true)
 				_box(_growth, Vector3(x, 5.1, z), Vector3(0.9, 0.3, 0.9), Color(1.0, 0.88, 0.5), false, true)
 	if lv >= 2:
@@ -61,8 +63,8 @@ func rebuild() -> void:
 		for p in [Vector3(-13, 0, -13), Vector3(13, 0, -13)]:
 			_model("res://assets/models/props/palm_tree.glb", p, 6.5)
 	if lv >= 3:
-		_model("res://assets/models/apoc/water_tower.glb", Vector3(-58, 0, -12), 16.0)
-		_model("res://assets/models/buildings/wall_tower.glb", Vector3(58, 0, 12), 14.0)
+		_model("res://assets/models/apoc/water_tower.glb", Vector3(-86, 0, -14), 16.0)
+		_model("res://assets/models/buildings/wall_tower.glb", Vector3(86, 0, 14), 14.0)
 	_build_grid(counts[lv], lv)
 	var label := Label3D.new()
 	label.text = "%s — المستوى %d" % [city_name, lv]
@@ -75,15 +77,20 @@ func rebuild() -> void:
 # 36 قطعة أرض مرتبة من الأقرب إلى المركز
 func _slots() -> Array:
 	var out := []
-	for x in [-62.0, -44.0, -26.0, 26.0, 44.0, 62.0]:
-		for z in [-62.0, -44.0, -26.0, 26.0, 44.0, 62.0]:
+	for x in [-72.0, -48.0, -24.0, 24.0, 48.0, 72.0]:
+		for z in [-72.0, -48.0, -24.0, 24.0, 48.0, 72.0]:
 			out.append(Vector2(x, z))
 	out.sort_custom(func(a, b): return a.length_squared() < b.length_squared())
 	return out
 
 func _building(i: int, s: Vector2, lv: int) -> void:
 	var b := EnterableBuilding.new()
-	b.floors = 2 + (i % 2) + (1 if lv >= 2 and i % 3 == 0 else 0)
+	b.kind = MIX[i % MIX.size()]
+	b.floors = 2
+	if b.kind == EnterableBuilding.Kind.MOSQUE:
+		b.floors = 1
+	elif b.kind <= EnterableBuilding.Kind.HOUSE_C and (i % 2 == 1 or (lv >= 2 and i % 3 == 0)):
+		b.floors = 3
 	b.style = i
 	b.wall_color = tint.lerp(Color(0.9, 0.86, 0.78), float(i % 4) * 0.25)
 	b.position = Vector3(s.x, 0.02, s.y)

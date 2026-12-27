@@ -156,7 +156,7 @@ func _build_menu() -> void:
 		_tab_pages.append(p)
 
 	# Subtle footer credit
-	var credit := UITheme.make_label("تطوير عبدالرحمن الراشدي — 774891768  |  الإصدار v2.3.2", 12, UITheme.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+	var credit := UITheme.make_label("تطوير عبدالرحمن الراشدي — 774891768  |  الإصدار v6.5.0", 12, UITheme.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER)
 	root_v.add_child(credit)
 
 func _build_tab_play() -> Control:
@@ -237,7 +237,7 @@ func _build_tab_play() -> Control:
 	right_card.add_child(rv)
 
 	rv.add_child(UITheme.make_label("جاهز للاقتحام؟", 26, UITheme.GOLD, HORIZONTAL_ALIGNMENT_CENTER))
-	rv.add_child(UITheme.make_label("• عالم مفتوح موسّع بمساحة 290×290 وشوارع وأحياء متعددة\n• 22 مبنىً و16 منزلاً قابلاً للدخول والاستكشاف\n• سيارات ودراجة نارية قابلة للقيادة وتبديل المقاعد\n• قنابل يدوية متفجرة + أسلحة متعددة\n• بوتات ذكية وتوجيه تفادي الجدران\n• خريطتان موسعتان: البلدة الصحراوية + الحي الحضري\n• 3 أجواء: نهار، غروب ذهبي، ليل تكتيكي\n• نظام طاقة ولياقة تتأثر بالإصابة والركض + ضمادات علاج سريع\n• إصابات رأسية ×2 + ضرر سقوط + تحكم سهل بعصا عائمة وإطلاق تلقائي\n• حتى 4 فرق مستقلة (النخبة / الاقتحام / الصقور / الذئاب)\n• تخفّي داخل البيوت والشجيرات + ميلان (Peek) + غرفة انتظار Wi-Fi\n• نزيف وعلاج وحقيبة أدوات + طقس ديناميكي + وقود ونيترو ومصابيح للسيارات", 15, UITheme.TEXT_MUTED, HORIZONTAL_ALIGNMENT_RIGHT))
+	rv.add_child(UITheme.make_label("• خريطة مفتوحة وثلاث مدن قابلة للتطوير\n• اضغط الرادار لفتح الخريطة وتحديد وجهتك\n• مبانٍ تُدخل ومهام وإمداد جوي", 15, UITheme.TEXT_MUTED, HORIZONTAL_ALIGNMENT_RIGHT))
 
 	var btn_start := Button.new()
 	btn_start.text = "ابدأ اللعب الآن (ضد البوتات)"

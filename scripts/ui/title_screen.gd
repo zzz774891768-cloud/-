@@ -16,7 +16,7 @@ var _model: Node3D
 var _current: Callable
 
 func _ready() -> void:
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	theme = UITheme.build_theme()
 	layout_direction = Control.LAYOUT_DIRECTION_RTL
 	var bg := Control.new()

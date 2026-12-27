@@ -6,6 +6,14 @@ extends Node3D
 const FLOOR_H := 3.2
 const HALF := 7.0
 
+enum Kind { HOUSE_A, HOUSE_B, HOUSE_C, CAFE, RESTAURANT, SHOP, MOSQUE, SCHOOL }
+const SIGNS := {Kind.CAFE: "مقهى الواحة", Kind.RESTAURANT: "مطعم البلدة", Kind.SHOP: "دكان الحارة", Kind.MOSQUE: "مسجد الحي", Kind.SCHOOL: "مدرسة المدينة"}
+const WOOD := Color(0.45, 0.29, 0.16)
+const WHITE := Color(0.94, 0.92, 0.86)
+const GREEN := Color(0.16, 0.45, 0.30)
+const RED := Color(0.70, 0.18, 0.14)
+var kind: int = Kind.HOUSE_A
+
 var floors := 2
 var style := 0
 var wall_color := Color(0.8, 0.7, 0.6)
@@ -24,7 +32,18 @@ func _ready() -> void:
 	_body = StaticBody3D.new()
 	_body.collision_layer = 1
 	add_child(_body)
+	# لون مميز لكل نوع
+	match kind:
+		Kind.HOUSE_B: wall_color = wall_color.lerp(Color(0.80, 0.52, 0.38), 0.6)
+		Kind.HOUSE_C: wall_color = wall_color.lerp(Color(0.62, 0.74, 0.80), 0.6)
+		Kind.CAFE: wall_color = Color(0.72, 0.56, 0.40)
+		Kind.RESTAURANT: wall_color = Color(0.86, 0.66, 0.44)
+		Kind.SHOP: wall_color = Color(0.70, 0.76, 0.66)
+		Kind.MOSQUE: wall_color = Color(0.95, 0.93, 0.87)
+		Kind.SCHOOL: wall_color = Color(0.93, 0.80, 0.46)
 	var trim := wall_color.darkened(0.4)
+	if kind == Kind.MOSQUE:
+		trim = GREEN
 	var slab := Color(0.55, 0.52, 0.48)
 	for f in range(floors):
 		var y := f * FLOOR_H
@@ -43,10 +62,7 @@ func _ready() -> void:
 	for s in [-1.0, 1.0]:
 		_box(Vector3(0, roof + 0.5, 6.8 * s), Vector3(14, 1.0, 0.4), trim, true)
 		_box(Vector3(6.8 * s, roof + 0.5, 0), Vector3(0.4, 1.0, 13.2), trim, true)
-	# مظلة الباب
-	_box(Vector3(0, 2.95, 7.7), Vector3(3.6, 0.15, 1.4), Color.from_hsv(style * 0.21, 0.55, 0.6), false)
-	if style % 2 == 0:
-		_box(Vector3(3.5, roof + 0.9, -3.5), Vector3(2.6, 1.8, 2.6), trim, true)
+	_exterior(roof, trim)
 	_commit()
 
 # واجهة واحدة: جدار سفلي وعتب علوي ودعامات، والفراغ بينها نوافذ
@@ -87,18 +103,128 @@ func _floor_with_hole(y: float, color: Color) -> void:
 	_box(Vector3(-5.6, y - 0.1, -4.85), Vector3(2.0, 0.2, 3.5), color, true)
 	_box(Vector3(-5.6, y - 0.1, 5.05), Vector3(2.0, 0.2, 3.1), color, true)
 
+func _exterior(roof: float, trim: Color) -> void:
+	var accent := RED if kind == Kind.CAFE or kind == Kind.RESTAURANT else GREEN
+	# مظلة الباب: مخططة للمحلات
+	if kind in [Kind.CAFE, Kind.RESTAURANT, Kind.SHOP]:
+		for i in range(10):
+			_box(Vector3(-4.05 + i * 0.9, 2.98, 7.7), Vector3(0.9, 0.12, 1.5), accent if i % 2 == 0 else WHITE, false)
+	else:
+		_box(Vector3(0, 2.95, 7.6), Vector3(3.6, 0.15, 1.2), trim, false)
+	if SIGNS.has(kind):
+		_box(Vector3(0, 3.65, 7.2), Vector3(6.4, 0.85, 0.18), accent.darkened(0.3), false)
+		var sign_label := Label3D.new()
+		sign_label.text = SIGNS[kind]
+		sign_label.position = Vector3(0, 3.65, 7.32)
+		sign_label.font_size = 96
+		sign_label.pixel_size = 0.0065
+		sign_label.visibility_range_end = 90.0
+		add_child(sign_label)
+	# مصاريع النوافذ للبيوت
+	if kind <= Kind.HOUSE_C:
+		for x in [-5.6, -3.0, 3.0, 5.6]:
+			_box(Vector3(x, 1.7, 7.05), Vector3(0.35, 1.4, 0.08), WOOD if kind != Kind.HOUSE_C else Color(0.2, 0.4, 0.55), false)
+	match kind:
+		Kind.HOUSE_A: # خزان ماء على السطح
+			_box(Vector3(3.8, roof + 0.9, -3.8), Vector3(2.4, 1.8, 2.4), WHITE, true)
+		Kind.HOUSE_B: # شرفة أمامية بدرابزين
+			_box(Vector3(0, FLOOR_H - 0.08, 7.75), Vector3(9.0, 0.16, 1.5), trim, true)
+			_box(Vector3(0, FLOOR_H + 0.95, 8.45), Vector3(9.0, 0.1, 0.1), WOOD, false)
+			for i in range(10):
+				_box(Vector3(-4.4 + i * 0.977, FLOOR_H + 0.45, 8.45), Vector3(0.08, 0.95, 0.08), WOOD, false)
+		Kind.HOUSE_C: # مظلة خشبية على السطح
+			for x in [1.0, 5.4]:
+				for z in [-5.4, -1.0]:
+					_box(Vector3(x, roof + 1.2, z), Vector3(0.16, 2.4, 0.16), WOOD, true)
+			for i in range(7):
+				_box(Vector3(3.2, roof + 2.45, -5.4 + i * 0.73), Vector3(5.0, 0.1, 0.22), WOOD, false)
+		Kind.CAFE, Kind.RESTAURANT: # جلسات خارجية على جانبي الباب
+			for x in [-4.8, 4.8]:
+				_table(Vector3(x, 0, 8.4), accent)
+		Kind.SHOP: # صناديق بضاعة عند الواجهة
+			for x in [-5.2, -4.2, 4.2, 5.2]:
+				_box(Vector3(x, 0.35, 7.6), Vector3(0.8, 0.7, 0.8), WOOD, true)
+				_box(Vector3(x, 0.8, 7.6), Vector3(0.65, 0.25, 0.65), Color.from_hsv(absf(x) * 0.17, 0.7, 0.9), false)
+		Kind.MOSQUE: # قبة ومئذنة
+			var dome := SphereMesh.new()
+			dome.radius = 3.4
+			dome.height = 3.4
+			dome.is_hemisphere = true
+			_shape_mesh(dome, Vector3(1.5, roof + 0.05, 0), GREEN)
+			_box(Vector3(1.5, roof + 4.0, 0), Vector3(0.14, 1.2, 0.14), Color(0.95, 0.76, 0.2), false)
+			_box(Vector3(8.0, 6.0, -8.0), Vector3(1.6, 12.0, 1.6), wall_color, true)
+			_box(Vector3(8.0, 10.2, -8.0), Vector3(2.4, 0.3, 2.4), trim, false)
+			var tip := CylinderMesh.new()
+			tip.top_radius = 0.0
+			tip.bottom_radius = 1.0
+			tip.height = 2.2
+			_shape_mesh(tip, Vector3(8.0, 13.1, -8.0), GREEN)
+		Kind.SCHOOL: # سارية علم
+			_box(Vector3(-6.0, roof + 2.2, 6.4), Vector3(0.12, 3.4, 0.12), WHITE, false)
+			_box(Vector3(-5.2, roof + 3.5, 6.4), Vector3(1.5, 0.8, 0.06), RED, false)
+
+# الأثاث مدمج مع المبنى (أخف على الهاتف). يبقى الدرج والممر أمام الباب خاليين
 func _furnish(y: float, f: int) -> void:
-	var sets := [["table_round", "chair"], ["couch", "shelf"], ["bed_single", "shelf"]]
-	var pick: Array = sets[(f + style) % sets.size()]
-	var spots := [Vector3(3.5, y, -3.5), Vector3(4.8, y, 3.2)]
-	for i in range(2):
-		var path := "res://assets/models/furniture/%s.glb" % pick[i]
-		if ResourceLoader.exists(path):
-			var inst := (load(path) as PackedScene).instantiate() as Node3D
-			inst.position = spots[i]
-			ModelUtils.fit_to_max_dim(inst, 2.0, false, true)
-			add_child(inst)
-			_collider(spots[i] + Vector3(0, 0.45, 0), Vector3(1.4, 0.9, 1.0))
+	match kind:
+		Kind.CAFE:
+			_box(Vector3(3.6, y + 0.55, -5.4), Vector3(4.6, 1.1, 0.8), WOOD, true)
+			_box(Vector3(2.4, y + 1.3, -5.4), Vector3(0.6, 0.4, 0.5), Color(0.75, 0.76, 0.8), false)
+			for p in [Vector3(0.8, y, -1.5), Vector3(4.6, y, -1.5), Vector3(4.6, y, 2.4)]:
+				_table(p, RED)
+		Kind.RESTAURANT:
+			_box(Vector3(3.6, y + 0.55, -5.4), Vector3(4.6, 1.1, 0.8), RED, true)
+			_box(Vector3(3.6, y + 1.14, -5.4), Vector3(4.8, 0.08, 1.0), WHITE, false)
+			for p in [Vector3(0.6, y, -1.8), Vector3(4.6, y, -1.8), Vector3(0.9, y, 1.9), Vector3(4.6, y, 2.6)]:
+				_table(p, WHITE)
+		Kind.SHOP:
+			for z in [-5.6, -2.6, 0.4]:
+				_box(Vector3(5.8, y + 0.9, z), Vector3(0.9, 1.8, 2.4), WOOD, true)
+				for i in range(4):
+					_box(Vector3(5.25, y + 1.0, z - 0.85 + i * 0.57), Vector3(0.25, 0.35, 0.4), Color.from_hsv(fmod(i * 0.23 + z * 0.1 + 1.0, 1.0), 0.75, 0.9), false)
+			_box(Vector3(1.4, y + 0.55, -3.4), Vector3(2.4, 1.1, 0.7), Color(0.3, 0.45, 0.6), true)
+		Kind.MOSQUE:
+			_box(Vector3(1.0, y + 0.03, -1.5), Vector3(10.0, 0.04, 8.5), RED.darkened(0.2), false)
+			for i in range(4):
+				_box(Vector3(1.0, y + 0.06, -4.6 + i * 2.0), Vector3(10.0, 0.02, 0.18), Color(0.95, 0.8, 0.4), false)
+			_box(Vector3(1.5, y + 1.3, -6.5), Vector3(2.2, 2.6, 0.25), GREEN, false)
+			_box(Vector3(4.6, y + 0.6, -5.8), Vector3(1.0, 1.2, 0.8), WOOD, true)
+		Kind.SCHOOL:
+			_box(Vector3(2.8, y + 1.7, -6.5), Vector3(5.5, 1.6, 0.12), Color(0.08, 0.22, 0.16), false)
+			for x in [0.6, 3.0, 5.4]:
+				for z in [-3.2, -0.8, 1.6]:
+					_box(Vector3(x, y + 0.72, z), Vector3(1.3, 0.1, 0.7), WOOD, true)
+					_box(Vector3(x, y + 0.36, z), Vector3(1.1, 0.72, 0.08), WOOD.darkened(0.3), false)
+					_box(Vector3(x, y + 0.42, z + 0.75), Vector3(0.6, 0.1, 0.5), Color(0.2, 0.35, 0.55), false)
+		_: # البيوت: الأرضي مجلس ومطبخ، والأعلى غرف نوم
+			var cloth := Color.from_hsv(fmod(style * 0.137, 1.0), 0.5, 0.65)
+			if f == 0:
+				_box(Vector3(3.5, y + 0.02, -2.5), Vector3(4.6, 0.03, 3.6), RED.darkened(0.3), false)
+				_box(Vector3(5.9, y + 0.35, -2.5), Vector3(1.1, 0.7, 4.0), cloth, true)
+				_box(Vector3(6.35, y + 0.95, -2.5), Vector3(0.25, 0.7, 4.0), cloth.darkened(0.2), false)
+				_box(Vector3(3.5, y + 0.45, -2.5), Vector3(1.4, 0.12, 0.9), WOOD, true)
+				_box(Vector3(1.6, y + 0.5, -6.1), Vector3(3.6, 1.0, 0.8), WHITE, true)
+				_box(Vector3(4.6, y + 1.0, -6.1), Vector3(1.0, 2.0, 0.8), Color(0.72, 0.76, 0.8), true)
+				_box(Vector3(5.6, y + 1.2, 3.6), Vector3(1.2, 0.8, 0.12), Color(0.05, 0.05, 0.07), false)
+			else:
+				_box(Vector3(4.9, y + 0.3, -4.2), Vector3(2.6, 0.6, 3.4), WOOD, true)
+				_box(Vector3(4.9, y + 0.68, -3.9), Vector3(2.4, 0.16, 2.7), cloth, false)
+				_box(Vector3(4.9, y + 0.72, -5.4), Vector3(1.6, 0.18, 0.6), WHITE, false)
+				_box(Vector3(6.1, y + 1.1, 1.8), Vector3(0.9, 2.2, 2.2), WOOD.darkened(0.2), true)
+				_box(Vector3(2.2, y + 0.4, -6.1), Vector3(1.2, 0.8, 0.6), WOOD, true)
+
+func _table(p: Vector3, color: Color) -> void:
+	_box(p + Vector3(0, 0.75, 0), Vector3(1.1, 0.09, 1.1), color, false)
+	_box(p + Vector3(0, 0.37, 0), Vector3(0.14, 0.74, 0.14), WOOD, false)
+	_collider(p + Vector3(0, 0.4, 0), Vector3(1.0, 0.8, 1.0))
+	for side in [-0.85, 0.85]:
+		_box(p + Vector3(side, 0.45, 0), Vector3(0.45, 0.08, 0.45), WOOD, false)
+		_box(p + Vector3(side * 1.24, 0.75, 0), Vector3(0.08, 0.6, 0.45), WOOD, false)
+
+func _shape_mesh(mesh: Mesh, pos: Vector3, color: Color) -> void:
+	var key := color.to_html()
+	if not _tools.has(key):
+		_tools[key] = [SurfaceTool.new(), color]
+	(_tools[key][0] as SurfaceTool).append_from(mesh, 0, Transform3D(Basis.IDENTITY, pos))
 
 func _collider(pos: Vector3, size: Vector3) -> CollisionShape3D:
 	var cs := CollisionShape3D.new()

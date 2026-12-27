@@ -95,6 +95,7 @@ var weapon_pivot: Node3D
 var current_weapon_node: Node3D = null
 var _fp_hands: Node3D = null
 var _fp_body: Node3D = null
+var _look_pending: Vector2 = Vector2.ZERO
 var _aim_scan_timer: float = 0.0
 var muzzle_flash: MeshInstance3D = null
 var muzzle_light: OmniLight3D = null
@@ -221,126 +222,12 @@ func _setup_body() -> void:
 	_build_fp_hands_and_legs()
 
 func _build_fp_hands_and_legs() -> void:
-	var skin_mat := StandardMaterial3D.new()
-	skin_mat.albedo_color = Color(0.76, 0.56, 0.42)
-	skin_mat.roughness = 0.85
-
-	var glove_mat := StandardMaterial3D.new()
-	glove_mat.albedo_color = Color(0.14, 0.15, 0.17)
-	glove_mat.roughness = 0.78
-
-	var sleeve_col: Color = GameState.get_team_color(team).darkened(0.45)
-	var sleeve_mat := StandardMaterial3D.new()
-	sleeve_mat.albedo_color = sleeve_col
-	sleeve_mat.roughness = 0.88
-
-	var pants_mat := StandardMaterial3D.new()
-	pants_mat.albedo_color = Color(0.18, 0.20, 0.23)
-	pants_mat.roughness = 0.92
-
-	var boot_mat := StandardMaterial3D.new()
-	boot_mat.albedo_color = Color(0.10, 0.09, 0.08)
-	boot_mat.roughness = 0.72
-
-	# --- FIRST-PERSON SLEEK TACTICAL GLOVED HANDS (compact & clean) ---
-	_fp_hands = Node3D.new()
-	_fp_hands.name = "FirstPersonHands"
-	weapon_pivot.add_child(_fp_hands)
-
-	var r_hand := MeshInstance3D.new()
-	var rh_mesh := SphereMesh.new()
-	rh_mesh.radius = 0.046
-	rh_mesh.height = 0.092
-	r_hand.mesh = rh_mesh
-	r_hand.material_override = glove_mat
-	r_hand.position = Vector3(0.015, -0.055, 0.09)
-	r_hand.scale = Vector3(0.88, 0.95, 1.15)
-	_fp_hands.add_child(r_hand)
-
-	var r_arm := MeshInstance3D.new()
-	var ra_mesh := CylinderMesh.new()
-	ra_mesh.top_radius = 0.032
-	ra_mesh.bottom_radius = 0.042
-	ra_mesh.height = 0.24
-	r_arm.mesh = ra_mesh
-	r_arm.material_override = sleeve_mat
-	r_arm.position = Vector3(0.065, -0.105, 0.22)
-	r_arm.rotation_degrees = Vector3(76, -18, 0)
-	_fp_hands.add_child(r_arm)
-
-	var l_hand := MeshInstance3D.new()
-	var lh_mesh := SphereMesh.new()
-	lh_mesh.radius = 0.044
-	lh_mesh.height = 0.088
-	l_hand.mesh = lh_mesh
-	l_hand.material_override = glove_mat
-	l_hand.position = Vector3(-0.025, -0.062, -0.06)
-	l_hand.scale = Vector3(0.90, 0.82, 1.15)
-	_fp_hands.add_child(l_hand)
-
-	var l_arm := MeshInstance3D.new()
-	var la_mesh := CylinderMesh.new()
-	la_mesh.top_radius = 0.030
-	la_mesh.bottom_radius = 0.040
-	la_mesh.height = 0.26
-	l_arm.mesh = la_mesh
-	l_arm.material_override = sleeve_mat
-	l_arm.position = Vector3(-0.12, -0.125, 0.11)
-	l_arm.rotation_degrees = Vector3(72, 34, 0)
-	_fp_hands.add_child(l_arm)
-
-	# --- FIRST-PERSON LOWER BODY, LEGS & BOOTS (visible when looking down!) ---
-	_fp_body = Node3D.new()
-	_fp_body.name = "FirstPersonBody"
-	_fp_body.position = Vector3(0.0, 0.0, 0.09)
-	add_child(_fp_body)
-
-	# Tactical belt & vest hem
-	var vest := MeshInstance3D.new()
-	var vm := BoxMesh.new()
-	vm.size = Vector3(0.36, 0.24, 0.20)
-	vest.mesh = vm
-	vest.material_override = sleeve_mat
-	vest.position = Vector3(0.0, 0.96, 0.02)
-	_fp_body.add_child(vest)
-
-	var belt := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = Vector3(0.38, 0.06, 0.22)
-	belt.mesh = bm
-	belt.material_override = glove_mat
-	belt.position = Vector3(0.0, 0.84, 0.01)
-	_fp_body.add_child(belt)
-
-	for side in [-1.0, 1.0]:
-		var sx: float = float(side) * 0.115
-		var thigh := MeshInstance3D.new()
-		var tm := CylinderMesh.new()
-		tm.top_radius = 0.092
-		tm.bottom_radius = 0.074
-		tm.height = 0.44
-		thigh.mesh = tm
-		thigh.material_override = pants_mat
-		thigh.position = Vector3(sx, 0.62, -0.02)
-		_fp_body.add_child(thigh)
-
-		var shin := MeshInstance3D.new()
-		var sm2 := CylinderMesh.new()
-		sm2.top_radius = 0.070
-		sm2.bottom_radius = 0.056
-		sm2.height = 0.38
-		shin.mesh = sm2
-		shin.material_override = pants_mat
-		shin.position = Vector3(sx, 0.24, -0.03)
-		_fp_body.add_child(shin)
-
-		var boot := MeshInstance3D.new()
-		var btm := BoxMesh.new()
-		btm.size = Vector3(0.115, 0.10, 0.26)
-		boot.mesh = btm
-		boot.material_override = boot_mat
-		boot.position = Vector3(sx, 0.05, -0.10)
-		_fp_body.add_child(boot)
+	var rig := FPRig.new()
+	rig.player = self
+	add_child(rig)
+	rig.build()
+	_fp_hands = rig.hands
+	_fp_body = rig.body
 
 func _init_weapons() -> void:
 	mag_ammo.clear()
@@ -472,11 +359,28 @@ func next_weapon() -> void:
 func look_delta(dx: float, dy: float) -> void:
 	if is_dead:
 		return
-	var sens := GameState.look_sensitivity * (0.48 if is_ads else 1.0)
+	var sens: float = GameState.look_sensitivity * (ControlSettings.value("sens_ads") if is_ads else 1.0)
 	if GameState.aim_assist and _aiming_at_enemy:
 		sens *= 0.58 # Smart magnetic slowdown over enemy!
-	rotate_y(-dx * sens)
-	head.rotation.x = clampf(head.rotation.x - dy * sens, deg_to_rad(-75.0), deg_to_rad(75.0))
+	_look_pending.x += dx * sens * ControlSettings.value("sens_x")
+	_look_pending.y += dy * sens * ControlSettings.value("sens_y")
+
+# توزيع حركة النظر على إطارات متتالية لتبدو أنعم
+func _process(delta: float) -> void:
+	if _look_pending == Vector2.ZERO:
+		return
+	if is_dead:
+		_look_pending = Vector2.ZERO
+		return
+	var smooth: float = ControlSettings.value("smooth")
+	var share: float = 1.0 if smooth <= 0.0 else 1.0 - exp(-delta * lerpf(70.0, 20.0, smooth))
+	var turn: Vector2 = _look_pending * share
+	_look_pending -= turn
+	if _look_pending.length() < 0.0004:
+		turn += _look_pending
+		_look_pending = Vector2.ZERO
+	rotate_y(-turn.x)
+	head.rotation.x = clampf(head.rotation.x - turn.y, deg_to_rad(-75.0), deg_to_rad(75.0))
 
 func jump() -> void:
 	if current_vehicle != null or is_dead:
