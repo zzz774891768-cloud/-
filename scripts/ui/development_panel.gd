@@ -12,13 +12,15 @@ func _ready() -> void:
 	layer = 12
 	add_to_group("development_panel")
 	_open_btn = _button(self, "التطوير (U)", toggle)
-	_open_btn.position = Vector2(130, 70)
+	_open_btn.position = Vector2(10, 122)
+	UITheme.style_button(_open_btn, UITheme.BLUE, Color(1, 1, 1, 0.25), 12, 1)
 	_panel = PanelContainer.new()
 	_panel.anchor_left = 0.22
 	_panel.anchor_right = 0.78
 	_panel.anchor_top = 0.14
 	_panel.anchor_bottom = 0.9
 	_panel.visible = false
+	_panel.layout_direction = Control.LAYOUT_DIRECTION_RTL
 	_panel.theme = UITheme.build_theme()
 	add_child(_panel)
 	var scroll := ScrollContainer.new()

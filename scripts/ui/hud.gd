@@ -79,9 +79,10 @@ var _joy_touch_id: int = -1
 var _joy_center: Vector2 = Vector2.ZERO
 var _joy_home_pos: Vector2 = Vector2.ZERO
 var _joy_home_captured: bool = false
-var _joy_size: float = 176.0
-var _knob_size: float = 68.0
-var _knob_home: Vector2 = Vector2(54.0, 54.0)
+const BUTTON_SCALE := 1.18
+var _joy_size: float = 220.0
+var _knob_size: float = 84.0
+var _knob_home: Vector2 = Vector2(68.0, 68.0)
 
 var _current_hp: int = 100
 var _current_energy: int = 100
@@ -113,6 +114,12 @@ var _shop_money_label: Label = null
 # never stretches anchored controls to the edge of the screen.
 # ==============================================================================
 func _place_fixed(ctrl: Control, ax: float, ay: float, ox: float, oy: float, w: float, h: float) -> void:
+	# أزرار أسفل الشاشة أكبر بنسبة 18% مع بقاء ترتيبها
+	if ay == 1.0 and ctrl is HudIconButton:
+		ox *= BUTTON_SCALE
+		oy *= BUTTON_SCALE
+		w *= BUTTON_SCALE
+		h *= BUTTON_SCALE
 	ctrl.anchor_left = ax
 	ctrl.anchor_right = ax
 	ctrl.anchor_top = ay
@@ -388,7 +395,7 @@ func _build_ui() -> void:
 
 	# Dynamic hollow Joystick (bottom-left, comfortable medium size)
 	_joy_base = JoystickVisual.new()
-	_place_fixed(_joy_base, 0.0, 1.0, 22.0, -198.0, _joy_size, _joy_size)
+	_place_fixed(_joy_base, 0.0, 1.0, 22.0, -242.0, _joy_size, _joy_size)
 	_joy_base.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_foot_group.add_child(_joy_base)
 
@@ -427,6 +434,13 @@ func _build_ui() -> void:
 	btn_fire.multi_press.connect(_on_fire_down)
 	btn_fire.multi_release.connect(_on_fire_up)
 	_foot_group.add_child(btn_fire)
+
+	# زر إطلاق ثانٍ لليد اليسرى
+	var btn_fire_left := _make_icon_btn("fire", 92.0, Color(1.0, 1.0, 1.0), Color(0.78, 0.16, 0.16, 0.45), Color(1.0, 0.88, 0.82, 0.8))
+	_place_fixed(btn_fire_left, 0.0, 1.0, 226.0, -300.0, 92.0, 92.0)
+	btn_fire_left.multi_press.connect(_on_fire_down)
+	btn_fire_left.multi_release.connect(_on_fire_up)
+	_foot_group.add_child(btn_fire_left)
 
 	var btn_ads := _make_icon_btn("ads", 104.0, Color(0.72, 0.90, 1.0))
 	_place_fixed(btn_ads, 1.0, 1.0, -304.0, -138.0, 104.0, 104.0)
@@ -1150,7 +1164,26 @@ func _on_turbo_up() -> void:
 func _on_repair_pressed() -> void:
 	if player: player.use_repair_kit()
 
+# تُستدعى قبل فتح الخريطة حتى لا تبقى العصا أو الإطلاق عالقة
+func release_touches() -> void:
+	_joy_touch_id = -1
+	_look_touch_id = -1
+	if _joy_knob:
+		_joy_knob.position = _knob_home
+	for n in find_children("*", "Button", true, false):
+		if n is HudIconButton and not n._touch_ids.is_empty():
+			n._touch_ids.clear()
+			n.multi_release.emit()
+			n.queue_redraw()
+	if player:
+		player.move_input = Vector2.ZERO
+		player.vehicle_throttle = 0.0
+		player.vehicle_steer = 0.0
+		player.set_firing(false)
+
 func _unhandled_input(event: InputEvent) -> void:
+	if get_tree().get_first_node_in_group("map_open") != null:
+		return
 	if player == null or _pause_panel.visible or _end_panel.visible or (_weapon_wheel and _weapon_wheel.visible):
 		return
 	var vp := get_viewport().get_visible_rect().size
@@ -1566,7 +1599,7 @@ func _on_order_build_pressed(tier: int) -> void:
 		_on_shop_close()
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST and get_tree().get_first_node_in_group("map_open") == null:
 		_handle_back_action()
 
 func _handle_back_action() -> void:
@@ -1922,6 +1955,10 @@ class MinimapRadar extends Control:
 			draw_line(Vector2(pad, rz), Vector2(size.x - pad, rz), Color(0.32, 0.35, 0.39, 0.35), 1.0)
 		if get_tree() == null:
 			return
+		var map := get_tree().get_first_node_in_group("map_screen") as MapScreen
+		if map and map.has_waypoint:
+			var wp := center + Vector2(map.waypoint.x, map.waypoint.z) * scale
+			draw_circle(wp, 4.0, Color(1.0, 0.25, 0.2))
 		for hall in get_tree().get_nodes_in_group("city_hall"):
 			var hp2: Vector2 = center + Vector2((hall as Node3D).global_position.x, (hall as Node3D).global_position.z) * scale
 			draw_circle(hp2, 4.5, Color(0.4, 0.85, 1.0))

@@ -24,6 +24,7 @@ func _ready() -> void:
 	_add("is_horn", [KEY_T], [JOY_BUTTON_RIGHT_STICK])
 	_add("is_reverse", [KEY_X], [])
 	_add("is_develop", [KEY_U], [])
+	_add("is_map", [KEY_O], [])
 	_add("is_shop", [KEY_M], [JOY_BUTTON_BACK])
 	_add("is_pause", [KEY_P], [JOY_BUTTON_START])
 	_add("is_fire_pad", [], [], [JOY_AXIS_TRIGGER_RIGHT, 1.0])

@@ -13,6 +13,7 @@ const UPGRADES := {
 }
 
 static var _cfg: ConfigFile = null
+static var _last_save := 0
 
 static func _data() -> ConfigFile:
 	if _cfg == null:
@@ -28,6 +29,39 @@ static func city_level(id: String) -> int:
 
 static func reset() -> void:
 	_data().clear()
+	_data().save(PATH)
+
+static func mission_index() -> int:
+	return int(_data().get_value("missions", "index", 0))
+
+static func mission_count() -> int:
+	return int(_data().get_value("missions", "count", 0))
+
+static func set_mission_count(value: int) -> void:
+	_data().set_value("missions", "count", value)
+	# الكتابة المتكررة على الهاتف تسبب تقطيعاً: نحفظ كل 5 ثوانٍ على الأكثر
+	if Time.get_ticks_msec() - _last_save > 5000:
+		flush()
+
+static func flush() -> void:
+	_last_save = Time.get_ticks_msec()
+	_data().save(PATH)
+
+# يسجّل عنصراً مرة واحدة ويعيد عدد العناصر المسجلة
+static func mark_seen(id: String) -> int:
+	var seen: Array = _data().get_value("missions", "seen", [])
+	if not seen.has(id):
+		seen = seen.duplicate()
+		seen.append(id)
+		_data().set_value("missions", "seen", seen)
+		_data().set_value("missions", "count", seen.size())
+		_data().save(PATH)
+	return seen.size()
+
+static func complete_mission() -> void:
+	_data().set_value("missions", "index", mission_index() + 1)
+	_data().set_value("missions", "count", 0)
+	_data().set_value("missions", "seen", [])
 	_data().save(PATH)
 
 static func upgrade_cost(key: String) -> int:

@@ -18,6 +18,7 @@ var _current: Callable
 func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	theme = UITheme.build_theme()
+	layout_direction = Control.LAYOUT_DIRECTION_RTL
 	var bg := Control.new()
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	bg.set_script(load("res://scripts/ui/menu_backdrop.gd"))
@@ -42,6 +43,7 @@ func _ready() -> void:
 	nav.add_child(UITheme.make_label("الفرقة الحديدية", 34, UITheme.GOLD, HORIZONTAL_ALIGNMENT_CENTER))
 	nav.add_child(UITheme.make_label("%s • %s" % [GameState.player_name, GameState.get_rank_name()], 15, UITheme.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER))
 	_button(nav, "العب", UITheme.EMERALD, _show.bind(_page_play))
+	_button(nav, "المهام", UITheme.SLATE, _show.bind(_page_missions))
 	_button(nav, "الشخصيات", UITheme.SLATE, _show.bind(_page_characters))
 	_button(nav, "التقدّم والإحصائيات", UITheme.SLATE, _show.bind(_page_stats))
 	_button(nav, "الأسلحة", UITheme.SLATE, _open_tab.bind(1))
@@ -103,6 +105,17 @@ func _page_play() -> void:
 	_button(_page, "ابدأ الآن", UITheme.EMERALD, func(): menu.call("_start_singleplayer"))
 	_button(_page, "إعدادات المعركة المتقدمة", UITheme.SLATE, _open_tab.bind(0))
 
+func _page_missions() -> void:
+	_title("المهام")
+	var index := Progress.mission_index()
+	for i in range(Missions.LIST.size()):
+		var m: Dictionary = Missions.LIST[i]
+		var state := "✓" if i < index else ("%d / %d" % [Progress.mission_count(), m["goal"]] if i == index else "مقفلة")
+		_note("%d. %s — $%d  [%s]" % [i + 1, m["text"], m["reward"], state])
+	if index >= Missions.LIST.size():
+		_note(str(Missions.current()["text"]))
+	_note("كل مهمة منجزة تمنحك +50$ في بداية كل جولة.")
+
 func _page_characters() -> void:
 	_title("الشخصيات")
 	for i in range(CharacterData.CHARACTERS.size()):
@@ -113,7 +126,7 @@ func _page_characters() -> void:
 			_show(_current))
 		_bar("الصحة", float(c["hp"]) / 140.0)
 		_bar("الدرع", float(c["armor"]) / 100.0)
-		_bar("السرعة", float(c["speed"]) / 8.2)
+		_bar("السرعة", float(c["speed"]) / 7.0)
 
 func _bar(text: String, ratio: float) -> void:
 	var h := HBoxContainer.new()
@@ -139,7 +152,7 @@ func _page_stats() -> void:
 	for key in Progress.UPGRADES:
 		_bar(str(Progress.UPGRADES[key]["name"]), float(Progress.level(key)) / Progress.UPGRADE_MAX)
 	var confirm := ConfirmationDialog.new()
-	confirm.dialog_text = "مسح كل تطوير المدن واللاعب؟"
+	confirm.dialog_text = "مسح تطوير المدن واللاعب والمهام؟"
 	confirm.ok_button_text = "امسح"
 	confirm.cancel_button_text = "إلغاء"
 	confirm.confirmed.connect(func():

@@ -220,6 +220,19 @@ func _build_cities() -> void:
 	var compass := CityCompass.new()
 	compass.player = _player
 	add_child(compass)
+	if not GameState.is_multiplayer:
+		var tracker := MissionTracker.new()
+		tracker.player = _player
+		add_child(tracker)
+		var drops := AirDropSpawner.new()
+		drops.player = _player
+		add_child(drops)
+	var map_screen := MapScreen.new()
+	map_screen.player = _player
+	add_child(map_screen)
+	var optimizer := PerfOptimizer.new()
+	optimizer.world = self
+	add_child(optimizer)
 	var panel := DevelopmentPanel.new()
 	panel.player = _player
 	add_child(panel)
@@ -232,109 +245,10 @@ func _build_ground_and_roads() -> void:
 	_add_solid_box(Vector3(-WORLD_HALF, 2.0, 0), Vector3(2.0, 4.0, WORLD_HALF * 2.0), _mat_wall)
 	_add_solid_box(Vector3(WORLD_HALF, 2.0, 0), Vector3(2.0, 4.0, WORLD_HALF * 2.0), _mat_wall)
 
-	# North-South asphalt road
-	var road_ns := MeshInstance3D.new()
-	var r1 := BoxMesh.new()
-	r1.size = Vector3(10.5, 0.06, 790)
-	road_ns.mesh = r1
-	road_ns.material_override = _mat_road
-	road_ns.position = Vector3(0, 0.03, 0)
-	add_child(road_ns)
-
-	# East-West asphalt road
-	var road_ew := MeshInstance3D.new()
-	var r2 := BoxMesh.new()
-	r2.size = Vector3(790, 0.06, 10.5)
-	road_ew.mesh = r2
-	road_ew.material_override = _tex_mat("res://assets/textures/asphalt_road.png", Vector3(45, 1, 1), Color(1, 1, 1))
-	road_ew.position = Vector3(0, 0.04, 0)
-	add_child(road_ew)
-
-	# Realistic dashed center lane stripes
-	for i in range(-70, 71):
-		if abs(i) < 2:
-			continue
-		var s_ns := MeshInstance3D.new()
-		var sm1 := BoxMesh.new()
-		sm1.size = Vector3(0.24, 0.02, 2.8)
-		s_ns.mesh = sm1
-		s_ns.material_override = _mat_stripe
-		s_ns.position = Vector3(0, 0.08, i * 5.6)
-		add_child(s_ns)
-
-		var s_ew := MeshInstance3D.new()
-		var sm2 := BoxMesh.new()
-		sm2.size = Vector3(2.8, 0.02, 0.24)
-		s_ew.mesh = sm2
-		s_ew.material_override = _mat_stripe
-		s_ew.position = Vector3(i * 5.6, 0.085, 0)
-		add_child(s_ew)
-
-	# Crosswalk bars at the 4-way intersection
-	for side in [-6.8, 6.8]:
-		for k in range(-3, 4):
-			var cw1 := MeshInstance3D.new()
-			var bm1 := BoxMesh.new()
-			bm1.size = Vector3(0.75, 0.02, 2.0)
-			cw1.mesh = bm1
-			cw1.material_override = _mat_stripe
-			cw1.position = Vector3(k * 1.35, 0.086, side)
-			add_child(cw1)
-
-			var cw2 := MeshInstance3D.new()
-			var bm2 := BoxMesh.new()
-			bm2.size = Vector3(2.0, 0.02, 0.75)
-			cw2.mesh = bm2
-			cw2.material_override = _mat_stripe
-			cw2.position = Vector3(side, 0.086, k * 1.35)
-			add_child(cw2)
-
-	# Sidewalk curbs
-	for sx in [-6.0, 6.0]:
-		var curb := MeshInstance3D.new()
-		var cm := BoxMesh.new()
-		cm.size = Vector3(1.2, 0.14, 770.0)
-		curb.mesh = cm
-		curb.material_override = _mat_curb
-		curb.position = Vector3(sx, 0.07, 0.0)
-		add_child(curb)
+	add_child(RoadBuilder.new())
 
 func _build_district_roads() -> void:
-	# Four secondary avenues divide the expanded play area into readable neighbourhoods.
-	for axis_pos in [-75.0, 75.0]:
-		var north_south := MeshInstance3D.new()
-		var nsm := BoxMesh.new()
-		nsm.size = Vector3(7.0, 0.055, 278.0)
-		north_south.mesh = nsm
-		north_south.material_override = _mat_road
-		north_south.position = Vector3(axis_pos, 0.035, 0.0)
-		add_child(north_south)
-
-		var east_west := MeshInstance3D.new()
-		var ewm := BoxMesh.new()
-		ewm.size = Vector3(278.0, 0.055, 7.0)
-		east_west.mesh = ewm
-		east_west.material_override = _mat_road
-		east_west.position = Vector3(0.0, 0.036, axis_pos)
-		add_child(east_west)
-
-	# Low curbs make the district streets legible without blocking vehicles.
-	for road_x in [-79.0, -71.0, 71.0, 79.0]:
-		var curb := MeshInstance3D.new()
-		var mesh := BoxMesh.new()
-		mesh.size = Vector3(0.22, 0.16, 274.0)
-		curb.mesh = mesh
-		curb.material_override = _mat_curb
-		curb.position = Vector3(road_x, 0.08, 0.0)
-		add_child(curb)
-	for road_z in [-79.0, -71.0, 71.0, 79.0]:
-		var curb2 := MeshInstance3D.new()
-		var mesh2 := BoxMesh.new()
-		mesh2.size = Vector3(274.0, 0.16, 0.22)
-		curb2.mesh = mesh2
-		curb2.material_override = _mat_curb
-		curb2.position = Vector3(0.0, 0.08, road_z)
-		add_child(curb2)
+	pass # صارت ضمن RoadBuilder
 
 func _build_street_lights() -> void:
 	var pole_mat := StandardMaterial3D.new()

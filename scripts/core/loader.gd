@@ -14,6 +14,7 @@ var _busy := false
 
 func _ready() -> void:
 	layer = 100
+	get_window().theme = UITheme.build_theme()
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_root = ColorRect.new()
 	_root.color = Color(0.03, 0.04, 0.07)

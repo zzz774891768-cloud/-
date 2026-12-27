@@ -59,7 +59,7 @@ func _process(delta: float) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if get_tree().paused:
-		if event.is_action_pressed("is_pause"):
+		if event.is_action_pressed("is_pause") and get_tree().get_first_node_in_group("map_open") == null:
 			_call_hud("_on_pause_pressed")
 		return
 	if event is InputEventMouse:
@@ -94,6 +94,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		if dev:
 			_release_mouse()
 			dev.toggle()
+	elif event.is_action("is_map"):
+		var map := get_tree().get_first_node_in_group("map_screen") as MapScreen
+		if map:
+			_release_mouse()
+			map.open()
 	elif event.is_action("is_shop"): _call_hud("_on_shop_toggle")
 	elif event.is_action("is_pause"):
 		_release_mouse()

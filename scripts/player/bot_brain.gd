@@ -152,9 +152,9 @@ func _throw_grenade(pos: Vector3) -> void:
 		if not is_instance_valid(marker):
 			return
 		var at := marker.global_position
-		var space: PhysicsDirectSpaceState3D = marker.get_world_3d().direct_space_state
 		marker.queue_free()
 		AudioManager.play_3d("explosion", at, 2.0)
+		var space := scene.get_world_3d().direct_space_state
 		for n in tree.get_nodes_in_group("combatants"):
 			var c := n as Node3D
 			if c == null or c.get("team") == team or c.global_position.distance_to(at) > 5.0:

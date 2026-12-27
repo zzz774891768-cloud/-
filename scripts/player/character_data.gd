@@ -4,9 +4,9 @@ extends RefCounted
 
 const SAVE_PATH := "user://character.cfg"
 const CHARACTERS := [
-	{"name": "المقتحم", "hp": 100, "armor": 50, "speed": 7.2, "sprint": 10.6, "jump": 7.2},
-	{"name": "الكشاف", "hp": 80, "armor": 25, "speed": 8.2, "sprint": 12.2, "jump": 8.0},
-	{"name": "المدرّع", "hp": 140, "armor": 100, "speed": 6.0, "sprint": 8.6, "jump": 6.4},
+	{"name": "المقتحم", "hp": 100, "armor": 50, "speed": 6.2, "sprint": 9.0, "jump": 6.8},
+	{"name": "الكشاف", "hp": 80, "armor": 25, "speed": 7.0, "sprint": 10.2, "jump": 7.4},
+	{"name": "المدرّع", "hp": 140, "armor": 100, "speed": 5.2, "sprint": 7.6, "jump": 6.2},
 ]
 
 static func selected() -> int:
