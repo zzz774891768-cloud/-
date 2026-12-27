@@ -110,6 +110,7 @@ var _shop_build_box: VBoxContainer = null
 var _shop_tab_weapons: Button = null
 var _shop_tab_build: Button = null
 var _shop_money_label: Label = null
+var _shop_paused: bool = false
 
 # ==============================================================================
 # Strict fixed-rect placement helper: ALWAYS sets all 4 offsets so Godot 4
@@ -951,7 +952,7 @@ func _build_shop_panel(root: Control) -> void:
 	_shop_money_label.custom_minimum_size = Vector2(140, 0)
 	header.add_child(_shop_money_label)
 
-	var btn_close := Button.new()
+	var btn_close := TapButton.new()
 	btn_close.text = "إغلاق"
 	btn_close.custom_minimum_size = Vector2(96, 40)
 	UITheme.style_button(btn_close, UITheme.CRIMSON)
@@ -962,7 +963,7 @@ func _build_shop_panel(root: Control) -> void:
 	tabs.add_theme_constant_override("separation", 10)
 	outer.add_child(tabs)
 
-	_shop_tab_weapons = Button.new()
+	_shop_tab_weapons = TapButton.new()
 	_shop_tab_weapons.text = "الأسلحة والعتاد"
 	_shop_tab_weapons.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_shop_tab_weapons.custom_minimum_size = Vector2(0, 42)
@@ -970,7 +971,7 @@ func _build_shop_panel(root: Control) -> void:
 	_shop_tab_weapons.pressed.connect(_on_shop_tab_weapons)
 	tabs.add_child(_shop_tab_weapons)
 
-	_shop_tab_build = Button.new()
+	_shop_tab_build = TapButton.new()
 	_shop_tab_build.text = "عمال البناء (بناء بيت)"
 	_shop_tab_build.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_shop_tab_build.custom_minimum_size = Vector2(0, 42)
@@ -1070,6 +1071,9 @@ func _on_vehicle_cam_toggle() -> void:
 			_veh_cam_btn.queue_redraw()
 
 func _on_pause_pressed() -> void:
+	if _shop_panel and _shop_panel.visible:
+		_on_shop_close()
+		return
 	if _end_panel.visible:
 		return
 	var will_pause := not _pause_panel.visible
@@ -1267,6 +1271,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	if player == null or _pause_panel.visible or _end_panel.visible or (_weapon_wheel and _weapon_wheel.visible):
 		return
 	var vp := get_viewport().get_visible_rect().size
+	if _shop_panel and _shop_panel.visible:
+		return
 	var half_w := vp.x * 0.45
 	if event is InputEventScreenTouch:
 		if event.position.x < half_w and _joy_touch_id == -1 and _foot_group.visible:
@@ -1541,6 +1547,9 @@ func _on_money_changed(new_money: int, delta: int, _reason: String) -> void:
 		_shop_money_label.text = "رصيدك: $%d" % new_money
 
 func _on_toast_requested(message: String, color: Color) -> void:
+	# أثناء التسوّق تظهر الرسالة داخل المتجر نفسه
+	if _shop_panel and _shop_panel.visible and _shop_money_label:
+		_shop_money_label.text = "رصيدك: $%d — %s" % [GameState.money, message]
 	if _toast_label:
 		_toast_label.text = message
 		_toast_label.modulate = color
@@ -1561,13 +1570,24 @@ func _on_shop_proximity_changed(near_shop: bool) -> void:
 func _on_shop_toggle() -> void:
 	if not _shop_panel:
 		return
-	_shop_panel.visible = not _shop_panel.visible
 	if _shop_panel.visible:
-		_refresh_shop_items()
+		_on_shop_close()
+		return
+	release_touches()
+	CrashTrace.mark("فتح المتجر")
+	_shop_panel.visible = true
+	_refresh_shop_items()
+	# التسوّق بأمان: تتوقف اللعبة الفردية حتى تغلق المتجر
+	if not GameState.is_multiplayer and not get_tree().paused:
+		get_tree().paused = true
+		_shop_paused = true
 
 func _on_shop_close() -> void:
 	if _shop_panel:
 		_shop_panel.visible = false
+	if _shop_paused:
+		_shop_paused = false
+		get_tree().paused = false
 
 func _on_shop_tab_weapons() -> void:
 	if _shop_weapons_box: _shop_weapons_box.visible = true
@@ -1597,7 +1617,7 @@ func _refresh_shop_items() -> void:
 			var lbl: Label = UITheme.make_label("%s  (ضرر: %d | مخزن: %d)" % [str(w["name_ar"]), int(w["damage"]), int(w["mag_size"])], 15, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
 			lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			row.add_child(lbl)
-			var btn := Button.new()
+			var btn := TapButton.new()
 			btn.custom_minimum_size = Vector2(145, 42)
 			if owned:
 				btn.text = "تجهيز (مملوك)"
@@ -1624,7 +1644,7 @@ func _refresh_shop_items() -> void:
 			var slbl: Label = UITheme.make_label(str(sp["name"]), 15, Color(0.92, 0.94, 0.98), HORIZONTAL_ALIGNMENT_RIGHT)
 			slbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			srow.add_child(slbl)
-			var sbtn := Button.new()
+			var sbtn := TapButton.new()
 			sbtn.custom_minimum_size = Vector2(145, 40)
 			sbtn.text = "شراء $%d" % int(sp["price"])
 			UITheme.style_button(sbtn, UITheme.BLUE)
@@ -1648,7 +1668,7 @@ func _refresh_shop_items() -> void:
 			bcol.add_child(bname)
 			var bdesc: Label = UITheme.make_label(str(t["desc_ar"]), 13, Color(0.84, 0.88, 0.94), HORIZONTAL_ALIGNMENT_RIGHT)
 			bcol.add_child(bdesc)
-			var bbtn := Button.new()
+			var bbtn := TapButton.new()
 			bbtn.custom_minimum_size = Vector2(155, 48)
 			bbtn.text = "اطلب العمال $%d" % int(t["price"])
 			UITheme.style_button(bbtn, UITheme.EMERALD)

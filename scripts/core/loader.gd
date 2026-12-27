@@ -33,6 +33,7 @@ func go(path: String) -> void:
 	if _busy:
 		return
 	_busy = true
+	CrashTrace.mark("تحميل: " + path.get_file())
 	_tip.text = TIPS.pick_random()
 	_root.visible = true
 	_root.modulate.a = 1.0

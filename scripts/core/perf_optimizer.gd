@@ -17,6 +17,31 @@ func _ready() -> void:
 	if OS.has_feature("mobile"):
 		Engine.max_fps = 60
 	get_viewport().scaling_3d_scale = 0.85 if OS.has_feature("mobile") else 1.0
+	# يمنع تراكم خطوات الفيزياء عند البطء (سبب التجمّد)
+	Engine.max_physics_steps_per_frame = 3
+	_apply_device_profile.call_deferred()
+
+static func is_low_end() -> bool:
+	if not OS.has_feature("mobile"):
+		return false
+	var gpu: String = RenderingServer.get_video_adapter_name()
+	for weak in ["Adreno (TM) 3", "Adreno (TM) 4", "Adreno (TM) 5", "Mali-4", "Mali-T", "PowerVR"]:
+		if gpu.contains(str(weak)):
+			return true
+	return false
+
+# على الهاتف: الظلال فقط مع جودة «عالية»، وتخفيف إضافي للأجهزة الضعيفة
+func _apply_device_profile() -> void:
+	if world == null or not OS.has_feature("mobile"):
+		return
+	if GameState.graphics_quality < 2 or is_low_end():
+		for sun in world.find_children("*", "DirectionalLight3D", true, false):
+			(sun as DirectionalLight3D).shadow_enabled = false
+	if is_low_end():
+		get_viewport().scaling_3d_scale = 0.7
+		var cam := get_viewport().get_camera_3d()
+		if cam:
+			cam.far = 240.0
 
 func _process(delta: float) -> void:
 	if get_tree().paused:
@@ -120,3 +145,4 @@ func _inside_building(n: Node) -> bool:
 
 func _exit_tree() -> void:
 	Engine.max_fps = 0
+	Engine.max_physics_steps_per_frame = 8

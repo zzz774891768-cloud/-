@@ -12,6 +12,10 @@ signal peer_damage_received(target_peer_id: int, amount: int, attacker_name: Str
 signal door_state_received(door_id: int, is_open: bool)
 signal kill_received(killer_team: String, killer_name: String, victim_name: String)
 signal build_order_received(plot_id: int, tier: int, buyer_name: String)
+signal seat_received(peer_id: int, vehicle_id: int, seat: int)
+signal drive_received(peer_id: int, vehicle_id: int, pos: Vector3, yaw: float, speed: float)
+signal swap_requested(peer_id: int)
+signal swap_answered(peer_id: int, accepted: bool)
 
 const GAME_PORT := 45455
 const DISCOVERY_PORT := 45454
@@ -244,6 +248,38 @@ func _rpc_kill_event(killer_team: String, killer_name: String, victim_name: Stri
 @rpc("any_peer", "reliable")
 func _rpc_build_order(plot_id: int, tier: int, buyer_name: String) -> void:
 	build_order_received.emit(plot_id, tier, buyer_name)
+
+func send_seat(vehicle_id: int, seat: int) -> void:
+	if GameState.is_multiplayer and _peer != null:
+		rpc("_rpc_seat", vehicle_id, seat)
+
+func send_drive(vehicle_id: int, pos: Vector3, yaw: float, speed: float) -> void:
+	if GameState.is_multiplayer and _peer != null:
+		rpc("_rpc_drive", vehicle_id, pos, yaw, speed)
+
+func send_swap_request(driver_peer: int) -> void:
+	if GameState.is_multiplayer and _peer != null:
+		rpc_id(driver_peer, "_rpc_swap_request")
+
+func send_swap_answer(peer_id: int, accepted: bool) -> void:
+	if GameState.is_multiplayer and _peer != null:
+		rpc_id(peer_id, "_rpc_swap_answer", accepted)
+
+@rpc("any_peer", "reliable")
+func _rpc_seat(vehicle_id: int, seat: int) -> void:
+	seat_received.emit(multiplayer.get_remote_sender_id(), vehicle_id, seat)
+
+@rpc("any_peer", "unreliable_ordered")
+func _rpc_drive(vehicle_id: int, pos: Vector3, yaw: float, speed: float) -> void:
+	drive_received.emit(multiplayer.get_remote_sender_id(), vehicle_id, pos, yaw, speed)
+
+@rpc("any_peer", "reliable")
+func _rpc_swap_request() -> void:
+	swap_requested.emit(multiplayer.get_remote_sender_id())
+
+@rpc("any_peer", "reliable")
+func _rpc_swap_answer(accepted: bool) -> void:
+	swap_answered.emit(multiplayer.get_remote_sender_id(), accepted)
 
 func _on_peer_connected(id: int) -> void:
 	connected_peers[id] = true

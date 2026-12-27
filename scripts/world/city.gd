@@ -16,10 +16,7 @@ var _grid: AStarGrid2D
 const CELL := 2.0
 
 func _ready() -> void:
-	_box(self, HALL_OFFSET + Vector3(0, 2, 2), Vector3(9, 4, 5), tint, true)
-	_box(self, HALL_OFFSET + Vector3(0, 4.3, 2), Vector3(10, 0.6, 6), tint.darkened(0.4), false)
-	for x in [-3.5, -1.2, 1.2, 3.5]:
-		_box(self, HALL_OFFSET + Vector3(x, 2, -0.8), Vector3(0.4, 4, 0.4), Color(0.92, 0.9, 0.84), true)
+	_build_hall()
 	var marker := Node3D.new()
 	marker.position = HALL_OFFSET + Vector3(0, 0, -3)
 	marker.add_to_group("city_hall")
@@ -40,6 +37,26 @@ func _ready() -> void:
 	sign_label.pixel_size = 0.014
 	add_child(sign_label)
 	rebuild()
+
+# دار البلدية: قاعة مفتوحة بمدخل عريض ذي أعمدة
+func _build_hall() -> void:
+	var batch := StaticBatch.new(self)
+	var at := Transform3D(Basis.IDENTITY, HALL_OFFSET + Vector3(0, 0, 2))
+	var trim := tint.darkened(0.4)
+	var stone := Color(0.92, 0.90, 0.84)
+	batch.box(at, Vector3(0, 0.03, 0), Vector3(9, 0.04, 6), Color(0.60, 0.52, 0.45), false)
+	batch.box(at, Vector3(0, 2, 2.85), Vector3(9, 4, 0.3), tint)
+	for s in [-1.0, 1.0]:
+		batch.box(at, Vector3(4.35 * s, 2, 0), Vector3(0.3, 4, 5.4), tint)
+		batch.box(at, Vector3(3.15 * s, 2, -2.85), Vector3(2.7, 4, 0.3), tint)
+	batch.box(at, Vector3(0, 3.5, -2.85), Vector3(3.6, 1.0, 0.3), tint)
+	batch.box(at, Vector3(0, 4.3, 0), Vector3(10, 0.6, 6.6), trim)
+	for x in [-3.5, -2.0, 2.0, 3.5]:
+		batch.box(at, Vector3(x, 2, -3.5), Vector3(0.4, 4, 0.4), stone)
+	batch.box(at, Vector3(0, 0.55, 1.8), Vector3(3.2, 1.1, 0.8), Color(0.45, 0.29, 0.16))
+	for s in [-1.0, 1.0]:
+		batch.box(at, Vector3(3.6 * s, 0.3, 0.2), Vector3(0.7, 0.6, 2.6), Color(0.45, 0.29, 0.16))
+	batch.commit(0.0)
 
 func rebuild() -> void:
 	if _growth:
@@ -114,7 +131,7 @@ func _build_grid(count: int, lv: int) -> void:
 	var slots := _slots()
 	for i in range(count):
 		_block_area(slots[i], Vector2(7.6, 7.6))
-	_block_area(Vector2(HALL_OFFSET.x, HALL_OFFSET.z + 2), Vector2(5.0, 3.0))
+	_block_area(Vector2(HALL_OFFSET.x, HALL_OFFSET.z + 2), Vector2(5.0, 3.6))
 	if lv >= 2:
 		_block_area(Vector2(-13, 13), Vector2(4.0, 4.0))
 

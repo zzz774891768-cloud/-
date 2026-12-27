@@ -44,6 +44,8 @@ func _ready() -> void:
 	_build_cities()
 	_spawn_ai_fighters()
 	_setup_multiplayer_hooks()
+	if GameState.is_multiplayer:
+		_setup_multiplayer_extras.call_deferred()
 
 func _init_materials() -> void:
 	if GameState.selected_map == 1:
@@ -679,13 +681,16 @@ func _place_glb_fitted(parent: Node3D, path: String, pos: Vector3, rot_deg: Vect
 	return inst
 
 func _build_scenic_town_and_cover() -> void:
-	# Landmark buildings now frame the larger residential districts instead of
-	# overlapping the new houses near the central combat lanes.
-	_place_glb_fitted(self, "res://assets/models/buildings/apartment.glb", Vector3(-116, 0, -106), Vector3(0, 90, 0), 14.0, true, true)
-	_place_glb_fitted(self, "res://assets/models/buildings/house_a.glb", Vector3(116, 0, -106), Vector3(0, -90, 0), 7.8, true, true)
-	_place_glb_fitted(self, "res://assets/models/buildings/house_b.glb", Vector3(-116, 0, 106), Vector3(0, 0, 0), 8.8, true, true)
-	_place_glb_fitted(self, "res://assets/models/buildings/large_building.glb", Vector3(116, 0, 106), Vector3(0, 180, 0), 12.5, true, true)
-	_place_glb_fitted(self, "res://assets/models/buildings/house_interior.glb", Vector3(0, 0, -126), Vector3.ZERO, 6.8, true, true)
+	# مبانٍ معلمية تُدخل من أبوابها، واجهاتها نحو وسط البلدة
+	var landmarks := StaticBatch.new(self)
+	for spec in [
+		["apartments", Vector3(-116, 0, -106), 90.0], ["house_dome", Vector3(116, 0, -106), -90.0],
+		["town_house", Vector3(-116, 0, 106), 90.0], ["old_hotel", Vector3(116, 0, 106), -90.0],
+		["villa", Vector3(0, 0, -124), 0.0],
+	]:
+		var xf := Transform3D(Basis(Vector3.UP, deg_to_rad(spec[2])), spec[1])
+		TownBuilding.build(landmarks, self, xf, spec[0])
+	landmarks.commit(0.0)
 	_place_glb_fitted(self, "res://assets/models/buildings/wall_tower.glb", Vector3(0, 0, 126), Vector3(0, 180, 0), 8.5, true, true)
 
 	# Tactical cover walls around central plaza
@@ -1116,6 +1121,22 @@ func _setup_multiplayer_hooks() -> void:
 	NetworkManager.door_state_received.connect(_on_door_state_net)
 	NetworkManager.kill_received.connect(_on_kill_net)
 	NetworkManager.build_order_received.connect(_on_build_order_net)
+
+func _setup_multiplayer_extras() -> void:
+	var net := VehicleNet.new()
+	net.player = _player
+	net.remotes = _remote_players
+	add_child(net)
+	var picker := TeamPicker.new()
+	picker.team_chosen.connect(_on_team_chosen)
+	add_child(picker)
+
+func _on_team_chosen(team: String) -> void:
+	GameState.player_team = team
+	_player.team = team
+	_player.spawn_pos = _get_team_spawn(team)
+	_player.respawn()
+	NetworkManager.announce_lobby_info()
 
 func _on_peer_state(peer_id: int, pos: Vector3, yaw: float, hp: int, team: String, pname: String) -> void:
 	if not _remote_players.has(peer_id):

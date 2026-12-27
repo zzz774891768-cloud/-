@@ -26,6 +26,9 @@ var current_speed: float = 0.0
 var _headlights: Array[OmniLight3D] = []
 var gravity: float = 22.0
 var seats: Array = [] # Each entry: null or Node (player/bot)
+var net_position: Vector3 = Vector3.INF
+var net_yaw: float = 0.0
+var net_speed: float = 0.0
 var spawn_transform: Transform3D
 var engine_player: AudioStreamPlayer3D = null
 var damaged_smoke: MeshInstance3D = null
@@ -137,7 +140,34 @@ func _update_headlights(delta: float) -> void:
 	for hl in _headlights:
 		hl.visible = on
 
+# السائق على جهاز آخر: نتبع حركته ونبقي الركاب في مقاعدهم
+func _follow_network(delta: float) -> void:
+	var old_yaw: float = rotation.y
+	if net_position != Vector3.INF:
+		var share: float = minf(1.0, delta * 14.0)
+		global_position = net_position if global_position.distance_to(net_position) > 12.0 else global_position.lerp(net_position, share)
+		rotation.y = lerp_angle(rotation.y, net_yaw, share)
+		current_speed = net_speed
+	velocity = Vector3.ZERO
+	var turned: float = wrapf(rotation.y - old_yaw, -PI, PI)
+	for i in range(seats.size()):
+		var occupant = seats[i]
+		if occupant != null and is_instance_valid(occupant):
+			occupant.global_position = to_global(seat_offsets[i])
+			if occupant == _local_occupant() and absf(turned) > 0.0001:
+				(occupant as Node3D).rotate_y(turned)
+
+func _local_occupant() -> Node:
+	for occupant in seats:
+		if occupant != null and is_instance_valid(occupant) and occupant is PlayerController:
+			return occupant
+	return null
+
 func _physics_process(delta: float) -> void:
+	if GameState.is_multiplayer and seats.size() > 0 and is_instance_valid(seats[0]) and seats[0] is RemotePlayer:
+		_follow_network(delta)
+		return
+	net_position = Vector3.INF
 	_update_headlights(delta)
 	if is_destroyed:
 		_respawn_timer -= delta
@@ -296,6 +326,9 @@ func get_first_free_seat() -> int:
 func try_enter(actor: Node) -> int:
 	if is_destroyed:
 		return -1
+	for occupant in seats:
+		if occupant != null and is_instance_valid(occupant) and "team" in occupant and "team" in actor and occupant.team != actor.team:
+			return -1
 	var idx := get_first_free_seat()
 	if idx == -1:
 		return -1

@@ -66,7 +66,7 @@ var match_stealth_kills: int = 0
 var bomb_state: String = "idle"
 var bomb_team: String = ""
 var bomb_time_left: float = 0.0
-var money: int = 250
+var money: int = 600
 var owned_weapons: Array[int] = [4]
 
 # Persistent career stats
@@ -152,7 +152,7 @@ func reset_match() -> void:
 	bomb_state = "idle"
 	bomb_team = ""
 	bomb_time_left = 0.0
-	money = 250
+	money = 600
 	owned_weapons.clear()
 	owned_weapons.append(4) # pistol is always owned at start
 	time_left = match_duration
@@ -261,8 +261,13 @@ func get_difficulty_name(diff: int) -> String:
 		2: return "صعب"
 		_: return "متوسط"
 
+var _last_vibrate_ms: int = 0
+
 func vibrate(ms: int = 35) -> void:
-	if vibration_enabled:
+	# الاهتزاز المتتالي مع كل طلقة يرهق بعض الأجهزة القديمة
+	var now: int = Time.get_ticks_msec()
+	if vibration_enabled and now - _last_vibrate_ms >= 120:
+		_last_vibrate_ms = now
 		Input.vibrate_handheld(ms)
 
 func save_settings() -> void:

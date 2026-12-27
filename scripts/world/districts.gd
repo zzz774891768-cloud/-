@@ -5,12 +5,15 @@ extends Node3D
 const DIR := "res://assets/models/districts/"
 
 var _scenes: Dictionary = {}
+var _batch: StaticBatch
 
 func _ready() -> void:
+	_batch = StaticBatch.new(self)
 	_build_old_town()
 	_build_commercial(190.0)
 	_build_residential(-190.0)
 	_build_gas_station(Vector3(175, 0, 24))
+	_batch.commit(0.0)
 
 # يضع مجسماً بحيث يكون مركزه عند pos وأسفله على الأرض
 # solid: "box" صندوق تصادم، "mesh" تصادم بشكل المجسم، "" بدون
@@ -58,35 +61,22 @@ func _scale_for(model: String, height: float) -> float:
 	inst.free()
 	return height / maxf(0.001, box.size.y)
 
-func _footprint(model: String, scale_by: float) -> Vector3:
-	var inst := (_scenes[model] as PackedScene).instantiate() as Node3D
-	var box := ModelUtils.compute_local_aabb(inst)
-	inst.free()
-	return box.size * scale_by
-
-# صف مبانٍ على جانب شارع شمالي-جنوبي، واجهاتها نحو الشارع، دون تداخل
-func _row(street_x: float, side: float, z_from: float, z_to: float, list: Array, setback: float, gap: float, solid: String = "box") -> void:
+# صف مبانٍ على جانب شارع شمالي-جنوبي، واجهاتها وأبوابها نحو الشارع، دون تداخل
+func _row(street_x: float, side: float, z_from: float, z_to: float, list: Array, setback: float, gap: float) -> void:
 	var z := z_from
 	var i := 0
 	while i < 40:
-		var item: Array = list[i % list.size()]
-		var model: String = item[0]
-		var s := _scale_for(model, float(item[1]))
-		if not _scenes.has(model):
-			return
-		var size := _footprint(model, s)
-		# الدكان واجهته على الجانب لا على الأمام
-		var turn := 0.0
-		if model == "corner_shop":
-			turn = -90.0
-			size = Vector3(size.z, size.y, size.x)
+		var kind: String = list[i % list.size()]
+		var size := TownBuilding.footprint(kind)
 		if z + size.x > z_to:
 			return
 		var x := street_x + side * (setback + size.z * 0.5)
-		var kind := "mesh" if model == "villa" else solid
-		_place(model, Vector3(x, 0, z + size.x * 0.5), -90.0 * side + turn, s, kind, 320.0)
+		_building(kind, Vector3(x, 0, z + size.x * 0.5), -90.0 * side)
 		z += size.x + gap
 		i += 1
+
+func _building(kind: String, pos: Vector3, yaw: float) -> void:
+	TownBuilding.build(_batch, self, Transform3D(Basis(Vector3.UP, deg_to_rad(yaw)), pos), kind)
 
 func _build_old_town() -> void:
 	# بوابة البلدة فوق الطريق الرئيسي
@@ -94,10 +84,10 @@ func _build_old_town() -> void:
 	for side in [-1.0, 1.0]:
 		_place("watchtower_small", Vector3(side * 15.0, 0, 152), 0.0, 1.6, "box", 320.0)
 	# صفان من البيوت العربية على جانبي الطريق
-	var houses := [["house_cube_1f", 5.6], ["house_dome", 7.6], ["house_cube_1f", 5.0]]
+	var houses := ["house_cube_1f", "house_dome", "house_cube_1f"]
 	_row(0.0, -1.0, 162.0, 182.0, houses, 13.0, 2.5)
 	_row(0.0, -1.0, 238.0, 292.0, houses, 13.0, 2.5)
-	_row(0.0, 1.0, 162.0, 292.0, [["house_dome", 7.0], ["house_cube_1f", 5.4], ["house_cube_1f", 6.2]], 13.0, 3.0)
+	_row(0.0, 1.0, 162.0, 292.0, ["house_dome", "house_cube_1f", "house_cube_1f"], 13.0, 3.0)
 	_row(30.0, 1.0, 170.0, 280.0, houses, 4.0, 6.0)
 	# ساحة السوق غرب الطريق
 	var mid := Vector3(-30, 0, 210)
@@ -128,15 +118,15 @@ func _build_old_town() -> void:
 			_place("rampart_low_straight", Vector3(i * 6.0, 0, 298), 180.0, 1.5, "box", 250.0)
 
 func _build_commercial(x: float) -> void:
-	_row(x, -1.0, -274.0, -100.0, [["office_a", 16.0], ["tower_a", 38.0], ["shop_a", 7.0], ["office_b", 15.0], ["slim_a", 24.0], ["corner_shop", 7.0], ["tower_c", 30.0]], 10.0, 4.0)
-	_row(x, 1.0, -274.0, -100.0, [["tower_b", 32.0], ["office_c", 18.0], ["shop_b", 9.0], ["tower_tall", 55.0], ["office_d", 13.0], ["block_a", 12.0], ["tower_d", 36.0]], 10.0, 4.0)
+	_row(x, -1.0, -274.0, -100.0, ["office_a", "tower_a", "shop_a", "office_b", "slim_a", "corner_shop", "tower_c"], 10.0, 4.0)
+	_row(x, 1.0, -274.0, -100.0, ["tower_b", "office_c", "shop_b", "tower_tall", "office_d", "block_a", "tower_d"], 10.0, 4.0)
 	for i in range(6):
 		var z := -262.0 + i * 30.0
 		_place("parked_car" if i % 2 == 0 else "parked_suv", Vector3(x - 7.4, 0, z), 0.0, _car_scale(i), "box", 100.0)
 
 func _build_residential(x: float) -> void:
-	_row(x, 1.0, -274.0, -100.0, [["villa", 8.0], ["town_house", 11.0], ["villa", 8.0], ["apartments", 20.0], ["corner_shop", 6.5]], 10.0, 5.0)
-	_row(x, -1.0, -274.0, -100.0, [["old_hotel", 14.0], ["villa", 8.0], ["hospital", 15.0], ["town_house", 11.0], ["shop_a", 7.0]], 10.0, 5.0)
+	_row(x, 1.0, -274.0, -100.0, ["villa", "town_house", "villa", "apartments", "corner_shop"], 10.0, 5.0)
+	_row(x, -1.0, -274.0, -100.0, ["old_hotel", "villa", "hospital", "town_house", "shop_a"], 10.0, 5.0)
 	for i in range(8):
 		var z := -268.0 + i * 22.0
 		_place("palm_date", Vector3(x - 7.6, 0, z), float(i * 61), 0.8, "", 180.0)
@@ -158,10 +148,9 @@ func _build_gas_station(at: Vector3) -> void:
 	for x in [-5.0, 0.0, 5.0]:
 		_place("fuel_pump_old", at + Vector3(x, 0, 0), 0.0, 1.0, "box", 90.0)
 		_place("traffic_cone", at + Vector3(x + 1.6, 0, -4.6), 0.0, 1.0, "", 60.0)
-	var s := _scale_for("shop_a", 6.0)
-	_place("shop_a", at + Vector3(0, 0, 14), 180.0, s, "box", 250.0)
+	_building("shop_a", at + Vector3(0, 0, 14), 180.0)
 	for x in [-6.0, -4.2]:
-		_place("drinks_cooler", at + Vector3(x, 0, 9.0), 180.0, 1.0, "box", 70.0)
+		_place("drinks_cooler", at + Vector3(x, 0, 8.6), 180.0, 1.0, "box", 70.0)
 
 func _block(pos: Vector3, size: Vector3, mat: Material, solid: bool) -> void:
 	var mi := MeshInstance3D.new()

@@ -129,6 +129,7 @@ var _nearby_civilian: Civilian = null
 var spawn_pos: Vector3 = Vector3(0, 1.5, 24)
 
 func _ready() -> void:
+	_prewarm_fx.call_deferred()
 	add_to_group("players")
 	add_to_group("combatants")
 	display_name = GameState.player_name
@@ -679,21 +680,7 @@ func _detonate_grenade(pos: Vector3) -> void:
 		_shake_amount = maxf(_shake_amount, 0.14)
 		GameState.vibrate(90)
 	if get_tree().current_scene:
-		var fx := MeshInstance3D.new()
-		var sm := SphereMesh.new()
-		sm.radius = 3.5
-		sm.height = 7.0
-		fx.mesh = sm
-		var mat := StandardMaterial3D.new()
-		mat.albedo_color = Color(1.0, 0.58, 0.14, 0.78)
-		mat.emission_enabled = true
-		mat.emission = Color(1.0, 0.42, 0.06)
-		mat.emission_energy_multiplier = 4.2
-		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		fx.material_override = mat
-		get_tree().current_scene.add_child(fx)
-		fx.global_position = pos
-		get_tree().create_timer(0.32).timeout.connect(fx.queue_free)
+		Fx.puff(get_tree(), pos, 3.5, Color(1.0, 0.55, 0.12, 0.75), 0.32)
 
 	for body in get_tree().get_nodes_in_group("pushable"):
 		var rb := body as RigidBody3D
@@ -1029,6 +1016,7 @@ func _physics_process(delta: float) -> void:
 		_context_timer = 0.1
 		_update_context_interactions()
 		_update_nearby_civilian()
+	_auto_open_door()
 
 func _handle_player_collision_physics(delta: float) -> void:
 	var col_count: int = get_slide_collision_count()
@@ -1069,6 +1057,18 @@ func talk_to_civilian() -> void:
 	if is_dead or current_vehicle != null or not is_instance_valid(_nearby_civilian):
 		return
 	GameState.show_toast(_nearby_civilian.talk(self), Color(1.0, 0.95, 0.8))
+
+# الباب المغلق يفتح عند المشي نحوه، ويبقى زر الباب للإغلاق
+func _auto_open_door() -> void:
+	if current_vehicle != null or is_dead or move_input.y > -0.3:
+		return
+	for dr in get_tree().get_nodes_in_group("doors"):
+		if dr is DoorController and not dr.is_open:
+			var to: Vector3 = dr.global_transform * Vector3(dr.door_width * 0.5, 0.0, 0.0) - global_position
+			if absf(to.y) < 2.0:
+				to.y = 0.0
+				if to.length() < 1.8 and (-global_transform.basis.z).dot(to.normalized()) > 0.6:
+					dr.set_open(true, true, false)
 
 func _update_nearby_civilian() -> void:
 	var found: Civilian = null
@@ -1170,7 +1170,14 @@ func interact_vehicle() -> void:
 			is_ads = false
 			_update_sniper_scope()
 
+func move_to_free_seat() -> void:
+	if current_vehicle != null:
+		current_seat = current_vehicle.switch_seat(self)
+
 func switch_vehicle_seat() -> void:
+	var net := get_tree().get_first_node_in_group("vehicle_net") as VehicleNet
+	if net != null and net.request_swap():
+		return
 	if current_vehicle != null:
 		current_seat = current_vehicle.switch_seat(self)
 		vehicle_reverse_mode = false
@@ -1253,12 +1260,13 @@ func _try_fire() -> void:
 			start_reload()
 		return
 	mag_ammo[weapon_idx] -= 1
+	CrashTrace.mark("إطلاق: " + str(w["name_ar"]))
 	GameState.emit_noise(global_position, 34.0 if str(w["name_ar"]).contains("قناص") else 28.0, team)
 	_fire_cooldown = float(w["fire_rate"])
 	AudioManager.play(str(w["sfx_shot"]), -5.5, randf_range(0.96, 1.05))
 	GameState.vibrate(16)
 	if muzzle_flash: muzzle_flash.visible = true
-	if muzzle_light: muzzle_light.visible = true
+	pass # ضوء الفوهة ملغى للأداء
 	_flash_timer = 0.055
 	var rec := float(w["recoil"]) * (0.50 if is_ads else 1.0)
 	head.rotation.x = clampf(head.rotation.x + rec, deg_to_rad(-75.0), deg_to_rad(75.0))
@@ -1329,46 +1337,18 @@ func _try_fire() -> void:
 	_emit_stats()
 
 func _spawn_tracer(start_p: Vector3, end_p: Vector3) -> void:
-	if get_tree().current_scene == null:
-		return
-	var dist := start_p.distance_to(end_p)
-	if dist < 0.8:
-		return
-	var mesh := MeshInstance3D.new()
-	var cyl := CylinderMesh.new()
-	cyl.top_radius = 0.005
-	cyl.bottom_radius = 0.007
-	cyl.height = minf(dist, 32.0)
-	mesh.mesh = cyl
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(1.0, 0.76, 0.22, 0.58)
-	mat.emission_enabled = true
-	mat.emission = Color(1.0, 0.65, 0.12)
-	mat.emission_energy_multiplier = 2.4
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mesh.material_override = mat
-	get_tree().current_scene.add_child(mesh)
-	mesh.global_position = (start_p + end_p) * 0.5
-	mesh.look_at(end_p, Vector3.UP)
-	mesh.rotate_object_local(Vector3.RIGHT, PI * 0.5)
-	get_tree().create_timer(0.028).timeout.connect(mesh.queue_free)
+	Fx.tracer(get_tree(), start_p, end_p)
 
 func _spawn_impact_dot(pos: Vector3) -> void:
-	if get_tree().current_scene == null:
+	Fx.puff(get_tree(), pos, 0.08, Color(1.0, 0.78, 0.25), 0.16)
+
+func _prewarm_fx() -> void:
+	if camera == null or not is_inside_tree():
 		return
-	var dot := MeshInstance3D.new()
-	var m := SphereMesh.new()
-	m.radius = 0.08
-	m.height = 0.16
-	dot.mesh = m
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(1.0, 0.78, 0.25)
-	mat.emission_enabled = true
-	mat.emission = Color(1.0, 0.65, 0.1)
-	dot.material_override = mat
-	get_tree().current_scene.add_child(dot)
-	dot.global_position = pos
-	get_tree().create_timer(0.16).timeout.connect(dot.queue_free)
+	Fx.prewarm(get_tree(), camera.global_position - camera.global_transform.basis.z * 3.0)
+	if muzzle_flash:
+		muzzle_flash.visible = true
+		_flash_timer = 0.2
 
 func add_camera_shake(strength: float) -> void:
 	_shake_amount = maxf(_shake_amount, strength)

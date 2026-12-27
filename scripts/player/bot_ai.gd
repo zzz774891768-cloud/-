@@ -696,7 +696,7 @@ func _physics_process(delta: float) -> void:
 		if _lod_timer <= 0.0:
 			_lod_timer = 0.5
 			var cam := get_viewport().get_camera_3d()
-			_far = cam != null and cam.global_position.distance_to(global_position) > 90.0
+			_far = cam != null and cam.global_position.distance_to(global_position) > 140.0
 		if _far:
 			_anim_player.speed_scale = 0.0
 
@@ -846,29 +846,8 @@ func _apply_slide_collision_physics(delta: float) -> void:
 					_stuck_timer = 1.1
 
 func _spawn_bot_tracer(start_p: Vector3, end_p: Vector3) -> void:
-	if get_tree().current_scene == null:
-		return
-	var dist := start_p.distance_to(end_p)
-	if dist < 1.0:
-		return
-	var mesh := MeshInstance3D.new()
-	var cyl := CylinderMesh.new()
-	cyl.top_radius = 0.006
-	cyl.bottom_radius = 0.008
-	cyl.height = minf(dist, 28.0)
-	mesh.mesh = cyl
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(1.0, 0.88, 0.42, 0.72)
-	mat.emission_enabled = true
-	mat.emission = Color(1.0, 0.72, 0.20)
-	mat.emission_energy_multiplier = 2.6
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mesh.material_override = mat
-	get_tree().current_scene.add_child(mesh)
-	mesh.global_position = (start_p + end_p) * 0.5
-	mesh.look_at(end_p, Vector3.UP)
-	mesh.rotate_object_local(Vector3.RIGHT, PI * 0.5)
-	get_tree().create_timer(0.05).timeout.connect(mesh.queue_free)
+	if not _far:
+		Fx.tracer(get_tree(), start_p, end_p)
 
 func _has_line_of_sight(target: Node3D) -> bool:
 	var space := get_world_3d().direct_space_state

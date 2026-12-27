@@ -11,6 +11,9 @@ var _target_yaw: float = 0.0
 var _anim_player: AnimationPlayer = null
 var _label: Label3D = null
 var _team_dot_mat: StandardMaterial3D = null
+var seated: bool = false
+var _model: Node3D = null
+var _shape: CollisionShape3D = null
 
 func _ready() -> void:
 	add_to_group("remote_players")
@@ -26,6 +29,7 @@ func _ready() -> void:
 	col.shape = cap
 	col.position = Vector3(0, 0.9, 0)
 	add_child(col)
+	_shape = col
 
 	var mpath := _pick_team_model(team)
 	if ResourceLoader.exists(mpath):
@@ -36,6 +40,7 @@ func _ready() -> void:
 				ModelUtils.fit_to_height(inst, 1.82, true)
 				inst.rotation_degrees = Vector3(0, 180, 0)
 				add_child(inst)
+				_model = inst
 				_anim_player = _find_anim_player(inst)
 				if _anim_player:
 					for n in _anim_player.get_animation_list():
@@ -94,7 +99,20 @@ func apply_network_state(pos: Vector3, yaw: float, new_hp: int, new_team: String
 		_label.text = "%s (%s)" % [display_name, GameState.get_team_name(team)]
 		_label.modulate = col
 
+# داخل المركبة: تضعه المركبة في مقعده ولا يمشي وحده
+func set_seated(value: bool) -> void:
+	if seated == value:
+		return
+	seated = value
+	if _shape:
+		_shape.disabled = value
+	if _model:
+		_model.position.y += -0.55 if value else 0.55
+
 func _process(delta: float) -> void:
+	if seated:
+		rotation.y = lerp_angle(rotation.y, _target_yaw, clampf(14.0 * delta, 0.0, 1.0))
+		return
 	global_position = global_position.lerp(_target_pos, clampf(14.0 * delta, 0.0, 1.0))
 	rotation.y = lerp_angle(rotation.y, _target_yaw, clampf(14.0 * delta, 0.0, 1.0))
 

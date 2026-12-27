@@ -86,6 +86,12 @@ func _ready() -> void:
 		if visible:
 			_show(_current))
 	_show(_page_play)
+	if CrashTrace.last_crash != "":
+		var warning := AcceptDialog.new()
+		warning.dialog_text = "توقفت اللعبة فجأة في المرة السابقة.\nآخر حدث: %s\nأرسل هذه الرسالة للمطوّر." % CrashTrace.last_crash
+		add_child(warning)
+		warning.popup_centered.call_deferred()
+		CrashTrace.last_crash = ""
 	modulate.a = 0.0
 	create_tween().tween_property(self, "modulate:a", 1.0, 0.4)
 
