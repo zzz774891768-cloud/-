@@ -12,6 +12,7 @@ var tint := Color.WHITE
 var _growth: Node3D
 var _mats: Dictionary = {}
 var _grid: AStarGrid2D
+var _pending: Array = [] # مبانٍ تنتظر البناء: واحد في كل إطار
 
 const CELL := 2.0
 
@@ -66,8 +67,9 @@ func rebuild() -> void:
 	var lv := Progress.city_level(city_id)
 	var slots := _slots()
 	var counts := [12, 18, 24, 32]
+	_pending.clear()
 	for i in range(counts[lv]):
-		_building(i, slots[i], lv)
+		_pending.append([i, slots[i], lv])
 	if lv >= 1:
 		for x in [-9.0, 9.0]:
 			for z in [-68.0, -48.0, -24.0, 24.0, 48.0, 68.0]:
@@ -90,6 +92,13 @@ func rebuild() -> void:
 	label.font_size = 96
 	label.pixel_size = 0.012
 	_growth.add_child(label)
+
+# توزيع البناء على الإطارات يمنع تجمّد بداية المعركة
+func _process(_delta: float) -> void:
+	if _pending.is_empty():
+		return
+	var next: Array = _pending.pop_front()
+	_building(next[0], next[1], next[2])
 
 # 36 قطعة أرض مرتبة من الأقرب إلى المركز
 func _slots() -> Array:

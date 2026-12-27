@@ -961,12 +961,14 @@ func _find_nearest_enemy() -> Node3D:
 		var det_r := _get_detection_range_for(n)
 		if d > det_r:
 			continue
+		var score := d - (3.5 if n.is_in_group("players") else 0.0)
+		# فحص الرؤية مكلف: لا نجريه إلا لمن قد يصبح الهدف
+		if score >= best_score:
+			continue
 		if d > 8.5 and not _has_line_of_sight(n):
 			continue
-		var score := d - (3.5 if n.is_in_group("players") else 0.0)
-		if score < best_score:
-			best_score = score
-			best = n
+		best_score = score
+		best = n
 	return best
 
 # لا إطلاق عبر الجدران أو من بعيد جداً، مع زمن رد فعل عند أول رؤية

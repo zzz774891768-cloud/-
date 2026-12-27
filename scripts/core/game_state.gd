@@ -39,6 +39,7 @@ var master_volume_db: float = 0.0
 var button_opacity: float = 0.88
 var sfx_enabled: bool = true
 var vibration_enabled: bool = true
+var civilians_enabled: bool = true # false: شوارع فاضية، أنت والأعداء فقط
 var auto_reload: bool = true
 var auto_fire: bool = true
 var aim_assist: bool = true
@@ -291,6 +292,7 @@ func save_settings() -> void:
 	cfg.set_value("profile", "btn_opacity", clampf(button_opacity, 0.45, 1.0))
 	cfg.set_value("profile", "sfx", sfx_enabled)
 	cfg.set_value("profile", "vibration", vibration_enabled)
+	cfg.set_value("profile", "civilians", civilians_enabled)
 	cfg.set_value("profile", "auto_reload", auto_reload)
 	cfg.set_value("profile", "auto_fire", auto_fire)
 	cfg.set_value("profile", "aim_assist", aim_assist)
@@ -330,6 +332,7 @@ func load_settings() -> void:
 	button_opacity = clampf(float(cfg.get_value("profile", "btn_opacity", 0.88)), 0.45, 1.0)
 	sfx_enabled = bool(cfg.get_value("profile", "sfx", true))
 	vibration_enabled = bool(cfg.get_value("profile", "vibration", true))
+	civilians_enabled = bool(cfg.get_value("profile", "civilians", true))
 	auto_reload = bool(cfg.get_value("profile", "auto_reload", true))
 	auto_fire = bool(cfg.get_value("profile", "auto_fire", true))
 	aim_assist = bool(cfg.get_value("profile", "aim_assist", true))

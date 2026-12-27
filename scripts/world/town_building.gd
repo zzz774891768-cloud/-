@@ -43,6 +43,7 @@ const SPECS := {
 }
 
 var _b: StaticBatch
+var _det: StaticBatch # تفاصيل صغيرة تظهر من قريب (اختيارية)
 var _x: Transform3D
 var _s: Dictionary
 var _w: float
@@ -57,9 +58,10 @@ static func floor_count(kind: String) -> int:
 	return int(s.get("floors", maxi(1, roundi(float(s["h"]) / H))))
 
 # مركز المبنى على الأرض عند xform، والباب في الواجهة +Z
-static func build(batch: StaticBatch, parent: Node3D, xform: Transform3D, kind: String) -> void:
+static func build(batch: StaticBatch, parent: Node3D, xform: Transform3D, kind: String, detail: StaticBatch = null) -> void:
 	var t := TownBuilding.new()
 	t._b = batch
+	t._det = detail
 	t._x = xform
 	t._s = SPECS[kind]
 	t._w = t._s["w"]
@@ -93,6 +95,8 @@ func _construct(parent: Node3D, floors: int) -> void:
 		else:
 			_box(Vector3(0, y + H - 0.1, 0), Vector3(_w - T * 2.0, 0.2, _d - T * 2.0), Color(0.58, 0.55, 0.50), true)
 		_furnish(y, f)
+		if _det != null:
+			_decorate(y, f)
 		_band(y + H, trim)
 		if f > 0 and _s.has("balcony"):
 			_balcony(y)
@@ -104,6 +108,8 @@ func _construct(parent: Node3D, floors: int) -> void:
 		_parapet(top, trim)
 	_roof(top, floors > access)
 	_entrance(parent)
+	if _det != null:
+		_decorate_outside(access, top, floors > access)
 
 # جدار واحد: أسفل النافذة وأعلاها ودعامات، والفراغات نوافذ
 func _facade(y: float, side: int, color: Color, door: bool) -> void:
@@ -348,3 +354,62 @@ func _home(y: float, rx: float, bz: float) -> void:
 	_box(Vector3(rx - 1.3, y + 0.66, bz + 1.85), Vector3(2.0, 0.14, 2.2), Color(0.30, 0.45, 0.70), false)
 	_box(Vector3(rx - 1.3, y + 0.70, bz + 0.6), Vector3(1.4, 0.16, 0.5), WHITE, false)
 	_box(Vector3(rx - 0.45, y + 1.0, _d * 0.5 - 1.6), Vector3(0.8, 2.0, 1.8), WOOD.darkened(0.2), true)
+
+func _dbox(pos: Vector3, size: Vector3, color: Color, _solid: bool) -> void:
+	_det.box(_x, pos, size, color, false)
+
+# الدرج يسار المبنى، والأثاث الأساسي يمينه وخلفه
+func _decorate(y: float, f: int) -> void:
+	var d := Callable(self, "_dbox")
+	var rx := _w * 0.5 - T
+	var bz := -_d * 0.5 + T
+	var front := _d * 0.5 - T
+	var n := int(absf(_x.origin.x) + absf(_x.origin.z)) + f
+	var use: String = _s["use"]
+	HouseProps.lamp(d, Vector3(0.6, y + H - 0.2, 0.0))
+	HouseProps.plant(d, Vector3(1.75, y, front - 0.35), true)
+	if _w >= 10.0:
+		HouseProps.shelf(d, Vector3(-1.6, y, bz + 0.22), false, n)
+	match use:
+		"home":
+			if f == 0 and rx > 4.0:
+				HouseProps.majlis(d, Vector3((2.2 + rx) * 0.5, y, front - 0.36), rx - 2.3, false, 1.0, n)
+			if _w >= 10.0:
+				HouseProps.rug(d, Vector3(-0.3, y, 0.2), Vector2(2.6, 2.2), HouseProps.tone(n, 0.65, 0.5))
+				HouseProps.table_set(d, Vector3(-0.3, y, 0.2), n)
+		"shop":
+			if f == 0:
+				HouseProps.sacks(d, Vector3(2.4, y, front - 0.4), n)
+				HouseProps.produce(d, Vector3(0.3, y, -0.2), true, n)
+		"office":
+			HouseProps.cooler(d, Vector3(rx - 0.25, y, front - 0.3))
+			if _w >= 10.0:
+				HouseProps.rug(d, Vector3(0.2, y, 0.4), Vector2(3.0, 2.4), Color(0.25, 0.32, 0.45))
+		"hospital":
+			HouseProps.cooler(d, Vector3(rx - 0.25, y, front - 0.3))
+			for i in range(3):
+				_dbox(Vector3(-1.2 + i * 0.7, y + 0.42, front - 0.4), Vector3(0.55, 0.1, 0.5), Color(0.25, 0.55, 0.75), false)
+				_dbox(Vector3(-1.2 + i * 0.7, y + 0.75, front - 0.18), Vector3(0.55, 0.55, 0.08), Color(0.25, 0.55, 0.75), false)
+		"hotel":
+			HouseProps.rug(d, Vector3(0.4, y, 0.6), Vector2(3.0, 2.6), Color(0.55, 0.14, 0.14))
+			HouseProps.table_set(d, Vector3(0.4, y, 0.6), n)
+
+func _decorate_outside(access: int, top: float, tower: bool) -> void:
+	var d := Callable(self, "_dbox")
+	var z := _d * 0.5
+	var n := int(absf(_x.origin.x) + absf(_x.origin.z))
+	for s in [-1.0, 1.0]:
+		HouseProps.lantern(d, Vector3((DOOR_W * 0.5 + 0.42) * s, 2.15, z + 0.12))
+	HouseProps.mat(d, Vector3(0, 0, z + 0.55), n)
+	HouseProps.plant(d, Vector3(-DOOR_W * 0.5 - 0.6, 0, z + 0.35), true)
+	HouseProps.plant(d, Vector3(DOOR_W * 0.5 + 1.6, 0, z + 0.35))
+	if _w >= 11.0:
+		HouseProps.bench(d, Vector3(-_w * 0.5 + 1.4, 0, z + 0.45))
+	if str(_s["use"]) == "shop":
+		HouseProps.produce(d, Vector3(_w * 0.5 - 1.1, 0, z + 0.5), false, n)
+	if str(_s["use"]) in ["home", "office", "hotel"]:
+		for f in range(1, access):
+			for s in [-1.0, 1.0]:
+				HouseProps.air_unit(d, Vector3((_w * 0.5 + 0.16) * s, f * H + 0.55, 0.8), true)
+	if not tower and str(_s["roof"]) == "flat":
+		HouseProps.dish(d, Vector3(_w * 0.5 - 1.2, top, _d * 0.5 - 1.2))

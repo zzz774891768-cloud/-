@@ -21,7 +21,7 @@ func _ready() -> void:
 	population = [8, 14, 20][clampi(GameState.graphics_quality, 0, 2)]
 	if PerfOptimizer.is_low_end():
 		population = 8
-	if GameState.game_mode == GameState.GameMode.ZOMBIE:
+	if GameState.game_mode == GameState.GameMode.ZOMBIE or not GameState.civilians_enabled:
 		population = 0
 	elif GameState.time_of_day == 2:
 		population = int(population * 0.6)

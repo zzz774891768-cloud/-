@@ -1,7 +1,7 @@
 class_name EnterableBuilding
 extends Node3D
 ## مبنى يُدخل: باب ونوافذ مفتوحة وطوابق ومنحدرات درج إلى السطح.
-## تُدمج الأشكال المتشابهة في مجسم واحد لكل لون حفاظاً على الأداء.
+## كل المبنى يُدمج في مجسم واحد بخامة مشتركة حفاظاً على الأداء.
 
 const FLOOR_H := 3.2
 const HALF := 7.0
@@ -17,7 +17,8 @@ var kind: int = Kind.HOUSE_A
 var floors := 2
 var style := 0
 var wall_color := Color(0.8, 0.7, 0.6)
-var _tools: Dictionary = {}
+var _b: StaticBatch
+var _det: StaticBatch # التفاصيل الصغيرة: مجسم ثانٍ يظهر من قريب فقط
 var _body: StaticBody3D
 
 # نقاط الدورية بالإحداثيات العالمية: الباب ثم أسفل الدرج ثم أعلاه
@@ -29,6 +30,10 @@ func patrol_path() -> Array[Vector3]:
 
 func _ready() -> void:
 	add_to_group("enterable")
+	_b = StaticBatch.new(self)
+	_b.CHUNK_OVERRIDE = 1.0
+	_det = StaticBatch.new(self)
+	_det.CHUNK_OVERRIDE = 1.0
 	_body = StaticBody3D.new()
 	_body.collision_layer = 1
 	add_child(_body)
@@ -58,11 +63,13 @@ func _ready() -> void:
 			_box(Vector3(0, y + FLOOR_H - 0.1, 7.12 * s), Vector3(14.6, 0.2, 0.25), trim, false)
 			_box(Vector3(7.12 * s, y + FLOOR_H - 0.1, 0), Vector3(0.25, 0.2, 14.6), trim, false)
 		_furnish(y, f)
+		_decorate(y, f)
 	var roof := floors * FLOOR_H
 	for s in [-1.0, 1.0]:
 		_box(Vector3(0, roof + 0.5, 6.8 * s), Vector3(14, 1.0, 0.4), trim, true)
 		_box(Vector3(6.8 * s, roof + 0.5, 0), Vector3(0.4, 1.0, 13.2), trim, true)
 	_exterior(roof, trim)
+	_decorate_outside(roof)
 	_commit()
 
 # واجهة واحدة: جدار سفلي وعتب علوي ودعامات، والفراغ بينها نوافذ
@@ -220,11 +227,8 @@ func _table(p: Vector3, color: Color) -> void:
 		_box(p + Vector3(side, 0.45, 0), Vector3(0.45, 0.08, 0.45), WOOD, false)
 		_box(p + Vector3(side * 1.24, 0.75, 0), Vector3(0.08, 0.6, 0.45), WOOD, false)
 
-func _shape_mesh(mesh: Mesh, pos: Vector3, color: Color) -> void:
-	var key := color.to_html()
-	if not _tools.has(key):
-		_tools[key] = [SurfaceTool.new(), color]
-	(_tools[key][0] as SurfaceTool).append_from(mesh, 0, Transform3D(Basis.IDENTITY, pos))
+func _shape_mesh(mesh: PrimitiveMesh, pos: Vector3, color: Color) -> void:
+	_b._append(mesh.get_mesh_arrays(), Transform3D(Basis.IDENTITY, pos), color, null, 0.0, Vector2.ONE)
 
 func _collider(pos: Vector3, size: Vector3) -> CollisionShape3D:
 	var cs := CollisionShape3D.new()
@@ -236,23 +240,91 @@ func _collider(pos: Vector3, size: Vector3) -> CollisionShape3D:
 	return cs
 
 func _box(pos: Vector3, size: Vector3, color: Color, solid: bool) -> void:
-	var key := color.to_html()
-	if not _tools.has(key):
-		var st := SurfaceTool.new()
-		_tools[key] = [st, color]
-	var bm := BoxMesh.new()
-	bm.size = size
-	(_tools[key][0] as SurfaceTool).append_from(bm, 0, Transform3D(Basis.IDENTITY, pos))
+	_b.box(Transform3D.IDENTITY, pos, size, color, false)
 	if solid:
 		_collider(pos, size)
 
 func _commit() -> void:
-	for key in _tools:
-		var mi := MeshInstance3D.new()
-		mi.mesh = (_tools[key][0] as SurfaceTool).commit()
-		var m := StandardMaterial3D.new()
-		m.albedo_color = _tools[key][1]
-		mi.material_override = m
-		mi.visibility_range_end = 420.0
-		add_child(mi)
-	_tools.clear()
+	_b.commit(170.0 if PerfOptimizer.is_low_end() else 280.0)
+	_b = null
+	_det.commit(55.0, false)
+	_det = null
+
+func _dbox(pos: Vector3, size: Vector3, color: Color, _solid: bool) -> void:
+	_det.box(Transform3D.IDENTITY, pos, size, color, false)
+
+# إضافات داخلية. يبقى خاليين: الممر أمام الباب، وطريق الدرج في الأرضي (z≈5) وفي الأعلى (z≈-3.5)
+func _decorate(y: float, f: int) -> void:
+	var d := Callable(self, "_dbox")
+	var n := style + f
+	var top := y + FLOOR_H - 0.2
+	HouseProps.lamp(d, Vector3(1.5, top, -1.0))
+	HouseProps.lamp(d, Vector3(1.5, top, 3.4))
+	HouseProps.plant(d, Vector3(6.1, y, 6.1), true)
+	HouseProps.plant(d, Vector3(6.15, y, -6.15))
+	if kind != Kind.MOSQUE:
+		HouseProps.picture(d, Vector3(6.57, y + 1.75, 0.0), true, n)
+		HouseProps.picture(d, Vector3(6.57, y + 1.75, 3.5), true, n + 4)
+		HouseProps.picture(d, Vector3(0.0, y + 1.75, -6.57), false, n + 2)
+	match kind:
+		Kind.CAFE:
+			for x in [2.0, 3.2, 4.4]:
+				_dbox(Vector3(x, y + 0.7, -4.4), Vector3(0.42, 0.08, 0.42), RED, false)
+				_dbox(Vector3(x, y + 0.34, -4.4), Vector3(0.08, 0.68, 0.08), WOOD, false)
+				_dbox(Vector3(x + 0.6, y + 1.18, -5.3), Vector3(0.12, 0.14, 0.12), WHITE, false)
+			HouseProps.shelf(d, Vector3(-1.4, y, -6.35), false, n, true)
+			HouseProps.majlis(d, Vector3(3.2, y, 6.15), 3.4, false, 1.0, n)
+		Kind.RESTAURANT:
+			_box(Vector3(-0.8, y + 0.55, -6.05), Vector3(2.0, 1.1, 0.8), HouseProps.METAL, true)
+			HouseProps.kitchen_top(d, Vector3(-0.6, y + 1.1, -6.05), false)
+			for p in [Vector3(0.6, y, -1.8), Vector3(4.6, y, -1.8), Vector3(0.9, y, 1.9), Vector3(4.6, y, 2.6)]:
+				for side in [-0.3, 0.3]:
+					_dbox(p + Vector3(side, 0.81, 0), Vector3(0.3, 0.03, 0.3), WHITE, false)
+					_dbox(p + Vector3(side, 0.85, 0), Vector3(0.18, 0.05, 0.18), HouseProps.tone(n + int(p.x), 0.8, 0.7), false)
+			HouseProps.cooler(d, Vector3(6.1, y, -4.6))
+		Kind.SHOP:
+			HouseProps.shelf(d, Vector3(0.4, y, -6.35), false, n, true)
+			HouseProps.shelf(d, Vector3(3.4, y, -6.35), false, n + 3, true)
+			HouseProps.sacks(d, Vector3(2.6, y, 5.9), n)
+			HouseProps.produce(d, Vector3(2.6, y, 2.2), false, n)
+		Kind.MOSQUE:
+			HouseProps.shelf(d, Vector3(6.35, y, 1.8), true, n)
+			HouseProps.shelf(d, Vector3(-2.4, y, -6.35), false, n + 5)
+			for x in [-2.0, 1.0, 4.0]:
+				HouseProps.lamp(d, Vector3(x, top, 1.6))
+		Kind.SCHOOL:
+			HouseProps.shelf(d, Vector3(-1.8, y, -6.35), false, n, true)
+			HouseProps.shelf(d, Vector3(3.0, y, 6.35), false, n + 2)
+			HouseProps.cooler(d, Vector3(6.1, y, 4.2))
+		_:
+			if f == 0:
+				HouseProps.majlis(d, Vector3(3.6, y, 6.15), 4.2, false, 1.0, n)
+				HouseProps.rug(d, Vector3(3.2, y, 4.6), Vector2(4.0, 1.9), HouseProps.tone(n, 0.7, 0.5))
+				HouseProps.table_set(d, Vector3(3.4, y, 1.4), n)
+				HouseProps.shelf(d, Vector3(-1.8, y, -6.35), false, n)
+				HouseProps.kitchen_top(d, Vector3(1.9, y + 1.0, -6.1), false)
+			else:
+				HouseProps.rug(d, Vector3(1.8, y, 0.8), Vector2(4.0, 3.0), HouseProps.tone(n + 2, 0.55, 0.55))
+				HouseProps.majlis(d, Vector3(2.4, y, 6.15), 3.6, false, 1.0, n + 3)
+				HouseProps.table_set(d, Vector3(1.8, y, 0.8), n + 1)
+				_dbox(Vector3(3.1, y + 0.28, -5.9), Vector3(0.6, 0.56, 0.5), WOOD, false)
+				_dbox(Vector3(3.1, y + 0.72, -5.9), Vector3(0.26, 0.3, 0.26), HouseProps.LIGHT, false)
+
+func _decorate_outside(roof: float) -> void:
+	var d := Callable(self, "_dbox")
+	for x in [-1.65, 1.65]:
+		HouseProps.lantern(d, Vector3(x, 2.25, 7.12))
+	HouseProps.mat(d, Vector3(0, 0, 7.45), style)
+	for x in [-2.3, 2.3]:
+		HouseProps.plant(d, Vector3(x, 0, 7.4))
+	HouseProps.dish(d, Vector3(4.6, roof, 4.6))
+	if floors < 2 or kind == Kind.MOSQUE:
+		return
+	for f in range(1, floors):
+		for x in [-5.0, 1.75, 5.0]:
+			HouseProps.flower_box(d, Vector3(x, f * FLOOR_H + 0.92, 7.14), false, style + f)
+		for s in [-1.0, 1.0]:
+			HouseProps.air_unit(d, Vector3(7.18 * s, f * FLOOR_H + 0.55, 1.75), true)
+	if kind <= Kind.HOUSE_C:
+		HouseProps.bench(d, Vector3(-4.4, 0, 7.45))
+		HouseProps.bench(d, Vector3(4.4, 0, 7.45))

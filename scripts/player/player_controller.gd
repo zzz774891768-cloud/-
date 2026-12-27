@@ -116,6 +116,8 @@ var _step_timer: float = 0.0
 var _net_sync_timer: float = 0.0
 var _grenade_cooldown: float = 0.0
 var _stats_emit_timer: float = 0.0
+var _stats_skips := 0
+var _stats_last: Array = []
 
 var current_vehicle: VehicleController = null
 var current_seat: int = -1
@@ -1003,7 +1005,10 @@ func _physics_process(delta: float) -> void:
 	_stats_emit_timer += delta
 	if _stats_emit_timer >= 0.12:
 		_stats_emit_timer = 0.0
-		_emit_stats()
+		# لا نعيد رسم الواجهة إن لم يتغير شيء (مع تحديث احتياطي كل ثانية تقريباً)
+		_stats_skips += 1
+		if _stats_skips >= 8 or _stats_signature() != _stats_last:
+			_emit_stats()
 
 	if GameState.is_multiplayer:
 		_net_sync_timer += delta
@@ -1583,7 +1588,12 @@ func on_weapon_purchased(w_idx: int) -> void:
 	AudioManager.play("pickup", -1.0)
 	_emit_stats()
 
+func _stats_signature() -> Array:
+	return [hp, armor, int(roundf(energy)), weapon_idx, mag_ammo[weapon_idx], reserve_ammo[weapon_idx], _reloading, grenades, bandages, medkits, energy_drinks, repair_kits, smoke_grenades, is_bleeding, int(roundf(hydration)), int(roundf(hunger)), water_bottles, rations]
+
 func _emit_stats() -> void:
+	_stats_last = _stats_signature()
+	_stats_skips = 0
 	var w: Dictionary = WeaponData.WEAPONS[weapon_idx]
 	stats_changed.emit(hp, armor, int(roundf(energy)), mag_ammo[weapon_idx], reserve_ammo[weapon_idx], str(w["name_ar"]), grenades, bandages, _reloading, weapon_idx)
 	inventory_changed.emit(medkits, bandages, energy_drinks, repair_kits, smoke_grenades, grenades, is_bleeding)

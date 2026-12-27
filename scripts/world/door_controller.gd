@@ -112,5 +112,5 @@ func set_open(open_state: bool, sync_net: bool = false, fast: bool = false) -> v
 		NetworkManager.broadcast_door_state(door_id, is_open)
 
 func _process(delta: float) -> void:
-	if _pivot:
+	if _pivot and absf(wrapf(_target_rot_y - _pivot.rotation.y, -PI, PI)) > 0.002:
 		_pivot.rotation.y = lerp_angle(_pivot.rotation.y, _target_rot_y, _swing_speed * delta)

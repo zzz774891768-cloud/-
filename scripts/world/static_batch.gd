@@ -7,6 +7,10 @@ extends RefCounted
 
 const CHUNK := 64.0
 
+# خامة ومكعب مشتركان بين كل الدفعات (مئات المباني)
+static var _shared_mat: StandardMaterial3D
+static var _shared_box: Array = []
+
 var _groups: Dictionary = {}
 var _bodies: Dictionary = {}
 var _mats: Dictionary = {}
@@ -18,13 +22,16 @@ var CHUNK_OVERRIDE := 0.0
 
 func _init(target: Node3D) -> void:
 	root = target
-	_vc_mat = StandardMaterial3D.new()
-	_vc_mat.vertex_color_use_as_albedo = true
-	_vc_mat.vertex_color_is_srgb = true
-	_vc_mat.roughness = 0.9
-	var bm := BoxMesh.new()
-	bm.size = Vector3.ONE
-	_unit_box = bm.get_mesh_arrays()
+	if _shared_mat == null:
+		_shared_mat = StandardMaterial3D.new()
+		_shared_mat.vertex_color_use_as_albedo = true
+		_shared_mat.vertex_color_is_srgb = true
+		_shared_mat.roughness = 0.9
+		var bm := BoxMesh.new()
+		bm.size = Vector3.ONE
+		_shared_box = bm.get_mesh_arrays()
+	_vc_mat = _shared_mat
+	_unit_box = _shared_box
 
 func _chunk_of(p: Vector3) -> Vector2i:
 	var size := CHUNK_OVERRIDE if CHUNK_OVERRIDE > 0.0 else CHUNK
@@ -151,7 +158,7 @@ func sphere(base: Transform3D, pos: Vector3, radius: float, height: float, color
 	_append(sm.get_mesh_arrays(), base * Transform3D(Basis.IDENTITY, pos), color, null, 0.0, Vector2.ONE)
 
 ## Creates the merged MeshInstance3D nodes. Call once, after all geometry.
-func commit(view_distance: float) -> int:
+func commit(view_distance: float, shadows: bool = true) -> int:
 	var made := 0
 	for key in _groups:
 		var g: Dictionary = _groups[key]
@@ -168,6 +175,8 @@ func commit(view_distance: float) -> int:
 		var mi := MeshInstance3D.new()
 		mi.mesh = mesh
 		mi.add_to_group("batched")
+		if not shadows:
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(mi)
 		if view_distance > 0.0:
 			mi.visibility_range_end = view_distance

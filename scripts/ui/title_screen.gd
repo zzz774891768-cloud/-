@@ -183,6 +183,11 @@ func _page_play() -> void:
 	_option(options, "الوقت: " + GameState.get_time_name(GameState.time_of_day), "time_of_day", 3)
 	_option(options, "الطقس: " + GameState.get_weather_name(GameState.weather), "weather", 4)
 	_option(options, "الخريطة: " + GameState.get_map_name(GameState.selected_map), "selected_map", 2)
+	var streets := "الشوارع: فيها ناس" if GameState.civilians_enabled else "الشوارع: فاضية (أنت والأعداء فقط)"
+	_button(_page, streets, UITheme.SLATE if GameState.civilians_enabled else UITheme.ORANGE, func():
+		GameState.civilians_enabled = not GameState.civilians_enabled
+		GameState.save_settings()
+		_show(_current))
 	_button(_page, "إعدادات متقدمة", UITheme.SLATE, _open_tab.bind(0))
 
 func _page_more() -> void:

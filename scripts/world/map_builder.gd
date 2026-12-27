@@ -405,6 +405,9 @@ func _build_map_backdrop() -> void:
 				s_root.add_child(peak)
 
 func _build_enterable_houses() -> void:
+	# كل البيوت الستة عشر في دفعتين مدمجتين بدلاً من مئات المجسمات المنفصلة
+	_houses = StaticBatch.new(self)
+	_house_detail = StaticBatch.new(self)
 	# Four core houses plus four mid-district houses create a larger connected town.
 	var house_positions := [
 		{"pos": Vector3(-20, 0, -20), "rot": 0.0},
@@ -432,6 +435,22 @@ func _build_enterable_houses() -> void:
 	]
 	for cfg in simple_homes:
 		_build_simple_walk_in_house(cfg["pos"], float(cfg["rot"]), cfg["tint"])
+	_houses.commit(0.0)
+	_house_detail.commit(90.0, false)
+	_houses = null
+	_house_detail = null
+
+var _houses: StaticBatch
+var _house_detail: StaticBatch
+
+func _house_part(base: Transform3D, pos: Vector3, size: Vector3, material: Material, solid: bool) -> void:
+	var sm := material as StandardMaterial3D
+	if sm.albedo_texture != null:
+		_houses.box(base, pos, size, Color.WHITE, solid, sm)
+	elif sm.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
+		_houses.box(base, pos, size, Color.WHITE, solid, _houses.special("glass", sm.albedo_color))
+	else:
+		_houses.box(base, pos, size, sm.albedo_color, solid)
 
 func _build_simple_walk_in_house(origin: Vector3, rot_deg: float, tint: Color) -> void:
 	var house := Node3D.new()
@@ -449,24 +468,9 @@ func _build_simple_walk_in_house(origin: Vector3, rot_deg: float, tint: Color) -
 	var glass_mat := StandardMaterial3D.new()
 	glass_mat.albedo_color = Color(0.20, 0.43, 0.56, 0.72)
 	glass_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	var wood_mat := StandardMaterial3D.new()
-	wood_mat.albedo_color = Color(0.24, 0.15, 0.09)
 
 	var add_part := func(pos: Vector3, sz: Vector3, mat: Material, solid: bool):
-		var visual := MeshInstance3D.new()
-		var mesh := BoxMesh.new()
-		mesh.size = sz
-		visual.mesh = mesh
-		visual.material_override = mat
-		visual.position = pos
-		house.add_child(visual)
-		if solid:
-			var collision := CollisionShape3D.new()
-			var shape := BoxShape3D.new()
-			shape.size = sz
-			collision.shape = shape
-			collision.position = pos
-			house_collision.add_child(collision)
+		_house_part(house.transform, pos, sz, mat, solid)
 
 	# Floor and four walls. A 1.8 m doorway remains open on the street-facing side.
 	add_part.call(Vector3(0, 0.10, 0), Vector3(10.5, 0.20, 8.5), _mat_tile, true)
@@ -495,8 +499,6 @@ func _build_simple_walk_in_house(origin: Vector3, rot_deg: float, tint: Color) -
 	# Front windows and a simple interior partition/furniture silhouette.
 	add_part.call(Vector3(-3.25, 2.05, 4.27), Vector3(1.10, 0.85, 0.06), glass_mat, false)
 	add_part.call(Vector3(3.25, 2.05, 4.27), Vector3(1.10, 0.85, 0.06), glass_mat, false)
-	add_part.call(Vector3(-3.4, 0.62, -1.6), Vector3(2.0, 0.8, 1.2), roof_mat, false)
-	add_part.call(Vector3(2.6, 0.55, -2.6), Vector3(1.4, 0.7, 0.8), wood_mat, false)
 	# Small exterior step helps the doorway read clearly.
 	add_part.call(Vector3(0, 0.04, 4.9), Vector3(2.2, 0.08, 1.2), _mat_curb, false)
 	var entry_ramp := CollisionShape3D.new()
@@ -506,6 +508,36 @@ func _build_simple_walk_in_house(origin: Vector3, rot_deg: float, tint: Color) -
 	entry_ramp.position = Vector3(0.0, 0.04, 4.82)
 	entry_ramp.rotation_degrees = Vector3(7.5, 0.0, 0.0)
 	house_collision.add_child(entry_ramp)
+
+	var d := func(pos: Vector3, sz: Vector3, color: Color, _solid: bool):
+		_house_detail.box(house.transform, pos, sz, color, false)
+	var n := int(absf(origin.x) + absf(origin.z))
+	var y := 0.16
+	# المجلس (الغرفة الأمامية)
+	HouseProps.majlis(d, Vector3(-3.1, y, 3.55), 3.2, false, 1.0, n)
+	HouseProps.majlis(d, Vector3(-4.55, y, 1.8), 2.6, true, -1.0, n)
+	HouseProps.rug(d, Vector3(-2.3, y, 1.9), Vector2(3.0, 2.2), HouseProps.tone(n, 0.7, 0.5))
+	HouseProps.table_set(d, Vector3(-2.3, y, 1.9), n)
+	HouseProps.television(d, Vector3(4.6, y, 2.0), true)
+	HouseProps.plant(d, Vector3(4.45, y, 3.55), true)
+	HouseProps.picture(d, Vector3(-4.92, 2.05, 1.8), true, n)
+	# غرفة النوم والمطبخ (الخلفية)
+	HouseProps.bed(d, Vector3(-3.4, y, -2.6), n)
+	HouseProps.wardrobe(d, Vector3(-0.4, y, -3.65), false)
+	HouseProps.shelf(d, Vector3(4.7, y, -1.6), true, n)
+	d.call(Vector3(2.6, 0.62, -3.65), Vector3(1.8, 0.92, 0.6), HouseProps.WHITE, false)
+	HouseProps.kitchen_top(d, Vector3(2.75, 1.08, -3.65), false)
+	for z in [-2.0, 2.0]:
+		HouseProps.lamp(d, Vector3(0.0, 3.4, z))
+	# الخارج
+	for x in [-1.3, 1.3]:
+		HouseProps.lantern(d, Vector3(x, 2.3, 4.32))
+		HouseProps.plant(d, Vector3(x * 1.55, 0, 4.6))
+	HouseProps.bench(d, Vector3(-3.6, 0, 4.65))
+	for x in [-3.25, 3.25]:
+		HouseProps.flower_box(d, Vector3(x, 1.5, 4.36), false, n)
+	HouseProps.air_unit(d, Vector3(5.42, 2.4, -2.0), true)
+	HouseProps.dish(d, Vector3(3.6, 3.69, -2.8))
 
 func _build_single_enterable_house(origin: Vector3, rot_deg: float) -> void:
 	var root := Node3D.new()
@@ -519,21 +551,7 @@ func _build_single_enterable_house(origin: Vector3, rot_deg: float) -> void:
 	var t := 0.35
 
 	var add_local = func(lp: Vector3, sz: Vector3, mat: Material):
-		var sb := StaticBody3D.new()
-		sb.collision_layer = 1
-		sb.position = lp
-		var col := CollisionShape3D.new()
-		var bx := BoxShape3D.new()
-		bx.size = sz
-		col.shape = bx
-		sb.add_child(col)
-		var mi := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		bm.size = sz
-		mi.mesh = bm
-		mi.material_override = mat
-		sb.add_child(mi)
-		root.add_child(sb)
+		_house_part(root.transform, lp, sz, mat, true)
 
 	add_local.call(Vector3(0, 0.1, 0), Vector3(w, 0.2, d), _mat_tile)
 	add_local.call(Vector3(0, h, 0), Vector3(w + 0.4, 0.3, d + 0.4), _mat_roof)
@@ -622,6 +640,35 @@ func _build_single_enterable_house(origin: Vector3, rot_deg: float) -> void:
 	door.position = Vector3(-0.90, 0.2, d / 2)
 	root.add_child(door)
 
+	var d_box := func(pos: Vector3, sz: Vector3, color: Color, _solid: bool):
+		_house_detail.box(root.transform, pos, sz, color, false)
+	var n := int(absf(origin.x) * 0.5 + absf(origin.z))
+	var y := 0.16
+	# المجلس (الغرفة الأمامية)
+	HouseProps.majlis(d_box, Vector3(-3.2, y, 3.9), 3.4, false, 1.0, n)
+	HouseProps.majlis(d_box, Vector3(-4.95, y, 1.9), 2.8, true, -1.0, n)
+	HouseProps.rug(d_box, Vector3(-2.6, y, 2.1), Vector2(3.0, 2.3), HouseProps.tone(n, 0.7, 0.5))
+	HouseProps.table_set(d_box, Vector3(-2.6, y, 2.1), n)
+	HouseProps.television(d_box, Vector3(2.9, y, 0.0), false)
+	HouseProps.plant(d_box, Vector3(4.9, y, 3.9), true)
+	HouseProps.shelf(d_box, Vector3(5.1, y, 1.9), true, n)
+	HouseProps.picture(d_box, Vector3(-5.3, 2.2, 1.9), true, n)
+	# غرفة النوم
+	HouseProps.rug(d_box, Vector3(-1.0, y, -2.4), Vector2(2.4, 2.0), HouseProps.tone(n + 3, 0.55, 0.55))
+	HouseProps.picture(d_box, Vector3(-3.3, 2.1, -4.3), false, n + 2)
+	HouseProps.shelf(d_box, Vector3(5.1, y, -1.8), true, n + 4, true)
+	for z in [-2.4, 2.0]:
+		HouseProps.lamp(d_box, Vector3(0.0, h - 0.15, z))
+	# الخارج
+	for x in [-1.3, 1.3]:
+		HouseProps.lantern(d_box, Vector3(x, 2.3, 4.72))
+		HouseProps.plant(d_box, Vector3(x * 1.55, 0, 5.0))
+	HouseProps.bench(d_box, Vector3(3.6, 0, 5.1))
+	HouseProps.mat(d_box, Vector3(0, 0.08, 5.0), n)
+	for x in [-3.2, 3.2]:
+		HouseProps.flower_box(d_box, Vector3(x, 1.3, 4.82), false, n)
+	HouseProps.air_unit(d_box, Vector3(5.82, 2.7, -3.0), true)
+
 	var lamp_light := OmniLight3D.new()
 	lamp_light.light_color = Color(1.0, 0.88, 0.65)
 	lamp_light.light_energy = 2.4 if GameState.time_of_day == 2 else 1.5
@@ -683,14 +730,16 @@ func _place_glb_fitted(parent: Node3D, path: String, pos: Vector3, rot_deg: Vect
 func _build_scenic_town_and_cover() -> void:
 	# مبانٍ معلمية تُدخل من أبوابها، واجهاتها نحو وسط البلدة
 	var landmarks := StaticBatch.new(self)
+	var landmark_detail := StaticBatch.new(self)
 	for spec in [
 		["apartments", Vector3(-116, 0, -106), 90.0], ["house_dome", Vector3(116, 0, -106), -90.0],
 		["town_house", Vector3(-116, 0, 106), 90.0], ["old_hotel", Vector3(116, 0, 106), -90.0],
 		["villa", Vector3(0, 0, -124), 0.0],
 	]:
 		var xf := Transform3D(Basis(Vector3.UP, deg_to_rad(spec[2])), spec[1])
-		TownBuilding.build(landmarks, self, xf, spec[0])
+		TownBuilding.build(landmarks, self, xf, spec[0], landmark_detail)
 	landmarks.commit(0.0)
+	landmark_detail.commit(110.0, false)
 	_place_glb_fitted(self, "res://assets/models/buildings/wall_tower.glb", Vector3(0, 0, 126), Vector3(0, 180, 0), 8.5, true, true)
 
 	# Tactical cover walls around central plaza

@@ -6,14 +6,17 @@ const DIR := "res://assets/models/districts/"
 
 var _scenes: Dictionary = {}
 var _batch: StaticBatch
+var _detail: StaticBatch # أثاث وديكور يظهر من قريب
 
 func _ready() -> void:
 	_batch = StaticBatch.new(self)
+	_detail = StaticBatch.new(self)
 	_build_old_town()
 	_build_commercial(190.0)
 	_build_residential(-190.0)
 	_build_gas_station(Vector3(175, 0, 24))
 	_batch.commit(0.0)
+	_detail.commit(110.0, false)
 
 # يضع مجسماً بحيث يكون مركزه عند pos وأسفله على الأرض
 # solid: "box" صندوق تصادم، "mesh" تصادم بشكل المجسم، "" بدون
@@ -76,7 +79,7 @@ func _row(street_x: float, side: float, z_from: float, z_to: float, list: Array,
 		i += 1
 
 func _building(kind: String, pos: Vector3, yaw: float) -> void:
-	TownBuilding.build(_batch, self, Transform3D(Basis(Vector3.UP, deg_to_rad(yaw)), pos), kind)
+	TownBuilding.build(_batch, self, Transform3D(Basis(Vector3.UP, deg_to_rad(yaw)), pos), kind, _detail)
 
 func _build_old_town() -> void:
 	# بوابة البلدة فوق الطريق الرئيسي

@@ -86,10 +86,17 @@ static func make_bar(bg_col: Color, fill_col: Color, height_px: float = 10.0) ->
 	pb.add_theme_stylebox_override("fill", fg)
 	return pb
 
+static var _bar_styles: Dictionary = {}
+
 static func set_bar_color(pb: ProgressBar, fill_col: Color) -> void:
-	var fg := StyleBoxFlat.new()
-	fg.bg_color = fill_col
-	fg.set_corner_radius_all(5)
+	if not _bar_styles.has(fill_col):
+		var made := StyleBoxFlat.new()
+		made.bg_color = fill_col
+		made.set_corner_radius_all(5)
+		_bar_styles[fill_col] = made
+	var fg: StyleBoxFlat = _bar_styles[fill_col]
+	if pb.has_theme_stylebox_override("fill") and pb.get_theme_stylebox("fill") == fg:
+		return
 	pb.add_theme_stylebox_override("fill", fg)
 
 static func make_label(txt: String, sz: int, col: Color = TEXT_MAIN, align: HorizontalAlignment = HORIZONTAL_ALIGNMENT_LEFT) -> Label:
