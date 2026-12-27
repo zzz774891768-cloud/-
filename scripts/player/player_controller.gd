@@ -121,7 +121,10 @@ var current_seat: int = -1
 var _nearby_vehicle: VehicleController = null
 var _nearby_door: DoorController = null
 var _near_shop: bool = false
+var _context_timer: float = 0.0
 var _near_bomb: bool = false
+signal civilian_nearby(available: bool)
+var _nearby_civilian: Civilian = null
 var spawn_pos: Vector3 = Vector3(0, 1.5, 24)
 
 func _ready() -> void:
@@ -153,6 +156,9 @@ func _apply_character() -> void:
 	move_speed = float(c["speed"])
 	sprint_speed = float(c["sprint"])
 	jump_velocity = float(c["jump"])
+
+func armor_cap() -> int:
+	return maxi(100, base_armor)
 
 func apply_upgrades() -> void:
 	var old_hp := hp
@@ -894,6 +900,8 @@ func _physics_process(delta: float) -> void:
 	# Smooth ADS / Sprint FOV & weapon bobbing
 	var w: Dictionary = WeaponData.WEAPONS[weapon_idx]
 	var base_fov: float = GameState.fov + (6.0 if (is_sprinting and move_input.length() > 0.1) else 0.0)
+	if current_vehicle != null:
+		base_fov += 8.0 * clampf(absf(current_vehicle.current_speed) / maxf(1.0, current_vehicle.max_speed), 0.0, 1.0)
 	var target_fov: float = float(w["ads_fov"]) if is_ads else base_fov
 	camera.fov = lerpf(camera.fov, target_fov, 10.0 * delta)
 
@@ -1001,7 +1009,13 @@ func _physics_process(delta: float) -> void:
 			if not camera.top_level:
 				camera.top_level = true
 			var desired_xform: Transform3D = current_vehicle.get_camera_world_transform(GameState.vehicle_camera_mode)
-			camera.global_transform = camera.global_transform.interpolate_with(desired_xform, minf(1.0, delta * 9.5))
+			var follow := 1.0 - exp(-11.0 * delta)
+			if GameState.vehicle_camera_mode == 1:
+				# الكاميرا الداخلية تثبت في مكانها، وإلا تتأخر داخل جسم المركبة عند السرعة
+				var smooth := camera.global_transform.basis.orthonormalized().slerp(desired_xform.basis.orthonormalized(), 1.0 - exp(-18.0 * delta))
+				camera.global_transform = Transform3D(smooth, desired_xform.origin)
+			else:
+				camera.global_transform = camera.global_transform.interpolate_with(desired_xform, follow)
 		if _energy_regen_delay <= 0.0:
 			energy = minf(max_energy, energy + 15.0 * delta)
 		vehicle_hud_updated.emit(
@@ -1106,7 +1120,11 @@ func _physics_process(delta: float) -> void:
 			_net_sync_timer = 0.0
 			NetworkManager.broadcast_player_state(global_position, rotation.y, hp, team, display_name)
 
-	_update_context_interactions()
+	_context_timer -= delta
+	if _context_timer <= 0.0:
+		_context_timer = 0.1
+		_update_context_interactions()
+		_update_nearby_civilian()
 
 func _handle_player_collision_physics(delta: float) -> void:
 	var col_count: int = get_slide_collision_count()
@@ -1135,9 +1153,27 @@ func _handle_player_collision_physics(delta: float) -> void:
 				GameState.vibrate(18)
 
 func interact() -> void:
+	_context_timer = 0.0
+	if not is_instance_valid(_nearby_door): _nearby_door = null
+	if not is_instance_valid(_nearby_vehicle): _nearby_vehicle = null
 	if current_vehicle == null and _near_bomb: interact_bomb()
 	elif current_vehicle == null and _nearby_door != null: interact_door()
+	elif current_vehicle == null and _nearby_vehicle == null and _nearby_civilian != null: talk_to_civilian()
 	else: interact_vehicle()
+
+func talk_to_civilian() -> void:
+	if is_dead or current_vehicle != null or not is_instance_valid(_nearby_civilian):
+		return
+	GameState.show_toast(_nearby_civilian.talk(self), Color(1.0, 0.95, 0.8))
+
+func _update_nearby_civilian() -> void:
+	var found: Civilian = null
+	if current_vehicle == null and not is_dead:
+		var crowd := get_tree().get_first_node_in_group("civilian_manager") as CivilianManager
+		if crowd:
+			found = crowd.nearest(global_position, 2.8)
+	_nearby_civilian = found
+	civilian_nearby.emit(found != null and _nearby_vehicle == null and _nearby_door == null and not _near_bomb)
 
 func _update_context_interactions() -> void:
 	_nearby_vehicle = null
@@ -1176,7 +1212,8 @@ func _update_context_interactions() -> void:
 		if GameState.bomb_state == "idle":
 			prompt = "موقع القنبلة — جاهز للزرع"
 		elif GameState.bomb_state == "planted":
-			prompt = "القنبلة مزروعة! (%.0f ث) — إبطال" % GameState.bomb_time_left
+			var action := "دافع عنها" if GameState.bomb_team == team else "إبطال"
+			prompt = "القنبلة مزروعة! (%.0f ث) — %s" % [GameState.bomb_time_left, action]
 	elif _nearby_vehicle != null:
 		prompt = "ركوب: %s" % _nearby_vehicle.display_name_ar
 	elif _nearby_door != null:
@@ -1198,7 +1235,12 @@ func interact_bomb() -> void:
 		get_tree().current_scene.trigger_bomb_interact(team)
 
 func interact_vehicle() -> void:
+	_context_timer = 0.0
+	if not is_instance_valid(_nearby_vehicle): _nearby_vehicle = null
 	if current_vehicle != null:
+		# بعد النزول ينظر اللاعب باتجاه مقدمة المركبة
+		rotation.y = current_vehicle.rotation.y + PI
+		head.rotation.x = 0.0
 		var exit_pos := current_vehicle.exit_seat(self)
 		current_vehicle = null
 		current_seat = -1
@@ -1266,7 +1308,8 @@ func _update_stealth_state() -> void:
 		stealth_changed.emit(is_hidden, lbl)
 
 func interact_door() -> void:
-	if _nearby_door != null:
+	_context_timer = 0.0
+	if is_instance_valid(_nearby_door):
 		if is_sprinting:
 			_nearby_door.kick_open(team)
 		else:
@@ -1347,7 +1390,7 @@ func _try_fire() -> void:
 					was_enemy = false
 				if was_enemy:
 					# Headshots apply consistently to bots and networked human players.
-					var is_hs: bool = col_obj is Node3D and (col_obj as Node3D).is_in_group("combatants") and (hit_pos.y - (col_obj as Node3D).global_position.y >= 1.34)
+					var is_hs: bool = col_obj is Node3D and (col_obj as Node3D).is_in_group("combatants") and (hit_pos.y - (col_obj as Node3D).global_position.y >= float(col_obj.get("head_height") if col_obj.get("head_height") != null else 1.34))
 					var range_factor := clampf(1.0 - maxf(0.0, origin.distance_to(hit_pos) - rng_dist * 0.42) / maxf(1.0, rng_dist * 1.35), 0.58, 1.0)
 					var dmg := maxi(1, int(roundf(float(base_dmg) * range_factor * (2.0 if is_hs else 1.0))))
 					var killed := false
@@ -1440,7 +1483,7 @@ func take_damage(amount: int, attacker: Node = null) -> void:
 	_apply_damage_raw(amount, k_name, k_team)
 
 func _apply_damage_raw(amount: int, attacker_name: String, attacker_team: String) -> void:
-	if is_dead or GameState.game_mode == GameState.GameMode.FREE_ROAM:
+	if is_dead or not GameState.match_active or GameState.game_mode == GameState.GameMode.FREE_ROAM:
 		return
 	var rem := amount
 	if armor > 0:
@@ -1545,8 +1588,8 @@ func apply_pickup(kind: String) -> bool:
 		_emit_stats()
 		return true
 	elif kind == "armor":
-		if armor >= 100: return false
-		armor = mini(100, armor + 50)
+		if armor >= armor_cap(): return false
+		armor = mini(armor_cap(), armor + 50)
 		_emit_stats()
 		return true
 	elif kind == "grenade":
@@ -1585,6 +1628,10 @@ func apply_pickup(kind: String) -> bool:
 
 func buy_shop_supply(item_key: String) -> bool:
 	if item_key == "ammo":
+		var cur: Dictionary = WeaponData.WEAPONS[weapon_idx]
+		if mag_ammo[weapon_idx] >= int(cur["mag_size"]) and reserve_ammo[weapon_idx] >= int(cur["reserve_max"]):
+			GameState.show_toast("الذخيرة ممتلئة")
+			return false
 		if not GameState.spend_money(50, "شراء ذخيرة"):
 			return false
 		var wi: int = weapon_idx
@@ -1596,6 +1643,9 @@ func buy_shop_supply(item_key: String) -> bool:
 		_emit_stats()
 		return true
 	elif item_key == "medkit":
+		if hp >= max_hp and medkits >= max_medkits and not is_bleeding:
+			GameState.show_toast("لا تحتاج إسعافاً الآن")
+			return false
 		if not GameState.spend_money(80, "شراء حقيبة إسعاف"):
 			return false
 		hp = mini(max_hp, hp + 50)
@@ -1606,14 +1656,20 @@ func buy_shop_supply(item_key: String) -> bool:
 		_emit_stats()
 		return true
 	elif item_key == "armor":
+		if armor >= armor_cap():
+			GameState.show_toast("الدرع ممتلئ")
+			return false
 		if not GameState.spend_money(100, "شراء درع"):
 			return false
-		armor = mini(100, armor + 60)
+		armor = mini(armor_cap(), armor + 60)
 		GameState.show_toast("تم تجهيز الدرع (+60)", Color(0.40, 0.82, 1.0))
 		AudioManager.play("pickup", -1.0)
 		_emit_stats()
 		return true
 	elif item_key == "grenade":
+		if grenades >= max_grenades:
+			GameState.show_toast("القنابل ممتلئة")
+			return false
 		if not GameState.spend_money(75, "شراء قنابل"):
 			return false
 		grenades = mini(max_grenades, grenades + 2)
@@ -1622,6 +1678,9 @@ func buy_shop_supply(item_key: String) -> bool:
 		_emit_stats()
 		return true
 	elif item_key == "repair":
+		if repair_kits >= max_repair_kits:
+			GameState.show_toast("عدة الإصلاح ممتلئة")
+			return false
 		if not GameState.spend_money(90, "شراء عدة إصلاح"):
 			return false
 		repair_kits = mini(max_repair_kits, repair_kits + 1)

@@ -23,10 +23,19 @@ func _ready() -> void:
 	_label.add_theme_color_override("font_outline_color", Color.BLACK)
 	_label.add_theme_stylebox_override("normal", UITheme.make_panel_style(Color(0.05, 0.07, 0.11, 0.65)))
 	add_child(_label)
+	GameState.match_ended.connect(_on_match_ended)
 	# مكافأة دائمة: 50$ عند بداية الجولة عن كل مهمة منجزة
 	GameState.add_money(50 * mini(Progress.mission_index(), 20), "مكافأة المهام")
 
 func _exit_tree() -> void:
+	Progress.flush()
+
+func _on_match_ended(_winner: String) -> void:
+	_evaluate_now.call_deferred()
+
+func _evaluate_now() -> void:
+	_timer = 0.0
+	_process(0.0)
 	Progress.flush()
 
 func add_airdrop() -> void:

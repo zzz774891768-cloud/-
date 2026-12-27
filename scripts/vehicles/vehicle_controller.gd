@@ -34,6 +34,8 @@ var _respawn_timer: float = 0.0
 var _mesh_root: Node3D = null
 var _ram_cooldown: float = 0.0
 var _smooth_steer: float = 0.0
+var _brake_hold: float = 0.0
+var _light_timer: float = 0.0
 
 func _ready() -> void:
 	add_to_group("vehicles")
@@ -103,14 +105,13 @@ func _build_visual_and_collision() -> void:
 	add_child(damaged_smoke)
 
 	# Auto headlights for night/sunset/weather visibility
-	var lights_on := (GameState.time_of_day >= 1) or (GameState.weather > 0)
-	for hx in [-0.62, 0.62]:
+	for hx in [0.0]:
 		var hl := OmniLight3D.new()
 		hl.light_color = Color(1.0, 0.94, 0.78)
-		hl.light_energy = 2.6
+		hl.light_energy = 3.4
 		hl.omni_range = 14.0
 		hl.position = Vector3(hx, 0.95, 2.35)
-		hl.visible = lights_on
+		hl.visible = false
 		add_child(hl)
 		_headlights.append(hl)
 
@@ -124,7 +125,20 @@ func _setup_audio() -> void:
 	engine_player.max_distance = 36.0
 	add_child(engine_player)
 
+# المصباح يعمل فقط للمركبات القريبة، فالأضواء البعيدة تستهلك الأداء
+func _update_headlights(delta: float) -> void:
+	_light_timer -= delta
+	if _light_timer > 0.0:
+		return
+	_light_timer = 0.4
+	var cam := get_viewport().get_camera_3d()
+	var on := not is_destroyed and cam != null and (GameState.time_of_day >= 1 or GameState.weather > 0) \
+		and cam.global_position.distance_squared_to(global_position) < 40.0 * 40.0
+	for hl in _headlights:
+		hl.visible = on
+
 func _physics_process(delta: float) -> void:
+	_update_headlights(delta)
 	if is_destroyed:
 		_respawn_timer -= delta
 		if _respawn_timer <= 0.0:
@@ -169,15 +183,26 @@ func _physics_process(delta: float) -> void:
 		var drain := (7.5 if eff_turbo else (2.4 if throttle > 0.05 else 0.12))
 		fuel = maxf(0.0, fuel - drain * delta)
 
-	# The brake is a brake, not reverse gear: it always decelerates toward zero.
-	if throttle > 0.05 and has_fuel:
+	# المكبح يوقف المركبة، وإذا استمر الضغط وهي واقفة ترجع للخلف تلقائياً
+	var reversing := false
+	if throttle < -0.05 and driver != null and not reverse_gear and has_fuel and current_speed <= 0.3:
+		_brake_hold += delta
+		reversing = _brake_hold > 0.3
+	else:
+		_brake_hold = 0.0
+	if reversing:
+		current_speed = move_toward(current_speed, -max_speed * 0.35, accel * 0.6 * delta)
+	elif throttle > 0.05 and has_fuel:
 		var gear_target_speed := -eff_max_spd * 0.42 if reverse_gear else eff_max_spd
 		var gear_acceleration := eff_accel * (0.78 if reverse_gear else 1.0)
+		# عكس الاتجاه يبدأ بقوة المكبح حتى تكون الاستجابة سريعة
+		if current_speed * gear_target_speed < 0.0:
+			gear_acceleration = 26.0
 		current_speed = move_toward(current_speed, gear_target_speed, gear_acceleration * delta)
 	elif throttle < -0.05:
 		current_speed = move_toward(current_speed, 0.0, (26.0 + absf(current_speed) * 0.45) * delta)
 	else:
-		current_speed = move_toward(current_speed, 0.0, 4.2 * delta)
+		current_speed = move_toward(current_speed, 0.0, (4.2 if driver != null else 12.0) * delta)
 	if not has_fuel:
 		current_speed = move_toward(current_speed, 0.0, 5.5 * delta)
 
@@ -193,7 +218,9 @@ func _physics_process(delta: float) -> void:
 
 	var yaw_delta := 0.0
 	if absf(current_speed) > 0.45 and absf(steer) > 0.05:
-		var steer_strength := clampf(absf(current_speed) / maxf(max_speed, 1.0), 0.25, 1.0)
+		# انعطاف جيد عند السرعة المنخفضة وأثبت عند السرعة العالية
+		var speed_ratio := clampf(absf(current_speed) / maxf(max_speed, 1.0), 0.0, 1.0)
+		var steer_strength := clampf(absf(current_speed) / 7.0, 0.0, 1.0) * lerpf(1.0, 0.62, speed_ratio)
 		var dir_sign: float = 1.0 if current_speed >= 0.0 else -1.0
 		yaw_delta = -steer * turn_speed * steer_strength * dir_sign * delta
 		rotate_y(yaw_delta)
@@ -218,6 +245,11 @@ func _physics_process(delta: float) -> void:
 				continue
 			var collider := col.get_collider()
 			if collider == null or collider == driver:
+				continue
+			# الاحتكاك الجانبي بجدار ينزلق بدل أن يُحسب اصطداماً
+			var impact := absf(Vector3(n.x, 0.0, n.z).normalized().dot(transform.basis.z.normalized()))
+			if impact < 0.45 and not collider.is_in_group("combatants"):
+				current_speed = move_toward(current_speed, 0.0, absf(current_speed) * impact * 2.0 * delta)
 				continue
 			if collider.is_in_group("combatants") and collider.has_method("take_damage"):
 				if "team" in collider and driver != null and "team" in driver and collider.team == driver.team:
@@ -287,6 +319,8 @@ func exit_seat(actor: Node) -> Vector3:
 	var seat_idx := seats.find(actor)
 	if seat_idx != -1:
 		seats[seat_idx] = null
+	if seat_idx == 0:
+		turbo_active = false
 	var safe_seat_idx := maxi(0, seat_idx)
 	var preferred_side := -2.35 if (safe_seat_idx % 2 == 0) else 2.35
 	var space := get_world_3d().direct_space_state
@@ -309,6 +343,8 @@ func switch_seat(actor: Node) -> int:
 	for offset in range(1, seats.size()):
 		var nxt := (cur + offset) % seats.size()
 		if seats[nxt] == null or not is_instance_valid(seats[nxt]):
+			if cur == 0:
+				turbo_active = false
 			seats[cur] = null
 			seats[nxt] = actor
 			return nxt

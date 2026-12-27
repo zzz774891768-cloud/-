@@ -64,6 +64,7 @@ var match_deaths: int = 0
 var match_headshots: int = 0
 var match_stealth_kills: int = 0
 var bomb_state: String = "idle"
+var bomb_team: String = ""
 var bomb_time_left: float = 0.0
 var money: int = 250
 var owned_weapons: Array[int] = [4]
@@ -149,6 +150,7 @@ func reset_match() -> void:
 	match_headshots = 0
 	match_stealth_kills = 0
 	bomb_state = "idle"
+	bomb_team = ""
 	bomb_time_left = 0.0
 	money = 250
 	owned_weapons.clear()

@@ -61,6 +61,7 @@ var _foot_group: Control
 var _veh_group: Control
 var _btn_enter: HudIconButton
 var _btn_door: HudIconButton
+var _btn_talk: HudIconButton
 var _btn_bomb: HudIconButton
 var _btn_bandage: HudIconButton
 var _btn_grenade: HudIconButton
@@ -77,8 +78,9 @@ var _joy_base: JoystickVisual
 var _joy_knob: Panel
 var _joy_touch_id: int = -1
 var _joy_center: Vector2 = Vector2.ZERO
-var _joy_home_pos: Vector2 = Vector2.ZERO
-var _joy_home_captured: bool = false
+const JOY_RADIUS := 75.0
+const JOY_DEADZONE := 0.12
+var _was_in_vehicle := false
 const BUTTON_SCALE := 1.18
 var _joy_size: float = 220.0
 var _knob_size: float = 84.0
@@ -174,6 +176,7 @@ func bind_player(p: PlayerController) -> void:
 	player.sniper_scope_changed.connect(_on_sniper_scope_changed)
 	player.streak_achieved.connect(_on_streak_achieved)
 	player.context_changed.connect(_on_context_changed)
+	player.civilian_nearby.connect(func(on: bool): if _btn_talk: _btn_talk.visible = on)
 	player.vehicle_hud_updated.connect(_on_vehicle_hud_updated)
 	player.inventory_changed.connect(_on_inventory_changed)
 	player.survival_changed.connect(_on_survival_changed)
@@ -433,6 +436,7 @@ func _build_ui() -> void:
 	_place_fixed(btn_fire, 1.0, 1.0, -186.0, -190.0, 168.0, 168.0)
 	btn_fire.multi_press.connect(_on_fire_down)
 	btn_fire.multi_release.connect(_on_fire_up)
+	btn_fire.look_drag.connect(_on_button_look)
 	_foot_group.add_child(btn_fire)
 
 	# زر إطلاق ثانٍ لليد اليسرى
@@ -440,11 +444,13 @@ func _build_ui() -> void:
 	_place_fixed(btn_fire_left, 0.0, 1.0, 226.0, -300.0, 92.0, 92.0)
 	btn_fire_left.multi_press.connect(_on_fire_down)
 	btn_fire_left.multi_release.connect(_on_fire_up)
+	btn_fire_left.look_drag.connect(_on_button_look)
 	_foot_group.add_child(btn_fire_left)
 
 	var btn_ads := _make_icon_btn("ads", 104.0, Color(0.72, 0.90, 1.0))
 	_place_fixed(btn_ads, 1.0, 1.0, -304.0, -138.0, 104.0, 104.0)
 	btn_ads.pressed.connect(_on_ads_pressed)
+	btn_ads.look_drag.connect(_on_button_look)
 	_foot_group.add_child(btn_ads)
 
 	var btn_reload := _make_icon_btn("reload", 94.0, Color(1.0, 0.95, 0.75))
@@ -480,6 +486,12 @@ func _build_ui() -> void:
 	_btn_door.visible = false
 	_btn_door.pressed.connect(_on_door_interact)
 	root.add_child(_btn_door)
+
+	_btn_talk = _make_icon_btn("talk", 64.0, Color(0.75, 0.95, 1.0), Color(0.06, 0.12, 0.16, 0.68), Color(0.45, 0.82, 1.0, 0.92))
+	_place_fixed(_btn_talk, 1.0, 1.0, -104.0, -400.0, 74.0, 74.0)
+	_btn_talk.visible = false
+	_btn_talk.pressed.connect(func(): if player: player.talk_to_civilian())
+	root.add_child(_btn_talk)
 
 	_btn_bomb = _make_icon_btn("bomb", 66.0, Color(1.0, 0.45, 0.40), Color(0.20, 0.06, 0.06, 0.75), Color(1.0, 0.35, 0.30, 0.95))
 	_place_fixed(_btn_bomb, 1.0, 1.0, -104.0, -400.0, 74.0, 74.0)
@@ -1011,13 +1023,15 @@ func _on_vehicle_cam_toggle() -> void:
 			_veh_cam_btn.queue_redraw()
 
 func _on_pause_pressed() -> void:
+	if _end_panel.visible:
+		return
 	var will_pause := not _pause_panel.visible
 	_pause_panel.visible = will_pause
 	get_tree().paused = will_pause
 	if _pause_stats_lbl and will_pause:
 		_pause_stats_lbl.text = "القتلى: %d  |  الوفيات: %d  |  رأس: %d" % [GameState.match_kills, GameState.match_deaths, GameState.match_headshots]
-	if player and will_pause:
-		player.set_firing(false)
+	if will_pause:
+		release_touches()
 
 func _on_toggle_sfx(on: bool) -> void:
 	GameState.sfx_enabled = on
@@ -1050,10 +1064,12 @@ func _on_resume_pressed() -> void:
 	get_tree().paused = false
 
 func _on_play_again() -> void:
+	GameState.save_settings()
 	get_tree().paused = false
 	get_tree().reload_current_scene()
 
 func _on_quit_to_menu() -> void:
+	GameState.save_settings()
 	get_tree().paused = false
 	NetworkManager.leave_room()
 	Loader.go("res://scenes/main_menu.tscn")
@@ -1164,24 +1180,41 @@ func _on_turbo_up() -> void:
 func _on_repair_pressed() -> void:
 	if player: player.use_repair_kit()
 
-# تُستدعى قبل فتح الخريطة حتى لا تبقى العصا أو الإطلاق عالقة
+# تُستدعى قبل فتح الخريطة أو الإيقاف حتى لا تبقى العصا أو الإطلاق عالقة
 func release_touches() -> void:
-	_joy_touch_id = -1
+	_release_joystick()
 	_look_touch_id = -1
-	if _joy_knob:
-		_joy_knob.position = _knob_home
 	for n in find_children("*", "Button", true, false):
-		if n is HudIconButton and not n._touch_ids.is_empty():
-			n._touch_ids.clear()
-			n.multi_release.emit()
-			n.queue_redraw()
+		if n is HudIconButton:
+			n.force_release()
+	if _steer_wheel:
+		_steer_wheel.release()
 	if player:
-		player.move_input = Vector2.ZERO
 		player.vehicle_throttle = 0.0
 		player.vehicle_steer = 0.0
 		player.set_firing(false)
 
+func _release_joystick() -> void:
+	_joy_touch_id = -1
+	if _joy_knob:
+		_joy_knob.position = _knob_home
+	if _joy_base:
+		_place_fixed(_joy_base, 0.0, 1.0, 22.0, -242.0, _joy_size, _joy_size)
+	if player:
+		player.move_input = Vector2.ZERO
+
+func _on_button_look(relative: Vector2) -> void:
+	if player and not get_tree().paused:
+		player.look_delta(relative.x, relative.y)
+
 func _unhandled_input(event: InputEvent) -> void:
+	# رفع الإصبع يُعالج دائماً، حتى لو فُتحت قائمة أثناء اللمس
+	if event is InputEventScreenTouch and not event.pressed:
+		if event.index == _joy_touch_id:
+			_release_joystick()
+		elif event.index == _look_touch_id:
+			_look_touch_id = -1
+		return
 	if get_tree().get_first_node_in_group("map_open") != null:
 		return
 	if player == null or _pause_panel.visible or _end_panel.visible or (_weapon_wheel and _weapon_wheel.visible):
@@ -1189,44 +1222,32 @@ func _unhandled_input(event: InputEvent) -> void:
 	var vp := get_viewport().get_visible_rect().size
 	var half_w := vp.x * 0.45
 	if event is InputEventScreenTouch:
-		if event.pressed:
-			if event.position.x < half_w and _joy_touch_id == -1 and _foot_group.visible:
-				if not _joy_home_captured:
-					_joy_home_pos = _joy_base.global_position
-					_joy_home_captured = true
-				_joy_touch_id = event.index
-				var half_j := _joy_base.size * 0.5
-				var target_c := Vector2(
-					clampf(event.position.x, half_j.x + 8.0, vp.x * 0.40),
-					clampf(event.position.y, half_j.y + 90.0, vp.y - half_j.y - 8.0)
-				)
-				_joy_center = target_c
-				_joy_base.global_position = target_c - half_j
-				_joy_knob.position = _knob_home
-			elif event.position.x >= half_w and _look_touch_id == -1:
-				_look_touch_id = event.index
-				_last_look_pos = event.position
-		else:
-			if event.index == _joy_touch_id:
-				_joy_touch_id = -1
-				_joy_knob.position = _knob_home
-				if _joy_home_captured:
-					_joy_base.global_position = _joy_home_pos
-				player.move_input = Vector2.ZERO
-			elif event.index == _look_touch_id:
-				_look_touch_id = -1
+		if event.position.x < half_w and _joy_touch_id == -1 and _foot_group.visible:
+			_joy_touch_id = event.index
+			var half_j := _joy_base.size * 0.5
+			var shown := Vector2(
+				clampf(event.position.x, half_j.x + 8.0, vp.x * 0.40),
+				clampf(event.position.y, half_j.y + 90.0, vp.y - half_j.y - 8.0)
+			)
+			# القياس من موضع اللمس نفسه حتى لا تقفز الحركة قرب الحواف
+			_joy_center = event.position
+			_joy_base.global_position = shown - half_j
+			_joy_knob.position = _knob_home
+		elif event.position.x >= half_w and _look_touch_id == -1:
+			_look_touch_id = event.index
+			_last_look_pos = event.position
 	elif event is InputEventScreenDrag:
 		if event.index == _joy_touch_id:
 			var d: Vector2 = (event as InputEventScreenDrag).position - _joy_center
-			var max_r: float = 60.0
-			if d.length() > max_r:
-				d = d.normalized() * max_r
+			d = d.limit_length(JOY_RADIUS)
 			_joy_knob.position = _knob_home + d
-			player.move_input = Vector2(d.x / max_r, d.y / max_r)
+			# منطقة ميتة صغيرة ثم استجابة متدرجة
+			var amount := clampf((d.length() / JOY_RADIUS - JOY_DEADZONE) / (1.0 - JOY_DEADZONE), 0.0, 1.0)
+			player.move_input = d.normalized() * amount
 		elif event.index == _look_touch_id:
 			var delta: Vector2 = (event as InputEventScreenDrag).position - _last_look_pos
 			_last_look_pos = event.position
-			player.look_delta(clampf(delta.x, -85.0, 85.0), clampf(delta.y, -85.0, 85.0))
+			player.look_delta(clampf(delta.x, -220.0, 220.0), clampf(delta.y, -220.0, 220.0))
 
 func _process(delta: float) -> void:
 	if _toast_timer > 0.0:
@@ -1271,7 +1292,7 @@ func _process(delta: float) -> void:
 
 	_minimap_timer -= delta
 	if _minimap_timer <= 0.0:
-		_minimap_timer = 0.08
+		_minimap_timer = 0.2
 		if _minimap and _minimap.has_method("queue_redraw"):
 			_minimap.queue_redraw()
 
@@ -1291,10 +1312,13 @@ func _on_stats_changed(hp: int, armor: int, energy: int, ammo: int, res: int, _w
 	_current_energy = energy
 	_current_weapon_idx = widx
 	_lbl_hp.text = "%d" % hp
-	_hp_bar.value = clampi(hp, 0, 100)
+	if player:
+		_hp_bar.max_value = player.max_hp
+		_armor_bar.max_value = maxi(100, player.base_armor)
+	_hp_bar.value = hp
 	UITheme.set_bar_color(_hp_bar, UITheme.CRIMSON if hp <= 30 else (UITheme.GOLD if hp <= 60 else UITheme.EMERALD))
 	_lbl_armor.text = "%d" % armor
-	_armor_bar.value = clampi(armor, 0, 100)
+	_armor_bar.value = armor
 	_energy_bar.value = clampi(energy, 0, 100)
 	UITheme.set_bar_color(_energy_bar, UITheme.CRIMSON if energy < 25 else (UITheme.ORANGE if energy < 50 else Color(0.96, 0.78, 0.22)))
 	if _btn_bandage:
@@ -1344,6 +1368,9 @@ func _on_player_damaged(_amount: int) -> void:
 	_dmg_timer = 0.26
 
 func _on_context_changed(_prompt: String, can_v: bool, can_d: bool, can_b: bool, in_v: bool, _seat: int) -> void:
+	if in_v != _was_in_vehicle:
+		_was_in_vehicle = in_v
+		release_touches()
 	_btn_bomb.visible = can_b and not in_v
 	_btn_enter.visible = can_v and not can_b and not in_v
 	_btn_door.visible = can_d and not can_v and not can_b and not in_v
@@ -1388,11 +1415,18 @@ func _render_killfeed() -> void:
 	_lbl_killfeed.text = "\n".join(lines)
 
 func _on_match_ended(winner: String) -> void:
+	release_touches()
+	for panel in [_pause_panel, _shop_panel, _bag_panel, _weapon_wheel]:
+		if panel:
+			panel.visible = false
 	_end_panel.visible = true
+	# إيقاف القتال بعد نهاية الجولة (في اللعب الفردي)
+	if not GameState.is_multiplayer:
+		get_tree().paused = true
 	if GameState.game_mode == GameState.GameMode.ZOMBIE:
 		_end_label.text = "نجوت من الزومبي!\nالموجة: %d | القتلى: %d" % [GameState.zombie_wave, GameState.zombies_killed]
 	elif GameState.game_mode == GameState.GameMode.BOMB:
-		_end_label.text = ("تم إبطال القنبلة — فوز الفريق!" if GameState.bomb_state == "defused" else "انفجرت القنبلة — فوز الاقتحام!") + "\nإصابات الرأس: %d" % GameState.match_headshots
+		_end_label.text = ("تم إبطال القنبلة" if GameState.bomb_state == "defused" else ("انفجرت القنبلة" if GameState.bomb_state == "exploded" else "انتهى الوقت")) + " — فوز %s!" % GameState.get_team_name(winner) + "\nإصابات الرأس: %d" % GameState.match_headshots
 	else:
 		var lines: PackedStringArray = ["فوز فرقة %s!" % GameState.get_team_name(winner)]
 		var st := GameState.get_sorted_standings()
@@ -1599,6 +1633,8 @@ func _on_order_build_pressed(tier: int) -> void:
 		_on_shop_close()
 
 func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and _joy_base:
+		release_touches()
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST and get_tree().get_first_node_in_group("map_open") == null:
 		_handle_back_action()
 
@@ -1624,46 +1660,67 @@ func _handle_back_action() -> void:
 class HudIconButton extends Button:
 	signal multi_press
 	signal multi_release
+	signal look_drag(relative: Vector2)
 	var icon_kind: String = "fire"
 	var icon_color: Color = Color(1, 1, 1, 0.94)
 	var bg_color: Color = Color(0.05, 0.07, 0.11, 0.44)
 	var ring_color: Color = Color(1, 1, 1, 0.62)
 	var badge_text: String = ""
 	var _touch_ids: Array[int] = []
+	var _mouse_down := false
+
+	# لا نعتمد على الفأرة المحاكاة من اللمس لأنها تتبع الإصبع الأول فقط،
+	# فتتعطل الأزرار أثناء الإمساك بعصا الحركة. نعالج كل إصبع بأنفسنا.
+	func _init() -> void:
+		button_mask = 0
 
 	func _gui_input(event: InputEvent) -> void:
 		if event is InputEventScreenTouch:
-			if event.pressed:
-				if not _touch_ids.has(event.index):
-					_touch_ids.append(event.index)
-					if _touch_ids.size() == 1:
-						multi_press.emit()
-						queue_redraw()
-			else:
-				if _touch_ids.has(event.index):
-					_touch_ids.erase(event.index)
-					if _touch_ids.is_empty():
-						multi_release.emit()
-						queue_redraw()
+			if event.pressed and not _touch_ids.has(event.index):
+				_touch_ids.append(event.index)
+				if _touch_ids.size() == 1:
+					_down()
+			accept_event()
 		elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
-			if event.pressed and _touch_ids.is_empty():
-				multi_press.emit()
-				queue_redraw()
-			elif not event.pressed and _touch_ids.is_empty():
-				multi_release.emit()
-				queue_redraw()
+			if event.device == InputEvent.DEVICE_ID_EMULATION:
+				return
+			if event.pressed:
+				_mouse_down = true
+				_down()
+			elif _mouse_down:
+				_mouse_down = false
+				_up()
 
 	func _input(event: InputEvent) -> void:
 		if event is InputEventScreenTouch and not event.pressed and _touch_ids.has(event.index):
 			_touch_ids.erase(event.index)
 			if _touch_ids.is_empty():
-				multi_release.emit()
-				queue_redraw()
+				_up()
+		elif event is InputEventScreenDrag and _touch_ids.has(event.index):
+			look_drag.emit(event.relative)
+
+	func _down() -> void:
+		if disabled:
+			return
+		multi_press.emit()
+		pressed.emit()
+		queue_redraw()
+
+	func _up() -> void:
+		multi_release.emit()
+		queue_redraw()
+
+	func force_release() -> void:
+		if _touch_ids.is_empty() and not _mouse_down:
+			return
+		_touch_ids.clear()
+		_mouse_down = false
+		_up()
 
 	func _draw() -> void:
 		var c: Vector2 = size * 0.5
 		var r: float = minf(size.x, size.y) * 0.5 - 2.0
-		var down: bool = is_pressed() or not _touch_ids.is_empty()
+		var down: bool = _mouse_down or not _touch_ids.is_empty()
 		var fill: Color = bg_color.lightened(0.22) if down else bg_color
 		if disabled:
 			fill.a *= 0.45
@@ -1758,6 +1815,12 @@ class HudIconButton extends Button:
 			"door":
 				draw_rect(Rect2(c + Vector2(-s * 0.46, -s * 0.68), Vector2(s * 0.92, s * 1.36)), col, false, 2.3)
 				draw_circle(c + Vector2(s * 0.22, 0), s * 0.11, col)
+			"talk":
+				draw_rect(Rect2(c + Vector2(-s * 0.62, -s * 0.52), Vector2(s * 1.24, s * 0.86)), col, false, 2.3)
+				draw_line(c + Vector2(-s * 0.28, s * 0.34), c + Vector2(-s * 0.46, s * 0.68), col, 2.3, true)
+				draw_line(c + Vector2(-s * 0.46, s * 0.68), c + Vector2(s * 0.04, s * 0.34), col, 2.3, true)
+				for k in [-0.3, 0.0, 0.3]:
+					draw_circle(c + Vector2(s * k, -s * 0.09), s * 0.08, col)
 			"bomb":
 				draw_circle(c + Vector2(0, s * 0.16), s * 0.52, col)
 				draw_line(c + Vector2(0, -s * 0.36), c + Vector2(s * 0.32, -s * 0.68), col, 2.2, true)
@@ -1913,6 +1976,13 @@ class SteeringWheelControl extends Control:
 			_angle = clampf(_angle + diff, -MAX_ANGLE, MAX_ANGLE)
 			steer_changed.emit(clampf(_angle / MAX_ANGLE, -1.0, 1.0))
 			queue_redraw()
+
+	func release() -> void:
+		_touch_id = -1
+
+	func _input(event: InputEvent) -> void:
+		if event is InputEventScreenTouch and not event.pressed and event.index == _touch_id:
+			_touch_id = -1
 
 	func _process(delta: float) -> void:
 		if _touch_id == -1 and absf(_angle) > 0.005:

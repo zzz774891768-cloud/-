@@ -12,6 +12,8 @@ var _doors: Dictionary = {} # door_id -> DoorController
 var _next_door_id: int = 0
 var _bomb_ring_mat: StandardMaterial3D = null
 var _bomb_site_pos := Vector3(0, 0.1, -24)
+var _bomb_bot_state := "idle"
+var _bomb_work := 0
 var _construction: Node3D = null
 
 var _mat_sand: StandardMaterial3D
@@ -217,6 +219,7 @@ func _build_cities() -> void:
 			garrison.city = city
 			garrison.player = _player
 			add_child(garrison)
+	_spawn_civilians()
 	var compass := CityCompass.new()
 	compass.player = _player
 	add_child(compass)
@@ -236,6 +239,21 @@ func _build_cities() -> void:
 	var panel := DevelopmentPanel.new()
 	panel.player = _player
 	add_child(panel)
+
+# أهالي البلدة: يمشون على أرصفة الشوارع ويتجمعون في الساحات
+func _spawn_civilians() -> void:
+	var crowd := CivilianManager.new()
+	for r in RoadBuilder.ROADS:
+		var vertical: bool = r[0] == 0
+		var a := Vector2(r[1], r[2]) if vertical else Vector2(r[2], r[1])
+		var b := Vector2(r[1], r[3]) if vertical else Vector2(r[3], r[1])
+		crowd.roads.append({"a": a, "b": b, "w": r[4]})
+	crowd.wander_areas = [{"pos": Vector3(0, 0.06, 0), "r": 9.0}]
+	for n in get_tree().get_nodes_in_group("city_hall"):
+		var city: Node3D = n.get_meta("city")
+		crowd.wander_areas.append({"pos": city.global_position + Vector3(0, 0.06, 0), "r": 8.0})
+	crowd.player = _player
+	add_child(crowd)
 
 func _build_ground_and_roads() -> void:
 	_add_solid_box(Vector3(0, -0.5, 0), Vector3(WORLD_HALF * 2.0, 1.0, WORLD_HALF * 2.0), _mat_sand)
@@ -978,12 +996,13 @@ func trigger_bomb_interact(actor_team: String) -> void:
 		return
 	if GameState.bomb_state == "idle":
 		GameState.bomb_state = "planted"
+		GameState.bomb_team = actor_team
 		GameState.bomb_time_left = 35.0
 		if _bomb_ring_mat:
 			_bomb_ring_mat.albedo_color = Color(1.0, 0.2, 0.15, 0.55)
 		AudioManager.play("pickup", 0.0, 0.8)
 		GameState.kill_feed_added.emit("تم زرع القنبلة! 35 ثانية للانفجار")
-	elif GameState.bomb_state == "planted":
+	elif GameState.bomb_state == "planted" and actor_team != GameState.bomb_team:
 		GameState.bomb_state = "defused"
 		if _bomb_ring_mat:
 			_bomb_ring_mat.albedo_color = Color(0.2, 0.9, 0.35, 0.55)
@@ -1013,7 +1032,8 @@ func _spawn_ai_fighters() -> void:
 		return
 
 	var active := GameState.get_active_teams()
-	var per_team := 3 if active.size() == 2 else 2
+	var q := clampi(GameState.graphics_quality, 0, 2)
+	var per_team: int = [3, 4, 5][q] if active.size() == 2 else [2, 3, 3][q]
 	for t in active:
 		var base_sp := _get_team_spawn(t)
 		var bot_count := per_team if t != GameState.player_team else maxi(1, per_team - 1)
@@ -1026,17 +1046,50 @@ func _spawn_ai_fighters() -> void:
 			add_child(b)
 
 func _spawn_zombie_wave(wave_num: int) -> void:
-	var count := 4 + wave_num * 2
+	var count := mini(4 + wave_num * 2, 20)
 	GameState.zombie_alive = count
 	GameState.objective_changed.emit("موجة الزومبي %d — متبقٍ: %d" % [wave_num, count])
+	# ننتظر حتى تُسجَّل أجسام العالم في الفيزياء قبل فحص المكان
+	for i in range(2):
+		await get_tree().physics_frame
 	for i in range(count):
 		var z := BotAI.new()
 		z.is_zombie = true
 		z.display_name = "زومبي %d" % (i + 1)
-		var ang := float(i) * (TAU / float(count))
-		z.position = Vector3(cos(ang) * 34.0, 0.6, sin(ang) * 34.0)
+		z.position = _free_spot_near_player(float(i) * (TAU / float(count)))
 		z.zombie_defeated.connect(_on_zombie_defeated)
 		add_child(z)
+		await get_tree().physics_frame
+
+func _free_spot_near_player(angle: float) -> Vector3:
+	var center := _player.global_position if _player else Vector3.ZERO
+	center.y = 0.0
+	var shape := CapsuleShape3D.new()
+	shape.radius = 0.6
+	shape.height = 1.8
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = shape
+	q.collision_mask = 1 | 4
+	var p := center
+	for attempt in range(12):
+		var a := angle + attempt * 0.55
+		p = center + Vector3(cos(a), 0.0, sin(a)) * (28.0 + float(attempt % 3) * 4.0)
+		p.x = clampf(p.x, -WORLD_HALF + 5.0, WORLD_HALF - 5.0)
+		p.z = clampf(p.z, -WORLD_HALF + 5.0, WORLD_HALF - 5.0)
+		q.transform = Transform3D(Basis.IDENTITY, p + Vector3(0, 1.3, 0))
+		if get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty():
+			break
+	return p + Vector3(0, 0.3, 0)
+
+# زومبي ابتعد كثيراً أو سقط خارج العالم يعود قرب اللاعب حتى لا تتوقف الموجة
+func _recall_stray_zombies() -> void:
+	if _player == null or _player.is_dead:
+		return
+	for n in get_tree().get_nodes_in_group("zombies"):
+		var z := n as BotAI
+		if z and not z.is_dead and (z.global_position.y < -20.0 or z.global_position.distance_to(_player.global_position) > 90.0):
+			z.global_position = _free_spot_near_player(randf() * TAU)
+			z.velocity = Vector3.ZERO
 
 func _on_zombie_defeated(_bot: BotAI) -> void:
 	if GameState.game_mode != GameState.GameMode.ZOMBIE or not GameState.match_active:
@@ -1108,7 +1161,7 @@ func _process(delta: float) -> void:
 		if GameState.bomb_time_left <= 0.0:
 			GameState.bomb_state = "exploded"
 			AudioManager.play_3d("explosion", _bomb_site_pos, 8.0)
-			GameState.end_match("red")
+			GameState.end_match(GameState.bomb_team)
 			return
 
 	_match_timer_accum += delta
@@ -1125,6 +1178,39 @@ func _process(delta: float) -> void:
 					GameState.end_match(winner)
 		if GameState.game_mode == GameState.GameMode.DOMINATION:
 			_tick_domination()
+		elif GameState.game_mode == GameState.GameMode.BOMB and not GameState.is_multiplayer:
+			_tick_bomb_bots()
+		elif GameState.game_mode == GameState.GameMode.ZOMBIE:
+			_recall_stray_zombies()
+
+# الأعداء يتوجهون لموقع القنبلة ليزرعوها، ومن ليس زارعها يحاول إبطالها
+func _tick_bomb_bots() -> void:
+	var state := GameState.bomb_state
+	if state != _bomb_bot_state:
+		_bomb_bot_state = state
+		_bomb_work = 0
+	if state != "idle" and state != "planted":
+		return
+	if state == "idle" and GameState.match_duration - GameState.time_left < 25:
+		return
+	var worker_team := ""
+	for n in get_tree().get_nodes_in_group("bots"):
+		var b := n as BotAI
+		if b == null or b.is_dead or b.is_zombie or b.home != Vector3.INF:
+			continue
+		if state == "idle" and b.team == GameState.player_team:
+			continue
+		if state == "planted" and b.team == GameState.bomb_team:
+			continue
+		if b.global_position.distance_to(_bomb_site_pos) < 4.0:
+			worker_team = b.team
+		elif b._last_seen_timer <= 0.0:
+			b._investigate_pos = _bomb_site_pos + Vector3(randf_range(-2.0, 2.0), 0.0, randf_range(-2.0, 2.0))
+			b._investigate_timer = 2.0
+	_bomb_work = _bomb_work + 1 if worker_team != "" else 0
+	if _bomb_work >= 5:
+		_bomb_work = 0
+		trigger_bomb_interact(worker_team)
 
 func _tick_domination() -> void:
 	var status_parts: PackedStringArray = []

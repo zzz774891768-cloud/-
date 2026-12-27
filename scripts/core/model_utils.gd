@@ -35,6 +35,14 @@ static func _accumulate_aabb(node: Node, parent_xform: Transform3D, state: Dicti
 	for ch in node.get_children():
 		_accumulate_aabb(ch, cur_xform, state)
 
+static var _scenes: Dictionary = {}
+
+## تحميل المشهد مرة واحدة والاحتفاظ به
+static func load_scene(path: String) -> PackedScene:
+	if not _scenes.has(path):
+		_scenes[path] = load(path)
+	return _scenes[path]
+
 ## Uniformly scales `inst` so its world height matches `target_height` meters
 ## and optionally shifts it vertically so its bottom touches y = 0.
 static func fit_to_height(inst: Node3D, target_height: float, ground_y_zero: bool = true) -> AABB:
@@ -62,3 +70,10 @@ static func fit_to_max_dim(inst: Node3D, target_dim: float, center_origin: bool 
 	elif ground_y_zero:
 		inst.position.y -= scaled_pos.y
 	return AABB(scaled_pos, scaled_size)
+
+## مدى رؤية كل المجسمات تحت العقدة (لا يزيد على المدى المضبوط سابقاً)
+static func set_view_range(node: Node, far: float) -> void:
+	if node is GeometryInstance3D and (node.visibility_range_end <= 0.0 or node.visibility_range_end > far):
+		node.visibility_range_end = far
+	for c in node.get_children():
+		set_view_range(c, far)

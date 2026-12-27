@@ -18,7 +18,7 @@ var _last_hp := 0
 
 func _ready() -> void:
 	bot = get_parent() as BotAI
-	role = randi() % 3
+	role = Role.HOLDER if bot.fire_range > 42.0 else randi() % 3
 	_last_hp = bot.hp
 
 func think(delta: float, target: Node3D, speed: float) -> void:
@@ -66,7 +66,7 @@ func _alert_squad(pos: Vector3) -> void:
 
 func _fight(target: Node3D, speed: float) -> void:
 	var d := bot.global_position.distance_to(target.global_position)
-	var sees := bot._has_line_of_sight(target)
+	var sees := bot._sees(target)
 	if bot.is_zombie:
 		if d > 3.0:
 			_walk(target.global_position, speed)
@@ -74,7 +74,10 @@ func _fight(target: Node3D, speed: float) -> void:
 	if _grenade_cd <= 0.0 and d > 9.0 and d < 28.0 and (not sees or randf() < 0.01):
 		_grenade_cd = 16.0
 		_throw_grenade(target.global_position)
-	if not sees or d > 26.0:
+	# لا يغادر الساتر وهو يحتمي فيه
+	if bot._has_cover:
+		return
+	if not sees or d > bot.advance_dist + 4.0:
 		var goal := target.global_position
 		if role == Role.FLANKER and d > 14.0:
 			var side := (goal - bot.global_position).cross(Vector3.UP).normalized()

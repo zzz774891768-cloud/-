@@ -86,6 +86,12 @@ func request_build_by_player(tier: int) -> bool:
 	if _active_plot_idx >= 0:
 		GameState.show_toast("العمال مشغولون ببناء بيت الآن — انتظر لحظات!", Color(1.0, 0.80, 0.30))
 		return false
+	var origin: Vector3 = _plots[plot_id]["origin"]
+	for n in get_tree().get_nodes_in_group("players"):
+		var pl := n as Node3D
+		if pl and Vector2(pl.global_position.x - origin.x, pl.global_position.z - origin.z).length() < 7.0:
+			GameState.show_toast("ابتعد عن أرض البناء أولاً", Color(1.0, 0.80, 0.30))
+			return false
 	var info: Dictionary = TIER_INFO[t_idx]
 	var price: int = int(info["price"])
 	if not GameState.spend_money(price, "طلب " + str(info["name_ar"])):
@@ -217,6 +223,11 @@ func _spawn_workers() -> void:
 		tag.position = Vector3(0, 2.25, 0)
 		w_root.add_child(tag)
 
+		# الحركات تتكرر، وإلا يتجمد العامل بعد دورة واحدة
+		if anim_player:
+			for a in anim_player.get_animation_list():
+				if a.contains("Idle") or a.contains("Run") or a.contains("Punch"):
+					anim_player.get_animation(a).loop_mode = Animation.LOOP_LINEAR
 		_play_worker_anim(anim_player, "Idle")
 		_workers.append({
 			"node": w_root,

@@ -48,11 +48,33 @@ var gravity: float = 20.0
 var home: Vector3 = Vector3.INF
 var city: City = null
 var speed_mult: float = 1.0
-var _variant: int = 0 # 0=جندي، 1=سريع، 2=مدرّع
+var _variant: int = 0 # رقم الصنف في BotClass
+var head_height: float = 1.34 # ارتفاع بداية الرأس للإصابة الرأسية
+var damage_mult: float = 1.0
+var advance_dist: float = 22.0
+var retreat_dist: float = 6.5
+var fire_range: float = 42.0
+var _cadence_mult: float = 1.0
+var _burst := Vector2i(2, 3)
+var _mag: int = 12
+var _base_scale: float = 1.0
+var _far := false
+var _lod_timer := 0.0
 var _route: Array[Vector3] = []
 var _on_route: bool = false
 var _hp_label: Label3D = null
 var _brain: BotBrain = null
+var _los_value := false
+var _los_target: Node3D = null
+var _los_next_ms := 0
+var _hit_anim := 0.0
+var _lod_timer := 0.0
+var _far := false
+var _door_timer := 0.0
+var _progress_timer := 0.0
+var _progress_pos := Vector3.ZERO
+var _unstick_time := 0.0
+var _unstick_dir := Vector3.ZERO
 
 func _ready() -> void:
 	add_to_group("bots")
@@ -60,16 +82,7 @@ func _ready() -> void:
 	if is_zombie:
 		add_to_group("zombies")
 		team = "zombie"
-		max_hp = 100 + (GameState.zombie_wave - 1) * 18
-	else:
-		var roll := randf()
-		_variant = 2 if roll < 0.2 else (1 if roll < 0.45 else 0)
-		if _variant == 1:
-			max_hp = 65
-			speed_mult = 1.3
-		elif _variant == 2:
-			max_hp = 160
-			speed_mult = 0.78
+	_apply_class()
 	hp = max_hp
 	spawn_pos = global_position
 	collision_layer = 2
@@ -78,55 +91,50 @@ func _ready() -> void:
 	floor_max_angle = deg_to_rad(50.0)
 	safe_margin = 0.01
 	_setup_collider_and_model()
-	if not is_zombie:
-		_dress_up()
+	ModelUtils.set_view_range(self, 130.0)
+	_dress_up()
 	_brain = BotBrain.new()
 	add_child(_brain)
 	_pick_new_patrol()
 	GameState.noise_emitted.connect(_on_noise_heard)
 
-# خوذة ودرع للمدرّع، عصابة رأس للسريع، وشريط صحة للجميع
+func _apply_class() -> void:
+	_variant = BotClass.next_zombie() if is_zombie else BotClass.next_soldier()
+	var c: Dictionary = BotClass.ZOMBIES[_variant] if is_zombie else BotClass.SOLDIERS[_variant]
+	var base_hp: int = 100 + (GameState.zombie_wave - 1) * 18 if is_zombie else 85
+	max_hp = int(base_hp * float(c["hp"]))
+	speed_mult = c["speed"]
+	damage_mult = c["damage"]
+	_base_scale = float(c["scale"]) * randf_range(0.96, 1.04)
+	head_height = 1.34 * _base_scale
+	if not is_zombie:
+		_cadence_mult = c["cadence"]
+		_burst = c["burst"]
+		_mag = c["mag"]
+		_shots_in_mag = _mag
+		advance_dist = c["advance"]
+		retreat_dist = c["retreat"]
+		fire_range = c["range"]
+
+# لافتة الاسم والصنف وشريط الصحة
 func _dress_up() -> void:
-	var color := GameState.get_team_color(team)
-	if _variant == 2:
-		var helmet := SphereMesh.new()
-		helmet.radius = 0.19
-		helmet.height = 0.19
-		helmet.is_hemisphere = true
-		_part(helmet, Vector3(0, 1.72, 0), color.darkened(0.55))
-		var vest := BoxMesh.new()
-		vest.size = Vector3(0.5, 0.46, 0.38)
-		_part(vest, Vector3(0, 1.2, 0), color.darkened(0.4))
-	elif _variant == 1:
-		var band := CylinderMesh.new()
-		band.top_radius = 0.16
-		band.bottom_radius = 0.16
-		band.height = 0.07
-		_part(band, Vector3(0, 1.72, 0), color)
+	if is_zombie:
+		return
 	_hp_label = Label3D.new()
-	_hp_label.position = Vector3(0, 2.5, 0)
+	_hp_label.position = Vector3(0, 2.5 * _base_scale, 0)
 	_hp_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	_hp_label.font_size = 40
 	_hp_label.pixel_size = 0.005
-	_hp_label.modulate = color
+	_hp_label.modulate = GameState.get_team_color(team)
 	_hp_label.visibility_range_end = 35.0
 	add_child(_hp_label)
 	_update_hp_label()
-
-func _part(mesh: Mesh, pos: Vector3, color: Color) -> void:
-	var mi := MeshInstance3D.new()
-	mi.mesh = mesh
-	mi.position = pos
-	var m := StandardMaterial3D.new()
-	m.albedo_color = color
-	mi.material_override = m
-	add_child(mi)
 
 func _update_hp_label() -> void:
 	if _hp_label == null:
 		return
 	var bars := clampi(int(ceil(8.0 * hp / maxf(1.0, max_hp))), 0, 8)
-	_hp_label.text = "%s\n%s" % [display_name, "▮".repeat(bars)]
+	_hp_label.text = "%s · %s\n%s" % [display_name, BotClass.SOLDIERS[_variant]["name"], "▮".repeat(bars)]
 	_hp_label.visible = hp > 0
 
 # في المدينة: طريق إلى داخل مبنى ثم الطابق الأول ثم العودة
@@ -153,17 +161,18 @@ func _pick_city_patrol() -> void:
 func _setup_collider_and_model() -> void:
 	var col := CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()
-	cap.radius = 0.44
-	cap.height = 1.82
+	var girth := clampf(_base_scale, 0.9, 1.15)
+	cap.radius = 0.44 * girth
+	cap.height = 1.82 * _base_scale
 	col.shape = cap
-	col.position = Vector3(0, 0.91, 0)
+	col.position = Vector3(0, 0.91 * _base_scale, 0)
 	add_child(col)
 
 	_model_root = Node3D.new()
 	add_child(_model_root)
 	var mpath := _pick_model_path()
 	if ResourceLoader.exists(mpath):
-		var scene: PackedScene = load(mpath)
+		var scene: PackedScene = ModelUtils.load_scene(mpath)
 		if scene:
 			var inst := scene.instantiate() as Node3D
 			if inst:
@@ -172,94 +181,38 @@ func _setup_collider_and_model() -> void:
 				inst.rotation_degrees = Vector3(0, 180, 0)
 				_model_root.add_child(inst)
 				_anim_player = _find_anim_player(inst)
+				_loop_movement_anims()
 	_play_anim("ZombieIdle" if is_zombie else "Idle_Gun")
 
-	# Tactical Helmet, Visor, Shoulders & Held Gun for realistic armed soldiers
+	_model_root.scale = Vector3.ONE * _base_scale
+	# عتاد الصنف مدمج في مجسم واحد (أمر رسم واحد)
+	var gear := BotClass.gear(team, _variant, is_zombie)
+	if gear:
+		var mi := MeshInstance3D.new()
+		mi.mesh = gear
+		_model_root.add_child(mi)
 	if not is_zombie:
-		var sc_var := randf_range(0.92, 1.08)
-		_model_root.scale = Vector3(sc_var, sc_var, sc_var)
-		var helm_palette: Array[Color] = []
-		if team == "blue":
-			helm_palette.assign([Color(0.12, 0.24, 0.42), Color(0.18, 0.30, 0.24), Color(0.16, 0.18, 0.22)])
-		elif team == "red":
-			helm_palette.assign([Color(0.38, 0.14, 0.12), Color(0.46, 0.32, 0.18), Color(0.22, 0.16, 0.15)])
-		else:
-			helm_palette.assign([Color(0.24, 0.30, 0.18), Color(0.38, 0.34, 0.20), Color(0.20, 0.22, 0.20)])
-		var helm_col: Color = helm_palette[randi() % helm_palette.size()]
-		var helm_mat := StandardMaterial3D.new()
-		helm_mat.albedo_color = helm_col
-		helm_mat.roughness = 0.62
-		var visor_mat := StandardMaterial3D.new()
-		visor_mat.albedo_color = Color(0.08, 0.12, 0.18)
-		visor_mat.roughness = 0.25
-		var gun_mat := StandardMaterial3D.new()
-		gun_mat.albedo_color = Color(0.11, 0.12, 0.14)
-		gun_mat.metallic = 0.55
-		gun_mat.roughness = 0.42
-
-		# Tactical Helmet dome
-		var helmet := MeshInstance3D.new()
-		var hm := SphereMesh.new()
-		hm.radius = 0.165
-		hm.height = 0.21
-		helmet.mesh = hm
-		helmet.material_override = helm_mat
-		helmet.position = Vector3(0.0, 1.73, 0.0)
-		_model_root.add_child(helmet)
-
-		# Dark tactical visor band across eyes
-		var visor := MeshInstance3D.new()
-		var vm := BoxMesh.new()
-		vm.size = Vector3(0.24, 0.065, 0.12)
-		visor.mesh = vm
-		visor.material_override = visor_mat
-		visor.position = Vector3(0.0, 1.66, -0.10)
-		_model_root.add_child(visor)
-
-		# Shoulder armor pads
-		for side in [-1.0, 1.0]:
-			var pad := MeshInstance3D.new()
-			var pm := BoxMesh.new()
-			pm.size = Vector3(0.13, 0.10, 0.18)
-			pad.mesh = pm
-			pad.material_override = helm_mat
-			pad.position = Vector3(float(side) * 0.27, 1.38, 0.0)
-			_model_root.add_child(pad)
-
-		# Realistic tactical pistol held forward on right side (with recoil pivot)
 		_bot_gun_node = Node3D.new()
 		_bot_gun_node.position = Vector3(0.22, 1.18, -0.30)
 		_model_root.add_child(_bot_gun_node)
-
-		var gun_body := MeshInstance3D.new()
-		var gm := BoxMesh.new()
-		gm.size = Vector3(0.052, 0.062, 0.34)
-		gun_body.mesh = gm
-		gun_body.material_override = gun_mat
-		gun_body.position = Vector3(0.0, 0.02, -0.06)
-		_bot_gun_node.add_child(gun_body)
-
-		var gun_grip := MeshInstance3D.new()
-		var gg := BoxMesh.new()
-		gg.size = Vector3(0.044, 0.11, 0.058)
-		gun_grip.mesh = gg
-		gun_grip.material_override = gun_mat
-		gun_grip.position = Vector3(0.0, -0.06, 0.05)
-		gun_grip.rotation_degrees = Vector3(15.0, 0.0, 0.0)
-		_bot_gun_node.add_child(gun_grip)
+		var gun := MeshInstance3D.new()
+		gun.mesh = BotClass.gun(_variant)
+		_bot_gun_node.add_child(gun)
 
 	# Overhead team dot indicator for fast 4-squad friend/foe readability
 	var dot := MeshInstance3D.new()
 	var sph := SphereMesh.new()
-	sph.radius = 0.14
-	sph.height = 0.28
+	sph.radius = 0.11
+	sph.height = 0.22
+	sph.radial_segments = 8
+	sph.rings = 4
 	dot.mesh = sph
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = GameState.get_team_color(team)
 	mat.emission_enabled = true
 	mat.emission = mat.albedo_color
 	dot.material_override = mat
-	dot.position = Vector3(0, 2.22, 0)
+	dot.position = Vector3(0, 2.22 * _base_scale, 0)
 	add_child(dot)
 
 func _pick_model_path() -> String:
@@ -289,8 +242,19 @@ func _find_anim_player(node: Node) -> AnimationPlayer:
 			return found
 	return null
 
+func _loop_movement_anims() -> void:
+	if _anim_player == null:
+		return
+	for n in _anim_player.get_animation_list():
+		var low := n.to_lower()
+		if low.contains("idle") or low.contains("walk") or low.contains("run") or low.contains("bite"):
+			_anim_player.get_animation(n).loop_mode = Animation.LOOP_LINEAR
+
 func _play_anim(partial: String) -> void:
 	if _anim_player == null:
+		return
+	# لا تقطع حركة التأثر بالإصابة قبل أن تظهر
+	if _hit_anim > 0.0 and partial != "Death" and not partial.begins_with("Hit"):
 		return
 	var target := ""
 	for n in _anim_player.get_animation_list():
@@ -329,7 +293,7 @@ func force_eject_from_vehicle(exit_pos: Vector3) -> void:
 	collision_mask = 1 | 2 | 4
 	if _model_root:
 		_model_root.position.y = 0.0
-		_model_root.scale = Vector3.ONE
+		_model_root.scale = Vector3.ONE * _base_scale
 	global_position = exit_pos
 	_pick_new_patrol()
 
@@ -344,7 +308,7 @@ func _leave_vehicle_safely() -> void:
 	collision_mask = 1 | 2 | 4
 	if _model_root:
 		_model_root.position.y = 0.0
-		_model_root.scale = Vector3.ONE
+		_model_root.scale = Vector3.ONE * _base_scale
 	global_position = exit_p
 	_play_anim("Idle_Gun")
 
@@ -364,7 +328,21 @@ func _find_friendly_vehicle_to_board() -> VehicleController:
 					best_v = v
 	return best_v
 
+func _update_lod(delta: float) -> void:
+	_lod_timer -= delta
+	if _lod_timer > 0.0:
+		return
+	_lod_timer = randf_range(0.4, 0.6)
+	var cam := get_viewport().get_camera_3d()
+	if cam == null:
+		return
+	var d := cam.global_position.distance_to(global_position)
+	_far = d > 70.0
+	if _anim_player:
+		_anim_player.active = d < 110.0
+
 func _physics_process(delta: float) -> void:
+	_update_lod(delta)
 	if is_dead:
 		if _seated_vehicle != null:
 			_leave_vehicle_safely()
@@ -388,14 +366,14 @@ func _physics_process(delta: float) -> void:
 		velocity = Vector3.ZERO
 		if _model_root:
 			_model_root.position.y = -0.32
-			_model_root.scale = Vector3(0.95, 0.78, 0.95)
+			_model_root.scale = Vector3(0.95, 0.78, 0.95) * _base_scale
 		_play_anim("Idle_Gun")
 		# Allow passengers to calmly shoot nearby enemies while riding
 		_target_scan_timer -= delta
-		if _target_scan_timer <= 0.0 or not is_instance_valid(_cached_target) or ("is_dead" in _cached_target and _cached_target.is_dead):
+		if _target_scan_timer <= 0.0 or _target_lost():
 			_cached_target = _find_nearest_enemy()
 			_target_scan_timer = 0.45
-		if _cached_target != null and _has_line_of_sight(_cached_target):
+		if _cached_target != null and _sees(_cached_target):
 			var td := _cached_target.global_position - global_position
 			td.y = 0.0
 			_smooth_turn_toward(td.normalized(), delta, 5.0)
@@ -439,6 +417,8 @@ func _physics_process(delta: float) -> void:
 	if not is_on_floor():
 		velocity.y -= gravity * delta
 
+	if _hit_anim > 0.0:
+		_hit_anim -= delta
 	if _stuck_timer > 0.0:
 		_stuck_timer -= delta
 	if _wall_bump_cd > 0.0:
@@ -458,7 +438,7 @@ func _physics_process(delta: float) -> void:
 	if _reload_timer > 0.0:
 		_reload_timer -= delta
 		if _reload_timer <= 0.0:
-			_shots_in_mag = 12
+			_shots_in_mag = _mag
 	_strafe_timer -= delta
 	if _strafe_timer <= 0.0:
 		_strafe_timer = randf_range(2.2, 4.0)
@@ -467,9 +447,9 @@ func _physics_process(delta: float) -> void:
 			_combat_pause_timer = randf_range(0.8, 1.8)
 
 	_target_scan_timer -= delta
-	if _target_scan_timer <= 0.0 or not is_instance_valid(_cached_target) or (_cached_target != null and "is_dead" in _cached_target and _cached_target.is_dead):
+	if _target_scan_timer <= 0.0 or _target_lost():
 		_cached_target = _find_nearest_enemy()
-		_target_scan_timer = 0.22 if not is_zombie else 0.18
+		_target_scan_timer = 0.7 if _far else (0.22 if not is_zombie else 0.18)
 	var target := _cached_target
 
 	# Calm, natural speeds (no manic nonstop sprinting)
@@ -478,7 +458,7 @@ func _physics_process(delta: float) -> void:
 	move_spd *= speed_mult
 
 	if target != null:
-		var has_los := _has_line_of_sight(target)
+		var has_los := _sees(target)
 		var to_t := target.global_position - global_position
 		var dist := Vector2(to_t.x, to_t.z).length()
 		var dir := Vector3(to_t.x, 0.0, to_t.z).normalized()
@@ -498,10 +478,15 @@ func _physics_process(delta: float) -> void:
 			if _groan_timer <= 0.0:
 				_groan_timer = randf_range(6.0, 11.0)
 				AudioManager.play_3d("zombie_groan", global_position, -13.0, randf_range(0.86, 1.12))
+			var can_bite := dist <= 1.85 and absf(to_t.y) < 1.6 and has_los
 			if dist > 1.85:
 				velocity.x = move_dir.x * move_spd
 				velocity.z = move_dir.z * move_spd
 				_play_anim("ZombieWalk" if dist > 9.0 else "ZombieRun")
+			elif not can_bite:
+				velocity.x = 0.0
+				velocity.z = 0.0
+				_play_anim("ZombieIdle")
 			else:
 				velocity.x = 0.0
 				velocity.z = 0.0
@@ -510,10 +495,10 @@ func _physics_process(delta: float) -> void:
 				if _fire_timer <= 0.0:
 					_fire_timer = 1.15
 					if target.has_method("take_damage"):
-						target.take_damage(14 + (GameState.zombie_wave - 1) * 2, self)
+						target.take_damage(int((14 + (GameState.zombie_wave - 1) * 2) * damage_mult), self)
 		else:
 			# Tactical SFG2-style cover seeking when hurt, reloading, or mid-range firefight
-			var need_cover: bool = (_reload_timer > 0.0) or (hp < int(max_hp * 0.55)) or (has_los and dist > 10.0 and dist < 34.0 and randf() < 0.015)
+			var need_cover: bool = (_reload_timer > 0.0) or (hp < int(max_hp * 0.55)) or (has_los and dist > 10.0 and dist < maxf(34.0, advance_dist) and randf() < 0.015)
 			if need_cover and not _has_cover and _cover_scan_cd <= 0.0:
 				_cover_scan_cd = 2.6
 				_try_pick_cover(target)
@@ -533,12 +518,12 @@ func _physics_process(delta: float) -> void:
 					velocity.z = move_toward(velocity.z, 0.0, 14.0 * delta)
 					is_crouching = true
 					_play_anim("Idle_Gun")
-			elif dist > 22.0 or not has_los:
+			elif dist > advance_dist or not has_los:
 				is_crouching = false
 				velocity.x = move_dir.x * move_spd
 				velocity.z = move_dir.z * move_spd
 				_play_anim("Walk")
-			elif dist < 6.5:
+			elif dist < retreat_dist:
 				is_crouching = false
 				velocity.x = -move_dir.x * (move_spd * 0.48)
 				velocity.z = -move_dir.z * (move_spd * 0.48)
@@ -558,7 +543,7 @@ func _physics_process(delta: float) -> void:
 
 			# Burst-fire + realistic reload cycle
 			_fire_timer -= delta
-			if dist < 42.0 and has_los and _reload_timer <= 0.0 and _fire_timer <= 0.0:
+			if dist < fire_range and has_los and _reload_timer <= 0.0 and _fire_timer <= 0.0:
 				if _shots_in_mag <= 0:
 					_reload_timer = 1.9
 					_burst_left = 0
@@ -566,7 +551,7 @@ func _physics_process(delta: float) -> void:
 					AudioManager.play_3d("reload_rifle", global_position, -14.0, 1.0)
 				else:
 					if _burst_left <= 0:
-						_burst_left = randi_range(2, 3)
+						_burst_left = randi_range(_burst.x, _burst.y)
 					_burst_left -= 1
 					_shots_in_mag -= 1
 					_bot_shoot(target)
@@ -574,7 +559,7 @@ func _physics_process(delta: float) -> void:
 						_fire_timer = 0.16 # Rapid burst inside volley
 					else:
 						var cadence: float = [1.55, 1.10, 0.78][clampi(GameState.difficulty, 0, 2)]
-						_fire_timer = cadence + randf_range(0.10, 0.45)
+						_fire_timer = cadence * _cadence_mult + randf_range(0.10, 0.45)
 	elif _investigate_timer > 0.0 or _last_seen_timer > 0.0:
 		is_crouching = false
 		var goal := _last_seen_pos if _last_seen_timer > 0.0 else _investigate_pos
@@ -639,17 +624,46 @@ func _physics_process(delta: float) -> void:
 	if _anim_player and _seated_vehicle == null:
 		var hspd: float = Vector2(velocity.x, velocity.z).length()
 		_anim_player.speed_scale = clampf(hspd / 3.1, 0.72, 1.32) if hspd > 0.25 else 1.0
+		_lod_timer -= delta
+		if _lod_timer <= 0.0:
+			_lod_timer = 0.5
+			var cam := get_viewport().get_camera_3d()
+			_far = cam != null and cam.global_position.distance_to(global_position) > 90.0
+		if _far:
+			_anim_player.speed_scale = 0.0
 
 	# Smooth visual crouch height (when NOT seated in a vehicle)
 	if _model_root and _seated_vehicle == null:
 		var target_my: float = -0.22 if is_crouching else 0.0
-		var target_sy: float = 0.80 if is_crouching else 1.0
+		var target_sy: float = (0.80 if is_crouching else 1.0) * _base_scale
 		_model_root.position.y = lerpf(_model_root.position.y, target_my, minf(1.0, delta * 9.0))
 		_model_root.scale.y = lerpf(_model_root.scale.y, target_sy, minf(1.0, delta * 9.0))
 
+	_unstick(delta)
 	move_and_slide()
 	_apply_slide_collision_physics(delta)
-	_try_open_nearby_door()
+	_door_timer -= delta
+	if _door_timer <= 0.0:
+		_door_timer = 0.25
+		_try_open_nearby_door()
+
+# إذا أراد الحركة ولم يتقدم: يتنحى جانباً لحظة
+func _unstick(delta: float) -> void:
+	var wanted := Vector3(velocity.x, 0.0, velocity.z)
+	if _unstick_time > 0.0:
+		_unstick_time -= delta
+		velocity.x = _unstick_dir.x
+		velocity.z = _unstick_dir.z
+		return
+	_progress_timer += delta
+	if _progress_timer < 0.8:
+		return
+	_progress_timer = 0.0
+	if wanted.length() > 1.2 and global_position.distance_to(_progress_pos) < 0.25:
+		_stuck_steer = -_stuck_steer
+		_unstick_dir = wanted.cross(Vector3.UP).normalized() * _stuck_steer * wanted.length()
+		_unstick_time = 0.6
+	_progress_pos = global_position
 
 func _avoid_wall_ahead(desired_dir: Vector3) -> Vector3:
 	if desired_dir.length_squared() < 0.01:
@@ -792,6 +806,11 @@ func _pick_new_patrol() -> void:
 		if dd < best_d:
 			best_d = dd
 			best_e = n
+	if GameState.game_mode == GameState.GameMode.DOMINATION and randf() < 0.65:
+		var zone_x: float = [-28.0, 0.0, 28.0][randi() % 3]
+		_patrol_target = Vector3(zone_x + randf_range(-3.0, 3.0), global_position.y, randf_range(-3.0, 3.0))
+		_patrol_timer = 14.0
+		return
 	if best_e != null and randf() < 0.78:
 		# Advance tactically toward enemy squad area with flanking offset
 		_patrol_target = best_e.global_position + Vector3(randf_range(-10.0, 10.0), 0.0, randf_range(-10.0, 10.0))
@@ -799,6 +818,22 @@ func _pick_new_patrol() -> void:
 		# Roam toward town crossroads where firefights break out
 		_patrol_target = Vector3(randf_range(-28.0, 28.0), 0.0, randf_range(-28.0, 28.0))
 	_patrol_target.y = global_position.y
+
+# فقد الهدف: كان موجوداً ثم حُذف أو مات
+func _target_lost() -> bool:
+	if typeof(_cached_target) == TYPE_NIL:
+		return false
+	if not is_instance_valid(_cached_target):
+		return true
+	return "is_dead" in _cached_target and _cached_target.is_dead
+
+func _sees(target: Node3D) -> bool:
+	var now := Time.get_ticks_msec()
+	if target != _los_target or now >= _los_next_ms:
+		_los_target = target
+		_los_next_ms = now + 150
+		_los_value = _has_line_of_sight(target)
+	return _los_value
 
 func _find_nearest_enemy() -> Node3D:
 	var best: Node3D = null
@@ -841,7 +876,8 @@ func _bot_shoot(target: Node3D) -> void:
 	acc = clampf(acc, 0.08, 0.78)
 	if randf() <= acc:
 		var dmg: int = [6, 9, 12][clampi(GameState.difficulty, 0, 2)]
-		if aim_distance > 28.0:
+		dmg = int(roundf(dmg * damage_mult))
+		if aim_distance > 28.0 and fire_range <= 42.0:
 			dmg = maxi(3, int(roundf(float(dmg) * 0.78)))
 		if target.has_method("take_damage"):
 			target.take_damage(dmg, self)
@@ -863,8 +899,11 @@ func take_damage_check(amount: int, attacker: Node = null) -> bool:
 		hp = 0
 		_die(attacker)
 		return true
-	if not is_zombie:
+	if not is_zombie and _seated_vehicle == null:
+		_hit_anim = 0.0
 		_play_anim("HitRecieve")
+		_play_anim("HitReact")
+		_hit_anim = 0.28
 	return false
 
 func _die(attacker: Node = null) -> void:
@@ -873,7 +912,17 @@ func _die(attacker: Node = null) -> void:
 	collision_layer = 0
 	if _seated_vehicle != null:
 		_leave_vehicle_safely()
-	if not is_zombie:
+	_hit_anim = 0.0
+	if _anim_player:
+		_anim_player.speed_scale = 1.0
+	if is_zombie:
+		# لا توجد حركة موت للزومبي: يسقط للخلف
+		if _anim_player:
+			_anim_player.pause()
+		var fall := create_tween().set_parallel(true)
+		fall.tween_property(_model_root, "rotation:x", PI * 0.5, 0.45).set_ease(Tween.EASE_IN)
+		fall.tween_property(_model_root, "position:y", 0.25, 0.45)
+	else:
 		_play_anim("Death")
 	var k_team := "blue"
 	var k_name := "مقاتل"
@@ -904,6 +953,13 @@ func respawn() -> void:
 	_investigate_timer = 0.0
 	_last_seen_timer = 0.0
 	_patrol_pause_timer = 1.0
+	_cached_target = null
+	_los_target = null
+	_has_cover = false
+	_reload_timer = 0.0
+	_shots_in_mag = _mag
+	_unstick_time = 0.0
+	velocity = Vector3.ZERO
 	global_position = spawn_pos + Vector3(randf_range(-2.5, 2.5), 0.2, randf_range(-2.5, 2.5))
 	_pick_new_patrol()
 	_play_anim("Idle_Gun")
