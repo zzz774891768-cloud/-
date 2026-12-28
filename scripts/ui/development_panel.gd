@@ -11,7 +11,7 @@ var _income := 0.0
 func _ready() -> void:
 	layer = 12
 	add_to_group("development_panel")
-	_open_btn = _button(self, "التطوير (U)", toggle)
+	_open_btn = _button(self, "التطوير", toggle)
 	_open_btn.position = Vector2(10, 122)
 	UITheme.style_button(_open_btn, UITheme.BLUE, Color(1, 1, 1, 0.25), 12, 1)
 	_panel = PanelContainer.new()
@@ -83,6 +83,8 @@ func _refresh() -> void:
 	_button(_list, "إغلاق", toggle)
 
 func _process(delta: float) -> void:
+	# الزر يظهر قرب دار البلدية فقط (أو في التجوّل الحر) لتبقى الشاشة نظيفة
+	_open_btn.visible = not get_tree().paused and (GameState.game_mode == GameState.GameMode.FREE_ROAM or _near_city() != null)
 	if get_tree().paused or GameState.is_multiplayer or not GameState.match_active:
 		return
 	_income += delta

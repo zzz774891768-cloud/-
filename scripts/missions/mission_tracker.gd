@@ -9,6 +9,7 @@ var _last_kills := 0
 var _last_heads := 0
 var _last_pos := Vector3.ZERO
 var _drive := 0.0
+var _collapsed: bool = false
 
 func _ready() -> void:
 	layer = 9
@@ -18,7 +19,8 @@ func _ready() -> void:
 	_last_pos = player.global_position
 	_label = UITheme.make_label("", 15, Color.WHITE)
 	_label.position = Vector2(10, 172)
-	_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_label.mouse_filter = Control.MOUSE_FILTER_STOP
+	_label.gui_input.connect(_on_label_input)
 	_label.add_theme_constant_override("outline_size", 5)
 	_label.add_theme_color_override("font_outline_color", Color.BLACK)
 	_label.add_theme_stylebox_override("normal", UITheme.make_panel_style(Color(0.05, 0.07, 0.11, 0.65)))
@@ -37,6 +39,13 @@ func _evaluate_now() -> void:
 	_timer = 0.0
 	_process(0.0)
 	Progress.flush()
+
+# لمسة تطوي نص المهمة أو تفتحه
+func _on_label_input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch and event.pressed:
+		_collapsed = not _collapsed
+		_timer = 0.0
+		_label.reset_size.call_deferred()
 
 func add_airdrop() -> void:
 	if Missions.current()["type"] == "airdrop":
@@ -89,4 +98,7 @@ func _process(delta: float) -> void:
 		return
 	if count != Progress.mission_count():
 		Progress.set_mission_count(count)
-	_label.text = "المهمة %d: %s\n%d / %d  —  المكافأة $%d" % [Progress.mission_index() + 1, m["text"], count, goal, m["reward"]]
+	if _collapsed:
+		_label.text = "المهمة %d/%d  ▸" % [count, goal]
+	else:
+		_label.text = "المهمة %d: %s\n%d / %d  —  المكافأة $%d" % [Progress.mission_index() + 1, m["text"], count, goal, m["reward"]]

@@ -11,6 +11,7 @@ const TIPS := [
 var _root: ColorRect
 var _tip: Label
 var _busy := false
+var last_load_ms: int = 0
 
 func _ready() -> void:
 	layer = 100
@@ -40,9 +41,12 @@ func go(path: String) -> void:
 	for i in range(3):
 		await get_tree().process_frame
 	get_tree().paused = false
+	var started: int = Time.get_ticks_msec()
 	get_tree().change_scene_to_file(path)
 	for i in range(4):
 		await get_tree().process_frame
+	if path.contains("game_world"):
+		last_load_ms = Time.get_ticks_msec() - started
 	var tw := create_tween()
 	tw.tween_property(_root, "modulate:a", 0.0, 0.35)
 	await tw.finished

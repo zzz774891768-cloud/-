@@ -165,6 +165,13 @@ func _option(parent: Node, text: String, key: String, count: int) -> void:
 
 func _page_play() -> void:
 	_title("اختر الطور")
+	var quality_names: Array = ["منخفضة (للأجهزة القديمة)", "متوسطة", "عالية"]
+	_button(_page, "الرسوميات: " + str(quality_names[clampi(GameState.graphics_quality, 0, 2)]), UITheme.SLATE, func():
+		GameState.graphics_quality = (GameState.graphics_quality + 1) % 3
+		GameState.save_settings()
+		_show(_current))
+	if Loader.last_load_ms > 0:
+		_note("زمن آخر تحميل للخريطة: %.1f ثانية" % (Loader.last_load_ms / 1000.0))
 	var modes := _grid()
 	var about := ""
 	for m in MODES:
@@ -309,4 +316,7 @@ func _button(parent: Node, text: String, color: Color, action: Callable) -> Butt
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		# الرجوع يعيد إلى صفحة اللعب
 		visible = true
+		if _page != null:
+			_show(_page_play)

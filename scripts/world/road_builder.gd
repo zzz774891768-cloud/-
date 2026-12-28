@@ -51,21 +51,14 @@ const ROADS := [
 	[1, 60.0, -374.0, -206.0, 6.0],
 ]
 
-var _tools: Dictionary = {}
+var _batch: StaticBatch = null
 
 func _ready() -> void:
+	_batch = StaticBatch.new(self)
+	_batch.CHUNK_OVERRIDE = 1.0 # كل الشوارع بأمر رسم واحد
 	for r in ROADS:
 		_road(r[0], r[1], r[2], r[3], r[4])
-	for key in _tools:
-		var mi := MeshInstance3D.new()
-		mi.mesh = (_tools[key][0] as SurfaceTool).commit()
-		var m := StandardMaterial3D.new()
-		m.albedo_color = _tools[key][1]
-		m.roughness = 0.95
-		mi.material_override = m
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(mi)
-	_tools.clear()
+	_batch.commit(0.0, false)
 
 # مواضع تقاطع الطريق مع الطرق المتعامدة: [المركز، نصف العرض]
 func _crossings(axis: int, pos: float, from: float, to: float) -> Array:
@@ -119,10 +112,6 @@ func _strip(axis: int, pos: float, a: float, b: float, width: float, top: float,
 		var to := minf(b, from + 50.0)
 		var mid := (from + to) * 0.5
 		var center := Vector3(pos, top - 0.01, mid) if axis == 0 else Vector3(mid, top - 0.01, pos)
-		var bm := BoxMesh.new()
-		bm.size = Vector3(width, 0.02, to - from) if axis == 0 else Vector3(to - from, 0.02, width)
-		var key := "%s:%d:%d" % [color.to_html(), floori(center.x / 160.0), floori(center.z / 160.0)]
-		if not _tools.has(key):
-			_tools[key] = [SurfaceTool.new(), color]
-		(_tools[key][0] as SurfaceTool).append_from(bm, 0, Transform3D(Basis.IDENTITY, center))
+		var size := Vector3(width, 0.02, to - from) if axis == 0 else Vector3(to - from, 0.02, width)
+		_batch.box(Transform3D.IDENTITY, center, size, color, false)
 		from = to

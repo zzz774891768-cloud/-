@@ -710,6 +710,7 @@ func _physics_process(delta: float) -> void:
 	_thinking = false
 	_unstick(delta)
 	_smooth_velocity(delta, target == null)
+	_brain.finalize(delta)
 	if not is_zombie:
 		_update_locomotion(delta, target != null or _last_seen_timer > 0.0)
 	move_and_slide()

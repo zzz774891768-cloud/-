@@ -121,24 +121,11 @@ func _limb(parts: Array, from: Vector3, to: Vector3, start_radius: float, end_ra
 
 # يدمج الأجزاء ذات اللون الواحد في مجسم واحد
 func _bake(parent: Node3D, parts: Array) -> void:
-	var tools: Dictionary = {}
+	var batch := StaticBatch.new(parent)
+	batch.CHUNK_OVERRIDE = 1.0
 	for part in parts:
-		var color: Color = part[2]
-		if not tools.has(color):
-			tools[color] = SurfaceTool.new()
-		var st: SurfaceTool = tools[color]
-		var mesh: Mesh = part[0]
+		var mesh: PrimitiveMesh = part[0]
 		var placement: Transform3D = part[1]
-		st.append_from(mesh, 0, placement)
-	for color in tools:
-		var st: SurfaceTool = tools[color]
-		var instance := MeshInstance3D.new()
-		instance.mesh = st.commit()
-		if not _materials.has(color):
-			var material := StandardMaterial3D.new()
-			material.albedo_color = color
-			material.roughness = 0.85
-			_materials[color] = material
-		instance.material_override = _materials[color]
-		instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		parent.add_child(instance)
+		var color: Color = part[2]
+		batch._append(mesh.get_mesh_arrays(), placement, color, null, 0.0, Vector2.ONE)
+	batch.commit(0.0, false)

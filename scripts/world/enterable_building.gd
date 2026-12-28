@@ -70,6 +70,7 @@ func _ready() -> void:
 		_box(Vector3(6.8 * s, roof + 0.5, 0), Vector3(0.4, 1.0, 13.2), trim, true)
 	_exterior(roof, trim)
 	_decorate_outside(roof)
+	_add_spots()
 	_commit()
 
 # واجهة واحدة: جدار سفلي وعتب علوي ودعامات، والفراغ بينها نوافذ
@@ -229,6 +230,24 @@ func _table(p: Vector3, color: Color) -> void:
 
 func _shape_mesh(mesh: PrimitiveMesh, pos: Vector3, color: Color) -> void:
 	_b._append(mesh.get_mesh_arrays(), Transform3D(Basis.IDENTITY, pos), color, null, 0.0, Vector2.ONE)
+
+# علامات يقف عندها الناس (الوجه نحو باب المبنى)
+func _add_spots() -> void:
+	var spots: Array = []
+	match kind:
+		Kind.CAFE:
+			spots = [[Vector3(3.6, 0.02, -6.15), "vendor", PI], [Vector3(1.4, 0.02, -2.9), "casual", 0.0]]
+		Kind.RESTAURANT:
+			spots = [[Vector3(2.2, 0.02, -5.4), "vendor", PI], [Vector3(2.6, 0.02, 0.4), "thobe", 0.0]]
+		Kind.SHOP:
+			spots = [[Vector3(1.4, 0.02, -4.4), "vendor", PI], [Vector3(2.6, 0.02, 0.4), "abaya", 0.0]]
+	for info in spots:
+		var spot := Node3D.new()
+		spot.position = info[0]
+		spot.rotation.y = info[2]
+		spot.set_meta("type", info[1])
+		spot.add_to_group("person_spot")
+		add_child(spot)
 
 func _collider(pos: Vector3, size: Vector3) -> CollisionShape3D:
 	var cs := CollisionShape3D.new()

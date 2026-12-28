@@ -38,6 +38,12 @@ func _ready() -> void:
 	sign_label.pixel_size = 0.014
 	add_child(sign_label)
 	rebuild()
+	var market := Market.new()
+	market.position = Vector3(11.0, 0.0, -10.0)
+	add_child(market)
+	var park := Park.new()
+	park.position = Vector3(-13.0, 0.0, -13.0)
+	add_child(park)
 
 # دار البلدية: قاعة مفتوحة بمدخل عريض ذي أعمدة
 func _build_hall() -> void:
@@ -79,7 +85,7 @@ func rebuild() -> void:
 		_box(_growth, Vector3(-13, 0.4, 13), Vector3(7, 0.8, 7), Color(0.75, 0.73, 0.68), true)
 		_box(_growth, Vector3(-13, 0.85, 13), Vector3(6, 0.1, 6), Color(0.25, 0.6, 0.9), false)
 		_box(_growth, Vector3(-13, 2.0, 13), Vector3(0.6, 2.4, 0.6), Color(0.85, 0.83, 0.78), false)
-		for p in [Vector3(-13, 0, -13), Vector3(13, 0, -13)]:
+		for p in []:
 			_model("res://assets/models/props/palm_tree.glb", p, 6.5)
 	if lv >= 3:
 		_model("res://assets/models/apoc/water_tower.glb", Vector3(-86, 0, -14), 16.0)
@@ -97,8 +103,21 @@ func rebuild() -> void:
 func _process(_delta: float) -> void:
 	if _pending.is_empty():
 		return
+	var cam := get_viewport().get_camera_3d()
+	if cam == null or cam.global_position.distance_to(global_position) > 270.0:
+		return
 	var next: Array = _pending.pop_front()
 	_building(next[0], next[1], next[2])
+
+# مواقع كل المباني حتى قبل إنشائها (للخريطة)
+func footprints() -> Array[Vector3]:
+	var out: Array[Vector3] = []
+	var slots := _slots()
+	var counts := [12, 18, 24, 32]
+	for i in range(int(counts[Progress.city_level(city_id)])):
+		var slot: Vector2 = slots[i]
+		out.append(global_position + Vector3(slot.x, 0.0, slot.y))
+	return out
 
 # 36 قطعة أرض مرتبة من الأقرب إلى المركز
 func _slots() -> Array:
@@ -140,6 +159,8 @@ func _build_grid(count: int, lv: int) -> void:
 	var slots := _slots()
 	for i in range(count):
 		_block_area(slots[i], Vector2(7.6, 7.6))
+	_block_area(Vector2(11.0, -12.3), Vector2(1.0, 4.2))
+	_block_area(Vector2(-13.0, -13.0), Vector2(1.0, 1.0))
 	_block_area(Vector2(HALL_OFFSET.x, HALL_OFFSET.z + 2), Vector2(5.0, 3.6))
 	if lv >= 2:
 		_block_area(Vector2(-13, 13), Vector2(4.0, 4.0))

@@ -15,6 +15,8 @@ var _calm := 0.0
 var _heal := 0.0
 var _grenade_cd := 8.0
 var _last_hp := 0
+var _push: Vector2 = Vector2.ZERO
+var _push_timer: float = 0.0
 
 func _ready() -> void:
 	bot = get_parent() as BotAI
@@ -42,6 +44,23 @@ func think(delta: float, target: Node3D, speed: float) -> void:
 		_dodge -= delta
 		bot.velocity.x = _dodge_dir.x * speed * 0.9
 		bot.velocity.z = _dodge_dir.z * speed * 0.9
+
+# تباعد بين الروبوتات حتى لا تتراكم (التنعيم وفك التعليق في bot_ai.gd)
+func finalize(delta: float) -> void:
+	_push_timer -= delta
+	if _push_timer <= 0.0:
+		_push_timer = 0.2
+		_push = Vector2.ZERO
+		for node in get_tree().get_nodes_in_group("bots"):
+			var mate := node as Node3D
+			if mate == null or mate == bot:
+				continue
+			var away := Vector2(bot.global_position.x - mate.global_position.x, bot.global_position.z - mate.global_position.z)
+			var gap: float = away.length()
+			if gap > 0.01 and gap < 1.1:
+				_push += away / gap * (1.1 - gap) * 2.5
+	bot.velocity.x += _push.x
+	bot.velocity.z += _push.y
 
 func _on_hurt(target: Node3D) -> void:
 	_calm = 0.0

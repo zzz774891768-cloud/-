@@ -46,6 +46,11 @@ func _ready() -> void:
 	_setup_multiplayer_hooks()
 	if GameState.is_multiplayer:
 		_setup_multiplayer_extras.call_deferred()
+	elif GameState.civilians_enabled and GameState.game_mode != GameState.GameMode.ZOMBIE:
+		var people := CrowdSpots.new()
+		people.player = _player
+		add_child(people)
+		add_child(Traffic.new())
 
 func _init_materials() -> void:
 	if GameState.selected_map == 1:
@@ -112,14 +117,14 @@ func _setup_environment() -> void:
 			sky_mat.ground_horizon_color = Color(0.82, 0.74, 0.58)
 			sky_mat.ground_bottom_color = Color(0.48, 0.39, 0.28)
 			env.ambient_light_color = Color(0.88, 0.86, 0.82)
-			env.ambient_light_energy = 0.46
+			env.ambient_light_energy = 0.40
 			env.fog_light_color = Color(0.82, 0.85, 0.88)
 			env.fog_density = 0.0011
 			sun.rotation_degrees = Vector3(-46, -34, 0)
 			sun.light_color = Color(1.0, 0.97, 0.90)
-			sun.light_energy = 1.22
+			sun.light_energy = 1.02
 			env.adjustment_enabled = true
-			env.adjustment_contrast = 1.14
+			env.adjustment_contrast = 1.06
 			env.adjustment_saturation = 1.10
 
 	if GameState.graphics_quality >= 1:

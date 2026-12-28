@@ -240,8 +240,10 @@ func _draw_map() -> void:
 		var c: Vector2 = Vector2(r[1], mid) if north_south else Vector2(mid, r[1])
 		var s: Vector2 = Vector2(r[4], length) if north_south else Vector2(length, r[4])
 		_world_rect(c, s, Color(0.2, 0.21, 0.24))
-	for n in get_tree().get_nodes_in_group("enterable"):
-		_world_rect(_flat((n as Node3D).global_position), Vector2(14, 14), Color(0.86, 0.80, 0.68))
+	for hall_node in get_tree().get_nodes_in_group("city_hall"):
+		var owner_city := hall_node.get_meta("city") as City
+		for at in owner_city.footprints():
+			_world_rect(_flat(at), Vector2(14, 14), Color(0.86, 0.80, 0.68))
 	_text(_to_screen(Vector2(0, -30)), "وسط البلدة", 18, Color.WHITE)
 	for hall in get_tree().get_nodes_in_group("city_hall"):
 		var p := _to_screen(_flat((hall as Node3D).global_position))
