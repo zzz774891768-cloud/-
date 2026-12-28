@@ -20,6 +20,8 @@ var is_sprinting: bool = false
 var is_firing: bool = false
 var is_reloading: bool = false
 var weapon_idx: int = 0
+var character_id: int = -1
+var _model_path: String = ""
 var grounded: bool = true
 var seated_vehicle_id: int = -1
 var seat_index: int = -1
@@ -30,6 +32,9 @@ var _team_dot_mat: StandardMaterial3D = null
 var seated: bool = false
 var _model: Node3D = null
 var _shape: CollisionShape3D = null
+var _weapon_attachment: BoneAttachment3D = null
+var _weapon_holder: Node3D = null
+var _applied_weapon_idx: int = -1
 
 func _ready() -> void:
 	add_to_group("remote_players")
@@ -47,22 +52,7 @@ func _ready() -> void:
 	add_child(col)
 	_shape = col
 
-	var mpath := _pick_team_model(team)
-	if ResourceLoader.exists(mpath):
-		var sc: PackedScene = load(mpath)
-		if sc:
-			var inst := sc.instantiate() as Node3D
-			if inst:
-				ModelUtils.fit_to_height(inst, 1.82, true)
-				inst.rotation_degrees = Vector3(0, 180, 0)
-				add_child(inst)
-				_model = inst
-				_anim_player = _find_anim_player(inst)
-				if _anim_player:
-					for n in _anim_player.get_animation_list():
-						if n.to_lower().contains("idle_gun"):
-							_anim_player.play(n)
-							break
+	_set_character_model(_pick_team_model(team))
 
 	var dot := MeshInstance3D.new()
 	var sph := SphereMesh.new()
@@ -90,6 +80,38 @@ func _pick_team_model(t: String) -> String:
 		"blue": return "res://assets/models/characters/swat.glb"
 		"green": return "res://assets/models/characters/soldier.glb"
 		_: return "res://assets/models/characters/soldier.glb"
+
+func _set_character_model(path: String) -> void:
+	if path.is_empty() or path == _model_path:
+		return
+	if _model != null and is_instance_valid(_model):
+		remove_child(_model)
+		_model.queue_free()
+	_model = null
+	_anim_player = null
+	_model_path = path
+	if not ResourceLoader.exists(path):
+		return
+	var packed := load(path) as PackedScene
+	if packed == null:
+		return
+	var instance := packed.instantiate() as Node3D
+	if instance == null:
+		return
+	ModelUtils.fit_to_height(instance, 1.82, true)
+	instance.rotation_degrees = Vector3(0, 180, 0)
+	add_child(instance)
+	_model = instance
+	_weapon_attachment = null
+	_weapon_holder = null
+	_applied_weapon_idx = -1
+	_anim_player = _find_anim_player(instance)
+	_rebuild_remote_weapon()
+	if _anim_player:
+		for animation_name in _anim_player.get_animation_list():
+			if animation_name.to_lower().contains("idle_gun"):
+				_anim_player.play(animation_name)
+				break
 
 func _find_anim_player(node: Node) -> AnimationPlayer:
 	if node is AnimationPlayer:
@@ -120,7 +142,14 @@ func apply_network_snapshot(snapshot: Dictionary) -> void:
 	is_sprinting = bool(snapshot.get("sprinting", false))
 	is_firing = bool(snapshot.get("firing", false))
 	is_reloading = bool(snapshot.get("reloading", false))
-	weapon_idx = int(snapshot.get("weapon", weapon_idx))
+	weapon_idx = clampi(int(snapshot.get("weapon", weapon_idx)), 0, WeaponData.WEAPONS.size() - 1)
+	if snapshot.has("character_id") and int(snapshot.get("character_id", -1)) >= 0:
+		var incoming_character := clampi(int(snapshot.get("character_id", 0)), 0, CharacterData.CHARACTERS.size() - 1)
+		if incoming_character != character_id:
+			character_id = incoming_character
+			_set_character_model(CharacterData.model_path(character_id))
+	elif character_id < 0:
+		_set_character_model(_pick_team_model(team))
 	grounded = bool(snapshot.get("grounded", true))
 	seated_vehicle_id = int(snapshot.get("vehicle_id", -1))
 	seat_index = int(snapshot.get("seat", -1))
@@ -136,7 +165,79 @@ func apply_network_snapshot(snapshot: Dictionary) -> void:
 		_label.modulate = col
 	if _shape:
 		_shape.disabled = seated or is_dead
+	if _applied_weapon_idx != weapon_idx or _weapon_holder == null or not is_instance_valid(_weapon_holder):
+		_rebuild_remote_weapon()
 	_update_remote_animation()
+
+func _find_skeleton(node: Node) -> Skeleton3D:
+	if node is Skeleton3D:
+		return node as Skeleton3D
+	for child in node.get_children():
+		var found := _find_skeleton(child)
+		if found != null:
+			return found
+	return null
+
+func _rebuild_remote_weapon() -> void:
+	if _weapon_attachment != null and is_instance_valid(_weapon_attachment):
+		_weapon_attachment.queue_free()
+	elif _weapon_holder != null and is_instance_valid(_weapon_holder):
+		# في نماذج GLB التي لا تملك عظمة يد، يكون السلاح ابناً مباشراً للمجسم.
+		# احذف السلاح السابق عند التبديل حتى لا تتراكم أسلحة مخفية فوق بعضها.
+		_weapon_holder.queue_free()
+	_weapon_attachment = null
+	_weapon_holder = null
+	_applied_weapon_idx = weapon_idx
+	if _model == null or not is_instance_valid(_model) or weapon_idx < 0 or weapon_idx >= WeaponData.WEAPONS.size():
+		return
+	var weapon_info: Dictionary = WeaponData.WEAPONS[weapon_idx]
+	var path := str(weapon_info.get("model", ""))
+	if path.is_empty() or not ResourceLoader.exists(path):
+		return
+	var packed := ModelUtils.load_scene(path)
+	if packed == null:
+		return
+	var gun := packed.instantiate() as Node3D
+	if gun == null:
+		return
+	var box := ModelUtils.compute_local_aabb(gun)
+	var desired_len := float(weapon_info.get("desired_len", 0.62))
+	var size := desired_len / maxf(0.001, box.size.x)
+	var skeleton := _find_skeleton(_model)
+	if skeleton == null:
+		_model.add_child(gun)
+		gun.position = Vector3(0.28, 1.18, -0.22)
+		gun.rotation_degrees = Vector3(0, 90, 0)
+		gun.scale = Vector3.ONE * size
+		_weapon_holder = gun
+		push_warning("لم يُعثر على Skeleton3D للشخصية البعيدة؛ استُخدم موضع حمل احتياطي للسلاح.")
+		return
+	var bone := -1
+	for bone_name in ["Wrist.R", "Wrist_R", "Hand.R", "Hand_R", "LowerArm.R", "LowerArm_R"]:
+		bone = skeleton.find_bone(str(bone_name))
+		if bone >= 0:
+			break
+	if bone < 0:
+		_model.add_child(gun)
+		gun.position = Vector3(0.28, 1.18, -0.22)
+		gun.rotation_degrees = Vector3(0, 90, 0)
+		gun.scale = Vector3.ONE * size
+		_weapon_holder = gun
+		push_warning("لم تُعثر عظمة يد متوافقة للشخصية البعيدة؛ استُخدم موضع حمل احتياطي للسلاح.")
+		return
+	# اختَر تحويل القبضة وفق المجسم الفعلي، لا لون الفريق؛ قد يختار لاعب أزرق شخصية الجندي.
+	var character_model := "swat" if character_id == 1 else "soldier"
+	var holder := Node3D.new()
+	holder.name = "RemoteWeapon_%d" % weapon_idx
+	holder.transform = ModelUtils.normalized_scaled_transform(BotClass.grip(character_model), size)
+	var attachment := BoneAttachment3D.new()
+	attachment.name = "RemoteWeaponAttachment"
+	attachment.bone_name = skeleton.get_bone_name(bone)
+	skeleton.add_child(attachment)
+	attachment.add_child(holder)
+	holder.add_child(gun)
+	_weapon_attachment = attachment
+	_weapon_holder = holder
 
 func _find_animation(fragment: String) -> String:
 	if _anim_player == null:

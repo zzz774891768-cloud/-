@@ -201,6 +201,21 @@ func _process(delta: float) -> void:
 			if GameState.is_multiplayer and multiplayer.is_server() and net_id >= 0:
 				NetworkManager.broadcast_pickup_state(net_id, true, kind, -1, 0.0)
 
+func get_late_join_state() -> Dictionary:
+	return {"id": net_id, "kind": kind, "active": _active, "respawn_remaining": maxf(0.0, _respawn_timer)}
+
+func apply_late_join_state(active: bool, respawn_remaining: float) -> void:
+	if active:
+		_active = true
+		_respawn_timer = 0.0
+		monitoring = true
+		if _visual:
+			_visual.visible = true
+		if _ring:
+			_ring.visible = true
+	else:
+		_hide_pickup(clampf(respawn_remaining, 0.0, respawn_delay + 5.0))
+
 func is_network_active() -> bool:
 	return _active
 

@@ -35,6 +35,15 @@ static func _accumulate_aabb(node: Node, parent_xform: Transform3D, state: Dicti
 	for ch in node.get_children():
 		_accumulate_aabb(ch, cur_xform, state)
 
+## يحافظ على اتجاه وموقع القبضة، ويزيل المقياس الصغير المضمّن في بيانات التحويل.
+## بعض قبضات GLB مخزنة بمقياس 0.01؛ ضربها في مقياس السلاح مرة أخرى يخفي المجسم.
+static func normalized_scaled_transform(source: Transform3D, uniform_scale: float) -> Transform3D:
+	var bx := source.basis.x.normalized() if source.basis.x.length_squared() > 0.000001 else Vector3.RIGHT
+	var by := source.basis.y.normalized() if source.basis.y.length_squared() > 0.000001 else Vector3.UP
+	var bz := source.basis.z.normalized() if source.basis.z.length_squared() > 0.000001 else Vector3.BACK
+	var safe_scale := clampf(uniform_scale, 0.0001, 100.0)
+	return Transform3D(Basis(bx * safe_scale, by * safe_scale, bz * safe_scale), source.origin)
+
 static var _scenes: Dictionary = {}
 
 ## تحميل المشهد مرة واحدة والاحتفاظ به

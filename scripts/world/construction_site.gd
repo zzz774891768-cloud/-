@@ -44,6 +44,8 @@ var _next_door_id: int = 800
 var _active_plot_idx: int = -1
 var _build_timer: float = 0.0
 var _door_registry: Dictionary = {}
+var _restoring_state: bool = false
+var _forced_next_door_id: int = -1
 
 func setup(origin: Vector3, door_registry: Dictionary) -> void:
 	shop_origin = origin
@@ -62,14 +64,92 @@ func get_plot_states() -> Array:
 	var out: Array = []
 	for i in range(_plots.size()):
 		var p: Dictionary = _plots[i]
+		var door_ids: Array[int] = []
+		var door_states: Dictionary = {}
+		var content: Node = p.get("content") as Node
+		if content != null:
+			for door_node in content.find_children("*", "DoorController", true, false):
+				var door := door_node as DoorController
+				if door != null:
+					door_ids.append(door.door_id)
+					door_states[door.door_id] = door.is_open
 		out.append({
 			"id": i,
 			"state": str(p["state"]),
 			"tier": int(p["tier"]),
+			"step_idx": int(p.get("step_idx", 0)),
 			"progress": float(p["step_idx"]) / float(maxi(1, (p["steps"] as Array).size())),
+			"door_ids": door_ids,
+			"door_states": door_states,
 			"pos": p["origin"]
 		})
 	return out
+
+func apply_plot_states(states: Array) -> bool:
+	if states.size() > _plots.size():
+		return false
+	_active_plot_idx = -1
+	_restoring_state = true
+	for raw in states:
+		if not raw is Dictionary:
+			continue
+		var plot_id := int(raw.get("id", -1))
+		if plot_id < 0 or plot_id >= _plots.size():
+			continue
+		var saved_state := str(raw.get("state", "empty"))
+		if saved_state == "empty":
+			continue
+		var p: Dictionary = _plots[plot_id]
+		var tier := clampi(int(raw.get("tier", 0)), 0, TIER_INFO.size() - 1)
+		p["tier"] = tier
+		p["steps"] = _generate_steps_for_tier(tier)
+		var steps: Array = p["steps"]
+		var step_count := clampi(int(raw.get("step_idx", roundi(float(raw.get("progress", 0.0)) * float(steps.size())))), 0, steps.size())
+		var door_ids: Array = raw.get("door_ids", [])
+		var door_cursor := 0
+		p["state"] = "building"
+		p["step_idx"] = 0
+		for step_index in range(step_count):
+			var step: Dictionary = steps[step_index]
+			if str(step.get("type", "")) == "door":
+				if door_cursor < door_ids.size():
+					_forced_next_door_id = int(door_ids[door_cursor])
+					door_cursor += 1
+			_spawn_step_piece(p, step)
+			p["step_idx"] = step_index + 1
+		var complete := saved_state == "done" or step_count >= steps.size()
+		if complete:
+			p["state"] = "done"
+			var done_label: Label3D = p.get("label") as Label3D
+			if done_label:
+				done_label.text = "جاهز! ادخل وتحصن"
+				done_label.modulate = Color(0.38, 1.0, 0.55)
+				done_label.visible = true
+			var done_marker: MeshInstance3D = p.get("marker") as MeshInstance3D
+			if done_marker:
+				done_marker.visible = false
+		else:
+			p["state"] = "building"
+			_active_plot_idx = plot_id
+			p["interval"] = float(TIER_INFO[tier].get("build_interval", 0.7))
+			var progress_label: Label3D = p.get("label") as Label3D
+			if progress_label:
+				progress_label.text = "جاري البناء %d%% (%d/%d)" % [int(roundf(float(step_count) / float(maxi(1, steps.size())) * 100.0)), step_count, steps.size()]
+				progress_label.modulate = Color(1.0, 0.88, 0.28)
+				progress_label.visible = true
+			var progress_marker: MeshInstance3D = p.get("marker") as MeshInstance3D
+			if progress_marker:
+				progress_marker.visible = true
+		_plots[plot_id] = p
+		# استعد حالة فتح أبواب المباني المنشأة أيضاً، وليس معرفاتها فقط.
+		var saved_door_states: Variant = raw.get("door_states", {})
+		if saved_door_states is Dictionary:
+			for door_id_value in saved_door_states.keys():
+				var restored_door := _door_registry.get(int(door_id_value)) as DoorController
+				if restored_door != null:
+					restored_door.set_open(bool(saved_door_states[door_id_value]), false, true, true)
+	_restoring_state = false
+	return true
 
 func get_free_plot_id() -> int:
 	for i in range(_plots.size()):
@@ -390,8 +470,13 @@ func _spawn_step_piece(plot: Dictionary, step: Dictionary) -> void:
 				accent.scale *= Vector3(1.0, 1.0, 1.02)
 	elif stype == "door":
 		var dr := DoorController.new()
-		dr.door_id = _next_door_id
-		_next_door_id += 1
+		if _forced_next_door_id >= 0:
+			dr.door_id = _forced_next_door_id
+			_next_door_id = maxi(_next_door_id, dr.door_id + 1)
+			_forced_next_door_id = -1
+		else:
+			dr.door_id = _next_door_id
+			_next_door_id += 1
 		dr.position = Vector3(-0.92, 0.0, 0.0)
 		dr.rotation_degrees = Vector3(0, float(step.get("rot", 0.0)), 0)
 		piece.add_child(dr)
@@ -422,14 +507,15 @@ func _spawn_step_piece(plot: Dictionary, step: Dictionary) -> void:
 		if ppath != "":
 			_place_glb(piece, ppath, Vector3.ZERO, Vector3(0, float(step.get("rot", 0.0)), 0), float(step.get("fit", 1.5)), true, bool(step.get("solid", true)))
 
-	# Pop-in scale animation
-	piece.scale = Vector3(0.08, 0.08, 0.08)
-	var tw := create_tween()
-	tw.set_trans(Tween.TRANS_BACK)
-	tw.set_ease(Tween.EASE_OUT)
-	tw.tween_property(piece, "scale", Vector3.ONE, 0.28)
-	if piece.is_inside_tree():
-		AudioManager.play_3d("ui_click", piece.global_position, -3.0, randf_range(0.85, 1.15))
+	# أثناء استعادة Snapshot نثبت القطع فوراً دون مؤثرات متراكمة أو صوت متكرر.
+	if not _restoring_state:
+		piece.scale = Vector3(0.08, 0.08, 0.08)
+		var tw := create_tween()
+		tw.set_trans(Tween.TRANS_BACK)
+		tw.set_ease(Tween.EASE_OUT)
+		tw.tween_property(piece, "scale", Vector3.ONE, 0.28)
+		if piece.is_inside_tree():
+			AudioManager.play_3d("ui_click", piece.global_position, -3.0, randf_range(0.85, 1.15))
 
 func _process(delta: float) -> void:
 	# Build step timer

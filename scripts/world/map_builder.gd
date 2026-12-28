@@ -69,7 +69,7 @@ func _ready() -> void:
 	if GameState.is_multiplayer:
 		GameState.match_active = false
 	_match_start_pending = true
-	_team_selection_pending = _requires_team_selection()
+	_team_selection_pending = _requires_team_selection() and not NetworkManager.is_late_joining_client()
 	CrashTrace.mark("بدء تجهيز العالم")
 	_set_loading_status("تهيئة الإضاءة والمواد…")
 	# تشغيل ملف الأداء قبل بناء المجسمات حتى تُخفّض الأجهزة الضعيفة الجودة منذ البداية.
@@ -123,7 +123,8 @@ func _ready() -> void:
 		var people := CrowdSpots.new()
 		people.player = _player
 		add_child(people)
-		add_child(Traffic.new())
+		if not PerfOptimizer.is_low_end():
+			add_child(Traffic.new())
 	world_initialized = true
 	# لا نفتح التحكم هنا: اللعب الفردي قد يحتاج بعد التحميل إلى اختيار الفريق أو إنشاء البوتات.
 	_loading_status = "اكتمل تجهيز العالم. جارٍ إنهاء إعداد المباراة…"
@@ -241,8 +242,11 @@ func _setup_environment() -> void:
 			env.fog_enabled = true
 			env.fog_light_color = Color(0.32, 0.38, 0.46)
 			env.fog_density = 0.011
-	if GameState.graphics_quality == 2:
+	if GameState.graphics_quality == 2 and not PerfOptimizer.is_low_end():
 		env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	if PerfOptimizer.is_low_end():
+		env.fog_enabled = false
+		sun.shadow_enabled = false
 
 	var we := WorldEnvironment.new()
 	we.environment = env
@@ -1156,7 +1160,7 @@ func _spawn_player_and_hud() -> void:
 		_hud.bind_player(_player)
 
 func _spawn_zombie_wave(wave_num: int) -> void:
-	var count := mini(4 + wave_num, 12) if (PerfOptimizer.is_low_end() or GameState.is_multiplayer) else mini(4 + wave_num * 2, 20)
+	var count := mini(3 + wave_num, 8) if PerfOptimizer.is_low_end() else (mini(4 + wave_num, 12) if GameState.is_multiplayer else mini(4 + wave_num * 2, 20))
 	GameState.zombie_alive = count
 	GameState.objective_changed.emit("موجة الزومبي %d — متبقٍ: %d" % [wave_num, count])
 	# ننتظر حتى تُسجَّل أجسام العالم في الفيزياء قبل فحص المكان
@@ -1311,7 +1315,7 @@ func _spawn_ai_fighters() -> void:
 		return
 	var active := GameState.get_active_teams()
 	var q := clampi(GameState.graphics_quality, 0, 2)
-	var per_team: int = 2 if (GameState.is_multiplayer or PerfOptimizer.is_low_end()) else ([3, 4, 5][q] if active.size() == 2 else [2, 3, 3][q])
+	var per_team: int = 1 if PerfOptimizer.is_low_end() else (2 if GameState.is_multiplayer else ([3, 4, 5][q] if active.size() == 2 else [2, 3, 3][q]))
 	var spawned := 0
 	var total_to_spawn := 0
 	for team_name in active:
@@ -1378,8 +1382,205 @@ func _setup_multiplayer_extras() -> void:
 	add_child(net)
 	if _team_selection_pending:
 		_show_team_picker()
+	elif NetworkManager.is_late_joining_client():
+		_report_late_join_world_ready()
 	else:
 		_report_multiplayer_world_ready()
+
+func _report_late_join_world_ready() -> void:
+	if not NetworkManager.is_late_joining_client() or _player == null or not is_inside_tree():
+		return
+	_match_start_pending = true
+	_set_local_player_controls(false)
+	Loader.begin_task("اكتمل تحميل الخريطة. جارٍ استلام اللاعبين والمركبات وحالة المباراة الحالية…")
+	NetworkManager.notify_local_late_join_world_ready(_player.get_network_snapshot())
+
+func build_late_join_snapshot() -> Dictionary:
+	if not GameState.is_multiplayer or not multiplayer.is_server() or not GameState.match_active or _player == null:
+		return {}
+	var players: Array = []
+	players.append({"peer_id": NetworkManager.get_my_peer_id(), "snapshot": _player.get_network_snapshot()})
+	for peer_value in NetworkManager._peer_latest_snapshots.keys():
+		var peer_id := int(peer_value)
+		var player_state: Dictionary = NetworkManager.get_peer_snapshot(peer_id)
+		if not player_state.is_empty():
+			players.append({"peer_id": peer_id, "snapshot": player_state})
+	var bots: Array = []
+	for node in get_tree().get_nodes_in_group("bots"):
+		var bot := node as BotAI
+		if bot != null and bot.net_id >= 0:
+			bots.append(bot.get_network_snapshot())
+	var vehicles: Array = []
+	for node in get_tree().get_nodes_in_group("vehicles"):
+		var vehicle := node as VehicleController
+		if vehicle != null:
+			var vehicle_id := int(vehicle.get_meta("net_id", -1))
+			if vehicle_id >= 0:
+				vehicles.append({"id": vehicle_id, "pos": vehicle.global_position, "yaw": vehicle.rotation.y, "speed": vehicle.current_speed, "hp": vehicle.hp, "destroyed": vehicle.is_destroyed})
+	var civilians: Array = []
+	for node in get_tree().get_nodes_in_group("civilians"):
+		var civilian := node as Civilian
+		if civilian != null and civilian.has_method("get_network_snapshot"):
+			civilians.append(civilian.get_network_snapshot())
+	var pickups: Array = []
+	for node in get_tree().get_nodes_in_group("pickups"):
+		var pickup := node as PickupItem
+		if pickup != null and pickup.net_id >= 0:
+			pickups.append(pickup.get_late_join_state())
+	var doors: Array = []
+	for door_value in _doors.keys():
+		var door := _doors[door_value] as DoorController
+		if door != null and is_instance_valid(door):
+			doors.append({"id": int(door_value), "open": door.is_open})
+	var seats: Array = []
+	for peer_value in NetworkManager._peer_vehicle_seats.keys():
+		var peer_id := int(peer_value)
+		var seat_info: Vector2i = NetworkManager._peer_vehicle_seats[peer_value]
+		seats.append({"peer_id": peer_id, "vehicle_id": seat_info.x, "seat": seat_info.y})
+	if _player.current_vehicle != null and is_instance_valid(_player.current_vehicle):
+		seats.append({"peer_id": NetworkManager.get_my_peer_id(), "vehicle_id": int(_player.current_vehicle.get_meta("net_id", -1)), "seat": _player.current_seat})
+	var zones: Array = []
+	for i in range(_dom_zones.size()):
+		zones.append({"id": i, "team": str(_dom_zones[i].get("team", "neutral"))})
+	var match_state := {
+		"active": true, "time_left": GameState.time_left, "scores": GameState.team_scores.duplicate(true),
+		"winner": GameState.last_winner, "bomb_state": GameState.bomb_state, "bomb_team": GameState.bomb_team,
+		"bomb_time_left": GameState.bomb_time_left, "zombies_killed": GameState.zombies_killed,
+		"zombie_wave": GameState.zombie_wave, "zombie_alive": GameState.zombie_alive, "zones": zones, "_entities_snapshot": true
+	}
+	var construction_states: Array = []
+	if _construction != null and is_instance_valid(_construction) and _construction.has_method("get_plot_states"):
+		construction_states = _construction.call("get_plot_states")
+	var grenades: Array = []
+	for node in get_tree().get_nodes_in_group("lan_grenades"):
+		var grenade := node as LanGrenade
+		if grenade != null and grenade.authoritative and not grenade.exploded and grenade.grenade_id > 0:
+			grenades.append(grenade.get_late_join_state())
+	var smoke_clouds: Array = []
+	for node in get_tree().get_nodes_in_group("lan_smoke_clouds"):
+		var cloud := node as LanSmokeCloud
+		if cloud != null and is_instance_valid(cloud):
+			var smoke_state := cloud.get_late_join_state()
+			if float(smoke_state.get("remaining", 0.0)) > 0.1:
+				smoke_clouds.append(smoke_state)
+	return {"players": players, "bots": bots, "vehicles": vehicles, "civilians": civilians, "match_state": match_state, "pickups": pickups, "doors": doors, "seats": seats, "construction": construction_states, "grenades": grenades, "smoke": smoke_clouds}
+
+func apply_late_join_snapshot(payload: Dictionary) -> bool:
+	if not GameState.is_multiplayer or multiplayer.is_server() or _player == null:
+		return false
+	var players: Variant = payload.get("players", [])
+	var bots: Variant = payload.get("bots", [])
+	var vehicles: Variant = payload.get("vehicles", [])
+	var civilians: Variant = payload.get("civilians", [])
+	var pickups: Variant = payload.get("pickups", [])
+	var doors: Variant = payload.get("doors", [])
+	var seats: Variant = payload.get("seats", [])
+	var construction: Variant = payload.get("construction", [])
+	var grenades: Variant = payload.get("grenades", [])
+	var smoke: Variant = payload.get("smoke", [])
+	var match_state: Variant = payload.get("match_state", {})
+	if not (players is Array) or not (bots is Array) or not (vehicles is Array) or not (civilians is Array) or not (pickups is Array) or not (doors is Array) or not (seats is Array) or not (construction is Array) or not (grenades is Array) or not (smoke is Array) or not (match_state is Dictionary):
+		return false
+	if players.is_empty() or players.size() > 12 or bots.size() > 32 or vehicles.size() > 24 or civilians.size() > 16 or pickups.size() > 512 or doors.size() > 256 or seats.size() > 12 or grenades.size() > 12 or smoke.size() > 12:
+		return false
+	if not bool(match_state.get("active", false)):
+		return false
+	var local_player_state_found := false
+	for entry_value in players:
+		if not (entry_value is Dictionary):
+			continue
+		var entry: Dictionary = entry_value
+		var snapshot_value: Variant = entry.get("snapshot", {})
+		if not (snapshot_value is Dictionary):
+			continue
+		var peer_id := int(entry.get("peer_id", -1))
+		var player_state: Dictionary = snapshot_value
+		if peer_id <= 0:
+			continue
+		if peer_id == NetworkManager.get_my_peer_id():
+			local_player_state_found = true
+			var p: Variant = player_state.get("pos", _player.global_position)
+			if typeof(p) == TYPE_VECTOR3:
+				_player.global_position = p
+			_player.velocity = player_state.get("velocity", Vector3.ZERO) if typeof(player_state.get("velocity", Vector3.ZERO)) == TYPE_VECTOR3 else Vector3.ZERO
+			_player.rotation.y = float(player_state.get("yaw", _player.rotation.y))
+			_player.hp = clampi(int(player_state.get("hp", _player.hp)), 0, _player.max_hp)
+			_player.armor = clampi(int(player_state.get("armor", _player.armor)), 0, 100)
+			_player.weapon_idx = clampi(int(player_state.get("weapon", _player.weapon_idx)), 0, WeaponData.WEAPONS.size() - 1)
+		else:
+			_on_peer_snapshot_net(peer_id, player_state)
+	if not local_player_state_found:
+		return false
+	_on_authoritative_world_state(bots, vehicles, civilians, match_state)
+	for raw_grenade_value in grenades:
+		if not (raw_grenade_value is Dictionary):
+			continue
+		var grenade_state: Dictionary = raw_grenade_value
+		var grenade_pos: Variant = grenade_state.get("pos", Vector3.ZERO)
+		var grenade_velocity: Variant = grenade_state.get("velocity", Vector3.ZERO)
+		if typeof(grenade_pos) != TYPE_VECTOR3 or typeof(grenade_velocity) != TYPE_VECTOR3:
+			continue
+		_on_grenade_spawn_net(int(grenade_state.get("id", -1)), int(grenade_state.get("owner", 0)), grenade_pos, grenade_velocity)
+	for old_cloud in get_tree().get_nodes_in_group("lan_smoke_clouds"):
+		if is_instance_valid(old_cloud):
+			old_cloud.queue_free()
+	for raw_smoke_value in smoke:
+		if not (raw_smoke_value is Dictionary):
+			continue
+		var smoke_state: Dictionary = raw_smoke_value
+		var smoke_pos: Variant = smoke_state.get("pos", Vector3.ZERO)
+		var remaining := float(smoke_state.get("remaining", 0.0))
+		if typeof(smoke_pos) != TYPE_VECTOR3 or remaining <= 0.1 or _smoke_script == null:
+			continue
+		var cloud := _smoke_script.new() as LanSmokeCloud
+		if cloud == null:
+			continue
+		cloud.owner_peer_id = int(smoke_state.get("owner", 0))
+		cloud.position = smoke_pos
+		cloud.restore_late_join_life(remaining)
+		add_child(cloud)
+	for raw_pickup in pickups:
+		if not raw_pickup is Dictionary:
+			continue
+		var pickup_id := int(raw_pickup.get("id", -1))
+		for node in get_tree().get_nodes_in_group("pickups"):
+			var pickup := node as PickupItem
+			if pickup != null and pickup.net_id == pickup_id:
+				pickup.kind = str(raw_pickup.get("kind", pickup.kind))
+				pickup.apply_late_join_state(bool(raw_pickup.get("active", true)), float(raw_pickup.get("respawn_remaining", 0.0)))
+				break
+	if _construction != null and is_instance_valid(_construction) and _construction.has_method("apply_plot_states"):
+		if not bool(_construction.call("apply_plot_states", construction)):
+			return false
+	for raw_door in doors:
+		if not raw_door is Dictionary:
+			continue
+		var door_id := int(raw_door.get("id", -1))
+		if _doors.has(door_id):
+			var door := _doors[door_id] as DoorController
+			if door != null:
+				door.set_open(bool(raw_door.get("open", false)), false, true, true)
+	var vehicle_net := get_tree().get_first_node_in_group("vehicle_net")
+	if vehicle_net != null and vehicle_net.has_method("apply_late_join_seats"):
+		if not bool(vehicle_net.call("apply_late_join_seats", seats)):
+			return false
+	GameState.apply_authoritative_network_state(match_state)
+	_match_start_pending = true
+	_set_local_player_controls(false)
+	return true
+
+func complete_late_join() -> void:
+	if not GameState.match_active:
+		return
+	_match_start_pending = false
+	_match_timer_accum = 0.0
+	_world_snapshot_timer = 0.0
+	_match_snapshot_timer = 0.0
+	_last_match_active_sent = true
+	_set_multiplayer_bots_enabled(true)
+	_set_local_player_controls(true)
+	if is_instance_valid(Loader):
+		Loader.finish_task()
 
 func _report_multiplayer_world_ready() -> void:
 	if _multiplayer_ready_reported or not GameState.is_multiplayer or not is_inside_tree():
@@ -1565,7 +1766,12 @@ func _apply_network_zone_state(zone_states: Array) -> void:
 				mat.albedo_color = Color(0.65, 0.65, 0.65, 0.25)
 
 func _on_grenade_spawn_net(grenade_id: int, owner_peer_id: int, origin: Vector3, initial_velocity: Vector3) -> void:
-	if grenade_id <= 0 or _find_lan_grenade(grenade_id) != null or _grenade_script == null:
+	if grenade_id <= 0 or _grenade_script == null:
+		return
+	var existing := _find_lan_grenade(grenade_id)
+	if existing != null:
+		existing.owner_peer_id = owner_peer_id
+		existing.apply_network_state(origin, initial_velocity)
 		return
 	var grenade := _grenade_script.new() as LanGrenade
 	if grenade == null:

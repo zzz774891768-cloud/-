@@ -27,10 +27,16 @@ func _write(clean: bool) -> void:
 	cfg.save(PATH)
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_WM_CLOSE_REQUEST:
-		_write(true)
-	elif what == NOTIFICATION_APPLICATION_RESUMED:
+	# إيقاف Android للتطبيق في الخلفية ليس إغلاقاً سليماً؛ اترك علامة التشغيل
+	# غير مكتملة حتى نعرف عند الفتح التالي إن كان النظام قد قتل العملية.
+	if what == NOTIFICATION_APPLICATION_PAUSED:
+		mark("انتقال التطبيق إلى الخلفية")
 		_write(false)
+	elif what == NOTIFICATION_APPLICATION_RESUMED:
+		mark("عودة التطبيق من الخلفية")
+		_write(false)
+	elif what == NOTIFICATION_WM_CLOSE_REQUEST:
+		_write(true)
 
 func _exit_tree() -> void:
 	_write(true)

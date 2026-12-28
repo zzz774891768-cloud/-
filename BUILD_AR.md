@@ -1,4 +1,4 @@
-# دليل الفحص والبناء — لعبة الراشدي v8.0.13
+# دليل الفحص والبناء — لعبة الراشدي v8.0.15
 
 ## المتطلبات
 
@@ -18,17 +18,19 @@
 
 - Android Minimum API: `26` (Android 8.0).
 - Architectures: `armeabi-v7a` و`arm64-v8a`.
-- versionName: `8.0.13`.
-- versionCode: `88`.
+- versionName: `8.0.15`.
+- versionCode: `90`.
 - Package: `com.alrashidi.ironsquad`.
 - LAN game port: UDP `45455`، discovery port: UDP `45454`.
-- LAN protocol: `7`، discovery magic: `IRONSQUAD_LAN_V7`.
+- LAN protocol: `9`، discovery magic: `IRONSQUAD_LAN_V9`.
 
 من Project > Export اختر preset Android ثم Export Project. لا يحتوي التسليم على APK أو AAB؛ البناء على صاحب المشروع.
 
 ## اختبار LAN بعد البناء
 
-- ثبّت نفس APK على الهاتفين؛ لا تخلط V6/V5 مع V7.
+- بعد بدء المباراة، يجب أن يستمر المضيف في إعلان الغرفة بحالة MATCH. يفترض أن تظهر في قائمة الغرف كـ «مباراة جارية — انضمام متأخر»، ثم يمر اللاعب الجديد بمراحل تحميل العالم وACK وCOMMIT.
+
+- ثبّت نفس APK على الهاتفين؛ لا تخلط الإصدار 8.0.15 / Protocol 9 مع الإصدارات الأقدم.
 - تأكد أن الجهازين على شبكة Wi-Fi نفسها وأن نقطة الوصول لا تعزل عملاء Wi-Fi عن بعضهم.
 - اختبر إنشاء الغرفة ثم الانضمام وانتظر قبول المضيف، لا تكتفِ برؤية إعلان UDP.
 - راقب سجل LAN من شاشة الشبكة أو `user://lan_network.log`.

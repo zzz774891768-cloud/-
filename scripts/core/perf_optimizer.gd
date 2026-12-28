@@ -11,14 +11,19 @@ var _queued_ids: Dictionary = {}
 var _lights: Array[OmniLight3D] = []
 var _light_timer := 0.0
 var _camera_profiled := false
+var _low_end_device := false
 
 func _ready() -> void:
 	add_to_group("perf_optimizer")
-	# تحديد سقف الإطارات وتخفيف الدقة مبكراً قبل اكتمال بناء العالم.
+	_low_end_device = is_low_end()
+	# أجهزة Android القديمة تستفيد من سقف 30 إطاراً ثابتاً بدلاً من
+	# محاولة 60 إطاراً ثم التقطّع المتكرر أثناء بناء المدينة.
 	if OS.has_feature("mobile"):
-		Engine.max_fps = 60
-	get_viewport().scaling_3d_scale = 0.85 if OS.has_feature("mobile") else 1.0
-	Engine.max_physics_steps_per_frame = 3
+		Engine.max_fps = 30 if _low_end_device else 60
+		Engine.max_physics_steps_per_frame = 4 if _low_end_device else 8
+		get_viewport().scaling_3d_scale = 0.52 if _low_end_device else 0.85
+	else:
+		get_viewport().scaling_3d_scale = 1.0
 	if world != null:
 		_queue_node(world)
 		get_tree().node_added.connect(_on_node_added)
@@ -27,8 +32,11 @@ func _ready() -> void:
 static func is_low_end() -> bool:
 	if not OS.has_feature("mobile"):
 		return false
-	var gpu: String = RenderingServer.get_video_adapter_name()
-	for weak in ["Adreno (TM) 3", "Adreno (TM) 4", "Adreno (TM) 5", "Mali-4", "Mali-T", "PowerVR"]:
+	# عدد الأنوية معيار احتياطي للأجهزة التي لا تكشف اسم GPU بشكل موثوق.
+	if OS.get_processor_count() <= 4:
+		return true
+	var gpu: String = RenderingServer.get_video_adapter_name().to_lower().replace("(tm)", "").replace(" ", "")
+	for weak in ["adreno3", "adreno4", "adreno5", "mali-4", "mali-t", "mali-g", "malig", "powervr", "vivante"]:
 		if gpu.contains(str(weak)):
 			return true
 	return false
@@ -64,29 +72,37 @@ func _on_node_added(node: Node) -> void:
 func _apply_device_profile() -> void:
 	if world == null or not OS.has_feature("mobile"):
 		return
-	if GameState.graphics_quality < 2 or is_low_end():
+	var low_end := _low_end_device
+	if GameState.graphics_quality < 2 or low_end:
 		for sun in world.find_children("*", "DirectionalLight3D", true, false):
 			(sun as DirectionalLight3D).shadow_enabled = false
-	if is_low_end():
-		get_viewport().scaling_3d_scale = 0.7
+	if low_end:
+		get_viewport().scaling_3d_scale = 0.52
+		for environment_node in world.find_children("*", "WorldEnvironment", true, false):
+			var environment := (environment_node as WorldEnvironment).environment
+			if environment != null:
+				environment.fog_enabled = false
+				environment.glow_enabled = false
 		_apply_camera_range()
 
 func _apply_camera_range() -> void:
 	var cam := get_viewport().get_camera_3d()
 	if cam == null:
 		return
-	cam.far = minf(cam.far, 240.0)
+	cam.far = minf(cam.far, 190.0 if _low_end_device else 240.0)
 	_camera_profiled = true
 
 func _process(delta: float) -> void:
 	if get_tree().paused:
 		return
-	if is_low_end() and not _camera_profiled:
+	var low_end := _low_end_device
+	if low_end and not _camera_profiled:
 		_apply_camera_range()
-	_scan_step(80 if is_low_end() else 220)
+	# ميزانية أصغر على الأجهزة الضعيفة لمنع تراكم إنشاء العقد في إطار واحد.
+	_scan_step(16 if low_end else 220)
 	_light_timer -= delta
 	if _light_timer <= 0.0:
-		_light_timer = 0.5
+		_light_timer = 0.8 if low_end else 0.5
 		_cull_lights()
 	if _warmup > 0.0:
 		_warmup -= delta
@@ -95,7 +111,7 @@ func _process(delta: float) -> void:
 	if _timer < 3.0:
 		return
 	_timer = 0.0
-	if Engine.get_frames_per_second() < 30.0 and _level < 3:
+	if Engine.get_frames_per_second() < (26.0 if low_end else 30.0) and _level < 3:
 		_level += 1
 		_apply_level()
 
@@ -106,12 +122,12 @@ func _apply_level() -> void:
 			for sun in world.find_children("*", "DirectionalLight3D", true, false):
 				(sun as DirectionalLight3D).shadow_enabled = false
 		2:
-			vp.scaling_3d_scale = 0.7
+			vp.scaling_3d_scale = 0.48 if _low_end_device else 0.7
 		3:
-			vp.scaling_3d_scale = 0.6
+			vp.scaling_3d_scale = 0.42 if _low_end_device else 0.6
 			var cam := vp.get_camera_3d()
 			if cam:
-				cam.far = minf(cam.far, 220.0)
+				cam.far = minf(cam.far, 170.0 if _low_end_device else 220.0)
 
 # الفحص موزع على إطارات متعددة، والعقد الجديدة تُضاف فور دخولها إلى العالم.
 func _scan_step(budget: int) -> void:

@@ -19,12 +19,12 @@ var _frame := 0
 func _ready() -> void:
 	add_to_group("civilian_manager")
 	if GameState.is_multiplayer:
-		# المضيف فقط ينشئ ويحرك المدنيين؛ العملاء يستقبلون نفس الكيانات من لقطات المضيف.
-		population = 8 if multiplayer.is_server() else 0
+		# المضيف فقط ينشئ ويحرك المدنيين؛ الأجهزة القديمة تستخدم عدداً أقل لتخفيف CPU والذاكرة.
+		population = (3 if PerfOptimizer.is_low_end() else 8) if multiplayer.is_server() else 0
 	else:
 		population = [8, 14, 20][clampi(GameState.graphics_quality, 0, 2)]
 		if PerfOptimizer.is_low_end():
-			population = 4
+			population = 2
 	if GameState.game_mode == GameState.GameMode.ZOMBIE or not GameState.civilians_enabled:
 		population = 0
 	elif GameState.time_of_day == 2:

@@ -8,7 +8,6 @@ var _seats: Dictionary = {} # peer_id -> Vector2i(رقم المركبة، الم
 var _sent: Vector2i = Vector2i(-1, -1)
 var _seat_timer: float = 0.0
 var _drive_timer: float = 0.0
-var _swap_guard: float = 0.0
 var _prompt: CanvasLayer = null
 
 func _ready() -> void:
@@ -44,35 +43,66 @@ func _my_seat() -> Vector2i:
 	return Vector2i(int(car.get_meta("net_id", -1)), player.current_seat)
 
 func _process(delta: float) -> void:
-	_swap_guard = maxf(0.0, _swap_guard - delta)
 	var mine: Vector2i = _my_seat()
 	_seat_timer -= delta
-	if mine != _sent or _seat_timer <= 0.0:
-		_sent = mine
-		_seat_timer = 0.7
-		if mine.x >= 0 or mine.y < 0:
+	var seat_changed := mine != _sent
+	if seat_changed or _seat_timer <= 0.0:
+		# نبض المقعد يرسل فقط لمن يجلس داخل مركبة؛ أما الركوب والنزول
+		# فيرسلان فوراً عند التغيير، ولا نبث حالة (-1,-1) دورياً لكل اللاعبين.
+		_seat_timer = 2.0
+		if seat_changed or mine.x >= 0:
+			_sent = mine
 			NetworkManager.send_seat(mine.x, mine.y)
 		for peer in _seats.keys():
 			_apply_remote(peer)
 	_drive_timer -= delta
 	if mine.y == 0 and _drive_timer <= 0.0:
-		_drive_timer = 0.05
+		_drive_timer = 0.08
 		var car: VehicleController = player.current_vehicle
-		NetworkManager.send_drive(mine.x, car.global_position, car.rotation.y, car.current_speed)
+		if car != null and is_instance_valid(car):
+			NetworkManager.send_drive(mine.x, car.global_position, car.rotation.y, car.current_speed)
 
 func _on_seat(peer: int, vehicle_id: int, seat: int) -> void:
-	# تحديث مقعد اللاعب المحلي الصادر من المضيف مهم خصوصاً عند تدمير المركبة أو إخلائها.
-	# لا نعيد تطبيق تأكيدات المقاعد الإيجابية لأن الإدخال المحلي سبق أن حجز المقعد على هذا الجهاز.
+	# المضيف هو المرجع النهائي. نطبق تأكيده حتى على اللاعب المحلي، وبذلك
+	# يعود العميل إلى مقعده السابق إذا رفض المضيف طلبه بسبب ازدحام أو سباق.
 	if peer == NetworkManager.get_my_peer_id():
+		if player == null or not is_instance_valid(player):
+			return
 		if vehicle_id < 0 or seat < 0:
-			if player != null and is_instance_valid(player) and player.current_vehicle != null:
+			if player.current_vehicle != null and is_instance_valid(player.current_vehicle):
 				var local_car: VehicleController = player.current_vehicle
-				var exit_position := local_car.exit_seat(player) if is_instance_valid(local_car) else player.global_position
+				var exit_position := local_car.exit_seat(player)
 				player.force_eject_from_vehicle(exit_position)
 				player.current_vehicle = null
 				player.current_seat = -1
 				player.vehicle_reverse_mode = false
 			_sent = Vector2i(-1, -1)
+		else:
+			var confirmed_car := _vehicle(vehicle_id)
+			if confirmed_car == null or seat >= confirmed_car.seats.size():
+				if player.current_vehicle != null:
+					var old_car: VehicleController = player.current_vehicle
+					var exit_position := old_car.exit_seat(player)
+					player.force_eject_from_vehicle(exit_position)
+					player.current_vehicle = null
+					player.current_seat = -1
+				return
+			for node in get_tree().get_nodes_in_group("vehicles"):
+				var other_car := node as VehicleController
+				if other_car == null:
+					continue
+				for seat_index in range(other_car.seats.size()):
+					if other_car.seats[seat_index] == player and (other_car != confirmed_car or seat_index != seat):
+						other_car.seats[seat_index] = null
+			confirmed_car.seats[seat] = player
+			player.current_vehicle = confirmed_car
+			player.current_seat = seat
+			player.vehicle_reverse_mode = false if seat != 0 else player.vehicle_reverse_mode
+			_sent = Vector2i(vehicle_id, seat)
+			# بعد اعتماد مقعد اللاعب المحلي، أعد تطبيق المقاعد البعيدة التي
+			# ربما انتظرت تحرير مقعد كان مشغولاً لحظة وصول التأكيد.
+			for remote_peer in _seats.keys():
+				_apply_remote(int(remote_peer))
 		return
 	_seats[peer] = Vector2i(vehicle_id, seat)
 	_apply_remote(peer)
@@ -110,7 +140,7 @@ func _apply_remote(peer: int) -> void:
 		return
 	if car.seats[info.y] == player:
 		# اختار الاثنان المقعد نفسه: يبقى صاحب الرقم الأصغر
-		if _swap_guard > 0.0 or NetworkManager.get_my_peer_id() < peer:
+		if NetworkManager.get_my_peer_id() < peer:
 			return
 		player.move_to_free_seat()
 		if car.seats[info.y] == player:
@@ -118,6 +148,46 @@ func _apply_remote(peer: int) -> void:
 	_clear_from_all(rp)
 	car.seats[info.y] = rp
 	rp.set_seated(true)
+
+func apply_late_join_seats(seat_states: Array) -> bool:
+	# استعد المقاعد على مرحلتين: الركاب البعيدون أولاً ثم اللاعب المحلي،
+	# حتى لا يطرد ترتيب عناصر Dictionary لاعباً صحيحاً من مقعد مؤكد.
+	_seats.clear()
+	for raw in seat_states:
+		if not (raw is Dictionary):
+			continue
+		var peer_id := int(raw.get("peer_id", -1))
+		var vehicle_id := int(raw.get("vehicle_id", -1))
+		var seat := int(raw.get("seat", -1))
+		if peer_id <= 1 or peer_id == NetworkManager.get_my_peer_id():
+			continue
+		_seats[peer_id] = Vector2i(vehicle_id, seat)
+	for peer_value in _seats.keys():
+		_apply_remote(int(peer_value))
+	var local_seat := Vector2i(-1, -1)
+	for raw in seat_states:
+		if not (raw is Dictionary):
+			continue
+		if int(raw.get("peer_id", -1)) == NetworkManager.get_my_peer_id():
+			local_seat = Vector2i(int(raw.get("vehicle_id", -1)), int(raw.get("seat", -1)))
+			break
+	if player == null:
+		return false
+	if local_seat.x >= 0 and local_seat.y >= 0:
+		var local_car := _vehicle(local_seat.x)
+		if local_car == null or local_seat.y >= local_car.seats.size():
+			return false
+		for remote_peer in _seats.keys():
+			var seat_info: Vector2i = _seats[remote_peer]
+			if seat_info == local_seat:
+				return false
+		if not player.force_enter_vehicle(local_car, local_seat.y):
+			return false
+		local_car.seats[local_seat.y] = player
+	else:
+		player.current_vehicle = null
+		player.current_seat = -1
+	return true
 
 func _on_drive(peer: int, vehicle_id: int, pos: Vector3, yaw: float, speed: float) -> void:
 	var car: VehicleController = _vehicle(vehicle_id)
@@ -140,7 +210,7 @@ func request_swap() -> bool:
 	return true
 
 func _on_swap_requested(peer: int) -> void:
-	if player.current_vehicle == null or player.current_seat != 0 or _prompt != null or not remotes.has(peer):
+	if player == null or player.current_vehicle == null or player.current_seat != 0 or _prompt != null or not remotes.has(peer):
 		NetworkManager.send_swap_answer(peer, false)
 		return
 	var rp: RemotePlayer = remotes[peer]
@@ -176,31 +246,19 @@ func _answer(peer: int, accepted: bool) -> void:
 		_prompt.queue_free()
 		_prompt = null
 	var car: VehicleController = player.current_vehicle
-	var ok: bool = accepted and car != null and player.current_seat == 0 and remotes.has(peer) and car.seats.find(remotes[peer]) > 0
-	if ok:
-		var other: int = car.seats.find(remotes[peer])
-		car.seats[0] = remotes[peer]
-		car.seats[other] = player
-		player.current_seat = other
-		player.vehicle_reverse_mode = false
-		car.net_position = car.global_position
-		car.net_yaw = car.rotation.y
-		car.net_speed = car.current_speed
-		_seats[peer] = Vector2i(int(car.get_meta("net_id", -1)), 0)
-		_swap_guard = 1.5
+	var requester_seat := car.seats.find(remotes.get(peer)) if car != null and remotes.has(peer) else -1
+	var ok: bool = accepted and car != null and player.current_seat == 0 and requester_seat > 0
+	# لا نبدّل المقاعد محلياً. يرسل القرار إلى المضيف، وهو يبدّل المقعدين
+	# ويرسل تأكيداً واحداً متناسقاً لكل الأجهزة.
 	NetworkManager.send_swap_answer(peer, ok)
+	if ok:
+		GameState.show_toast("تم إرسال موافقتك، يجري نقل القيادة")
 
 func _on_swap_answered(peer: int, accepted: bool) -> void:
 	if not accepted:
-		GameState.show_toast("رفض السائق الطلب")
+		GameState.show_toast("رُفض طلب القيادة أو تعذّر تنفيذه")
 		return
-	var car: VehicleController = player.current_vehicle
-	if car == null or player.current_seat <= 0 or not remotes.has(peer):
-		return
-	var mine: int = player.current_seat
-	car.seats[mine] = remotes[peer]
-	car.seats[0] = player
-	player.current_seat = 0
-	_seats[peer] = Vector2i(int(car.get_meta("net_id", -1)), mine)
-	_swap_guard = 1.5
-	GameState.show_toast("أنت السائق الآن")
+	if peer == NetworkManager.get_my_peer_id():
+		GameState.show_toast("أصبحت السائق بعد موافقة السائق السابق")
+	else:
+		GameState.show_toast("تمت الموافقة على نقل القيادة")

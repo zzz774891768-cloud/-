@@ -1044,15 +1044,9 @@ func _physics_process(delta: float) -> void:
 		_update_nearby_civilian()
 	_auto_open_door()
 
-func _broadcast_network_state_tick(delta: float) -> void:
-	if not GameState.is_multiplayer:
-		return
-	_net_sync_timer += delta
-	if _net_sync_timer < 0.066:
-		return
-	_net_sync_timer = 0.0
+func get_network_snapshot() -> Dictionary:
 	var vehicle_id := int(current_vehicle.get_meta("net_id", -1)) if current_vehicle != null and is_instance_valid(current_vehicle) else -1
-	NetworkManager.broadcast_player_snapshot({
+	return {
 		"pos": global_position,
 		"velocity": velocity,
 		"yaw": rotation.y,
@@ -1067,11 +1061,21 @@ func _broadcast_network_state_tick(delta: float) -> void:
 		"firing": is_firing,
 		"reloading": _reloading,
 		"weapon": weapon_idx,
+		"character_id": CharacterData.selected(),
 		"dead": is_dead,
 		"seated": current_vehicle != null,
 		"vehicle_id": vehicle_id,
 		"seat": current_seat
-	})
+	}
+
+func _broadcast_network_state_tick(delta: float) -> void:
+	if not GameState.is_multiplayer:
+		return
+	_net_sync_timer += delta
+	if _net_sync_timer < 0.066:
+		return
+	_net_sync_timer = 0.0
+	NetworkManager.broadcast_player_snapshot(get_network_snapshot())
 
 func _handle_player_collision_physics(delta: float) -> void:
 	var col_count: int = get_slide_collision_count()
@@ -1236,7 +1240,12 @@ func move_to_free_seat() -> void:
 
 func switch_vehicle_seat() -> void:
 	var net := get_tree().get_first_node_in_group("vehicle_net") as VehicleNet
-	if net != null and net.request_swap():
+	if GameState.is_multiplayer:
+		# في LAN لا يسمح بتغيير مقعد محلي قد يجعل الراكب سائقاً دون
+		# موافقة المضيف والسائق الحالي؛ كل نقل قيادة يمر عبر طلب الشبكة.
+		if current_vehicle != null and current_seat > 0 and net != null and net.request_swap():
+			return
+		GameState.show_toast("تبديل مقعد الشبكة يحتاج طلب قيادة وموافقة السائق")
 		return
 	if current_vehicle != null:
 		current_seat = current_vehicle.switch_seat(self)
@@ -1288,6 +1297,25 @@ func interact_door() -> void:
 
 func get_vehicle_input() -> Vector2:
 	return Vector2(vehicle_steer, vehicle_throttle)
+
+func force_enter_vehicle(vehicle: VehicleController, seat_index: int) -> bool:
+	if vehicle == null or not is_instance_valid(vehicle) or seat_index < 0 or seat_index >= vehicle.seats.size() or vehicle.is_destroyed:
+		return false
+	current_vehicle = vehicle
+	current_seat = seat_index
+	vehicle_reverse_mode = false
+	vehicle_throttle = 0.0
+	vehicle_steer = 0.0
+	velocity = Vector3.ZERO
+	is_crouching = false
+	is_sprinting = false
+	is_ads = false
+	if _body_col:
+		_body_col.disabled = true
+	if camera and not camera.top_level:
+		camera.top_level = true
+	_update_sniper_scope()
+	return true
 
 func force_eject_from_vehicle(exit_pos: Vector3) -> void:
 	current_vehicle = null

@@ -52,6 +52,9 @@ func _ready() -> void:
 func get_network_snapshot() -> Dictionary:
 	return {"id": grenade_id, "pos": global_position, "velocity": linear_velocity}
 
+func get_late_join_state() -> Dictionary:
+	return {"id": grenade_id, "owner": owner_peer_id, "pos": global_position, "velocity": linear_velocity, "fuse_remaining": clampf(_fuse_left, 0.0, 2.0)}
+
 func apply_network_state(pos: Vector3, remote_velocity: Vector3) -> void:
 	if authoritative or exploded:
 		return

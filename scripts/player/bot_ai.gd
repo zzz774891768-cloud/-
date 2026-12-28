@@ -334,27 +334,47 @@ func _tint_model(inst: Node3D) -> void:
 				mi.set_surface_override_material(i, Civilian._tinted(src, Color(0.45, 0.33, 0.08)))
 
 func _attach_gun() -> void:
-	var skeletons := _model_root.find_children("*", "Skeleton3D", true, false)
-	if skeletons.is_empty():
+	if _model_root == null or is_zombie or _variant < 0 or _variant >= BotClass.GUNS.size():
 		return
-	var skeleton := skeletons[0] as Skeleton3D
-	var bone := skeleton.find_bone("Wrist.R")
-	if bone == -1:
-		bone = skeleton.find_bone("Wrist_R")
 	var info: Array = BotClass.GUNS[_variant]
-	var path := "res://assets/models/weapons/%s.glb" % info[0]
-	if bone == -1 or not ResourceLoader.exists(path):
+	var path := "res://assets/models/weapons/%s.glb" % str(info[0])
+	if not ResourceLoader.exists(path):
+		push_warning("تعذر العثور على مجسم سلاح الروبوت: " + path)
 		return
-	var hand := BoneAttachment3D.new()
-	skeleton.add_child(hand)
-	hand.bone_name = skeleton.get_bone_name(bone)
-	var holder := Node3D.new()
-	hand.add_child(holder)
-	var gun := ModelUtils.load_scene(path).instantiate() as Node3D
+	var packed := ModelUtils.load_scene(path)
+	if packed == null:
+		push_warning("تعذر تحميل مجسم سلاح الروبوت: " + path)
+		return
+	var gun := packed.instantiate() as Node3D
+	if gun == null:
+		return
 	var box := ModelUtils.compute_local_aabb(gun)
 	var size := float(info[1]) / maxf(0.001, box.size.x)
-	holder.transform = BotClass.grip(_model_name) * Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * size), Vector3.ZERO)
-	holder.add_child(gun)
+	var skeletons := _model_root.find_children("*", "Skeleton3D", true, false)
+	var skeleton: Skeleton3D = skeletons[0] as Skeleton3D if not skeletons.is_empty() else null
+	var bone := -1
+	if skeleton != null:
+		for bone_name in ["Wrist.R", "Wrist_R", "Hand.R", "Hand_R", "LowerArm.R", "LowerArm_R"]:
+			bone = skeleton.find_bone(str(bone_name))
+			if bone >= 0:
+				break
+	if skeleton != null and bone >= 0:
+		var hand := BoneAttachment3D.new()
+		hand.name = "VisibleWeaponAttachment"
+		hand.bone_name = skeleton.get_bone_name(bone)
+		skeleton.add_child(hand)
+		var holder := Node3D.new()
+		holder.name = "VisibleWeapon"
+		holder.transform = ModelUtils.normalized_scaled_transform(BotClass.grip(_model_name), size)
+		hand.add_child(holder)
+		holder.add_child(gun)
+	else:
+		# لا نُسقط السلاح بصمت إذا اختلف اسم العظمة في ملف GLB.
+		_model_root.add_child(gun)
+		gun.position = Vector3(0.28, 1.18, -0.22)
+		gun.rotation_degrees = Vector3(0.0, 90.0, 0.0)
+		gun.scale = Vector3.ONE * size
+		push_warning("لم تُعثر عظمة اليد في مجسم الروبوت %s؛ استُخدم موضع حمل احتياطي." % _model_name)
 
 func _on_noise_heard(pos: Vector3, radius: float, source_team: String) -> void:
 	if is_dead or source_team == team or _seated_vehicle != null:

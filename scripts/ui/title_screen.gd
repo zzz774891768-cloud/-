@@ -18,6 +18,8 @@ var _nav: Dictionary = {}
 var _chips: HFlowContainer
 var _summary: Label
 var _outer_scroll: ScrollContainer
+var _pending_entry_action: Callable = Callable()
+var _preview_instance: Node3D = null
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -29,6 +31,7 @@ func _ready() -> void:
 	_outer_scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_outer_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_outer_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	_outer_scroll.mouse_filter = Control.MOUSE_FILTER_STOP
 	_outer_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_outer_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(_outer_scroll)
@@ -67,6 +70,7 @@ func _ready() -> void:
 			_show(_current)
 	)
 	_show(_page_play)
+	_prepare_touch_scroll(self)
 	if CrashTrace.last_crash != "":
 		var warning := AcceptDialog.new()
 		warning.dialog_text = "توقفت اللعبة فجأة في المرة السابقة.\nآخر حدث: %s\nأرسل هذه الرسالة للمطوّر." % CrashTrace.last_crash
@@ -148,13 +152,17 @@ func _build_hero() -> Control:
 	actions.add_theme_constant_override("v_separation", 8)
 	info.add_child(actions)
 	var start := _button(actions, "ابدأ المعركة", UITheme.EMERALD, func():
-		if menu != null:
-			menu.call("_start_singleplayer")
+		_request_entry_action(func():
+			if menu != null:
+				menu.call("_start_singleplayer")
+		)
 	)
-	start.custom_minimum_size = Vector2(200, 64)
+	start.custom_minimum_size = Vector2(200, 74)
 	start.add_theme_font_size_override("font_size", 21)
-	var online := _button(actions, "العب مع صديق", UITheme.BLUE, _open_tab.bind(2))
-	online.custom_minimum_size = Vector2(200, 64)
+	var online := _button(actions, "العب مع صديق", UITheme.BLUE, func():
+		_request_entry_action(_open_tab.bind(2))
+	)
+	online.custom_minimum_size = Vector2(200, 74)
 	online.add_theme_font_size_override("font_size", 19)
 
 	var preview := _build_preview()
@@ -187,14 +195,14 @@ func _refresh_info() -> void:
 		chip.add_theme_stylebox_override("panel", UITheme.make_panel_style(UITheme.SURFACE_ALT, Color(1, 1, 1, 0.12), 10, 1, 12, 6))
 		chip.add_child(UITheme.make_label(str(info[0]), 14, info[1], HORIZONTAL_ALIGNMENT_CENTER))
 		_chips.add_child(chip)
-	_summary.text = "الطور: %s   •   الخريطة: %s   •   الوقت: %s" % [GameState.get_mode_name(GameState.game_mode), GameState.get_map_name(GameState.selected_map), GameState.get_time_name(GameState.time_of_day)]
+	_summary.text = "الشخصية: %s   •   الطور: %s   •   الخريطة: %s   •   الوقت: %s" % [CharacterData.current_name(), GameState.get_mode_name(GameState.game_mode), GameState.get_map_name(GameState.selected_map), GameState.get_time_name(GameState.time_of_day)]
 	for builder in _nav:
 		var active: bool = builder == _current
 		UITheme.style_button(_nav[builder], UITheme.GOLD_DARK if active else UITheme.SLATE, UITheme.GOLD if active else Color(1, 1, 1, 0.16), 12, 2 if active else 1)
 
 func _nav_button(parent: Node, text: String, builder: Callable) -> void:
 	var button := _button(parent, text, UITheme.SLATE, _show.bind(builder))
-	button.custom_minimum_size = Vector2(174, 60)
+	button.custom_minimum_size = Vector2(174, 74)
 	button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	button.add_theme_font_size_override("font_size", 19)
 	_nav[builder] = button
@@ -214,6 +222,9 @@ func _show(builder: Callable) -> void:
 		_page.remove_child(child)
 		child.queue_free()
 	builder.call()
+	# الصفحات تُنشأ ديناميكياً بعد _ready؛ أعد تطبيق إعدادات تمرير اللمس
+	# حتى لا تحجب الحاويات الداخلية سحب ScrollContainer.
+	_prepare_touch_scroll(_page)
 	_refresh_info()
 	if _outer_scroll != null:
 		_outer_scroll.scroll_vertical = 0
@@ -233,7 +244,7 @@ func _option(parent: Node, text: String, key: String, count: int) -> void:
 		_show(_current)
 	)
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	button.custom_minimum_size.y = 62
+	button.custom_minimum_size.y = 72
 
 func _page_play() -> void:
 	_title("اختر طور اللعب")
@@ -243,7 +254,7 @@ func _page_play() -> void:
 		GameState.save_settings()
 		_show(_current)
 	)
-	quality_button.custom_minimum_size.y = 62
+	quality_button.custom_minimum_size.y = 72
 	if Loader.last_load_ms > 0:
 		_note("زمن آخر تحميل للخريطة: %.1f ثانية" % (Loader.last_load_ms / 1000.0))
 
@@ -259,7 +270,7 @@ func _page_play() -> void:
 			_show(_current)
 		)
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		button.custom_minimum_size.y = 64
+		button.custom_minimum_size.y = 74
 	_note(about)
 
 	_title("إعدادات الجولة")
@@ -288,7 +299,7 @@ func _page_more() -> void:
 	]:
 		var button := _button(grid, str(item[0]), item[1], item[2])
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		button.custom_minimum_size.y = 62
+		button.custom_minimum_size.y = 72
 
 func _page_missions() -> void:
 	_title("المهام")
@@ -302,17 +313,24 @@ func _page_missions() -> void:
 	_note("كل مهمة منجزة تمنحك مكافأة مالية عند بداية الجولة.")
 
 func _page_characters() -> void:
-	_title("الشخصيات")
+	_title("اختر شخصيتك قبل دخول المباراة")
+	_note("سيظهر هذا المقاتل لدى صديقك أيضاً. اختر الشخصية ثم اضغط تأكيد للمتابعة.")
 	for i in range(CharacterData.CHARACTERS.size()):
 		var character: Dictionary = CharacterData.CHARACTERS[i]
 		var selected: bool = i == CharacterData.selected()
-		_button(_page, str(character["name"]) + ("  ✓" if selected else ""), UITheme.EMERALD if selected else UITheme.SLATE, func():
+		var button := _button(_page, str(character["name"]) + ("  ✓ مختارة" if selected else "  اختر هذه الشخصية"), UITheme.EMERALD if selected else UITheme.SLATE, func():
 			CharacterData.select(i)
-			_show(_current)
+			_refresh_preview_character()
+			_show(_page_characters)
 		)
+		button.custom_minimum_size.y = 74
 		_bar("الصحة", float(character["hp"]) / 140.0)
 		_bar("الدرع", float(character["armor"]) / 100.0)
 		_bar("السرعة", float(character["speed"]) / 7.0)
+	var confirmation_text := "تأكيد %s والمتابعة" % CharacterData.current_name()
+	var confirm_button := _button(_page, confirmation_text, UITheme.EMERALD, _confirm_character_and_continue)
+	confirm_button.custom_minimum_size.y = 78
+	confirm_button.add_theme_font_size_override("font_size", 20)
 
 func _bar(text: String, ratio: float) -> void:
 	var row := HBoxContainer.new()
@@ -367,7 +385,7 @@ func _build_preview() -> Control:
 	viewport.add_child(sun)
 	_model = Node3D.new()
 	viewport.add_child(_model)
-	var path := "res://assets/models/characters/soldier.glb"
+	var path := CharacterData.model_path()
 	if ResourceLoader.exists(path):
 		var packed := load(path) as PackedScene
 		if packed != null:
@@ -375,6 +393,7 @@ func _build_preview() -> Control:
 			if instance != null:
 				ModelUtils.fit_to_height(instance, 1.8, true)
 				_model.add_child(instance)
+				_preview_instance = instance
 				for node in instance.find_children("*", "AnimationPlayer", true, false):
 					var animation_player := node as AnimationPlayer
 					for animation_name in animation_player.get_animation_list():
@@ -384,6 +403,67 @@ func _build_preview() -> Control:
 							break
 	return box
 
+func _refresh_preview_character() -> void:
+	if _model == null or not is_instance_valid(_model):
+		return
+	for child in _model.get_children():
+		_model.remove_child(child)
+		child.queue_free()
+	_preview_instance = null
+	var path := CharacterData.model_path()
+	if not ResourceLoader.exists(path):
+		return
+	var packed := load(path) as PackedScene
+	if packed == null:
+		return
+	var instance := packed.instantiate() as Node3D
+	if instance == null:
+		return
+	ModelUtils.fit_to_height(instance, 1.8, true)
+	_model.add_child(instance)
+	_preview_instance = instance
+	for node in instance.find_children("*", "AnimationPlayer", true, false):
+		var animation_player := node as AnimationPlayer
+		for animation_name in animation_player.get_animation_list():
+			if animation_name.to_lower().contains("idle"):
+				animation_player.get_animation(animation_name).loop_mode = Animation.LOOP_LINEAR
+				animation_player.play(animation_name)
+				break
+
+func _request_entry_action(action: Callable) -> void:
+	if CharacterData.is_confirmed():
+		action.call()
+		return
+	request_character_confirmation(action)
+
+func request_character_confirmation(action: Callable = Callable()) -> void:
+	_pending_entry_action = action
+	visible = true
+	_show(_page_characters)
+
+func _confirm_character_and_continue() -> void:
+	CharacterData.confirm_selection()
+	var next_action := _pending_entry_action
+	_pending_entry_action = Callable()
+	if next_action.is_valid():
+		next_action.call()
+	else:
+		_show(_page_play)
+
+func _prepare_touch_scroll(node: Node) -> void:
+	for child in node.get_children():
+		if child is ScrollContainer:
+			(child as Control).mouse_filter = Control.MOUSE_FILTER_STOP
+		elif child is Button:
+			var button := child as Button
+			button.mouse_filter = Control.MOUSE_FILTER_PASS
+			button.custom_minimum_size.y = maxf(button.custom_minimum_size.y, 72.0)
+		elif child is LineEdit or child is TextEdit or child is SpinBox:
+			(child as Control).mouse_filter = Control.MOUSE_FILTER_STOP
+		elif child is Control:
+			(child as Control).mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_prepare_touch_scroll(child)
+
 func _process(delta: float) -> void:
 	if visible and _model != null:
 		_model.rotate_y(delta * 0.5)
@@ -392,12 +472,15 @@ func _open_tab(index: int) -> void:
 	if menu == null:
 		return
 	menu.call("_select_tab", index)
-	visible = false
+	# قد يوقف _select_tab فتح صفحة الشبكة لحين تأكيد الشخصية؛ لا تخفِ
+	# شاشة الاختيار في هذه الحالة حتى يستطيع اللاعب إكمال التأكيد.
+	if int(menu.get("_active_tab")) == index:
+		visible = false
 
 func _button(parent: Node, text: String, color: Color, action: Callable) -> Button:
 	var button := TapButton.new()
 	button.text = text
-	button.custom_minimum_size = Vector2(0, 62)
+	button.custom_minimum_size = Vector2(0, 74)
 	button.add_theme_font_size_override("font_size", 19)
 	UITheme.style_button(button, color, Color(1, 1, 1, 0.22), 12, 1)
 	button.pressed.connect(func(): AudioManager.play("ui_click"))

@@ -59,6 +59,10 @@ var _dmg_vignette: ColorRect
 # Control groups & context icon buttons
 var _foot_group: Control
 var _veh_group: Control
+var _passenger_group: Control
+var _passenger_hidden_controls: Array[Control] = []
+var _btn_request_drive: Button
+var _was_in_vehicle_seat: int = -1
 var _btn_enter: HudIconButton
 var _btn_door: HudIconButton
 var _btn_talk: HudIconButton
@@ -456,6 +460,7 @@ func _build_ui() -> void:
 	_place_fixed(_joy_base, 0.0, 1.0, 22.0, -242.0, _joy_size, _joy_size)
 	_joy_base.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_foot_group.add_child(_joy_base)
+	_passenger_hidden_controls.append(_joy_base)
 
 	_joy_knob = Panel.new()
 	_joy_knob.size = Vector2(_knob_size, _knob_size)
@@ -474,17 +479,20 @@ func _build_ui() -> void:
 	_place_fixed(btn_sprint, 0.0, 1.0, 258.0, -138.0, 86.0, 86.0)
 	btn_sprint.pressed.connect(_on_sprint_pressed)
 	_foot_group.add_child(btn_sprint)
+	_passenger_hidden_controls.append(btn_sprint)
 
 	var btn_bag := _make_icon_btn("bag", 78.0, Color(0.88, 0.80, 1.0))
 	_place_fixed(btn_bag, 0.0, 1.0, 22.0, -340.0, 78.0, 78.0)
 	btn_bag.pressed.connect(_on_bag_toggle)
 	_foot_group.add_child(btn_bag)
+	_passenger_hidden_controls.append(btn_bag)
 
 	_btn_bandage = _make_icon_btn("bandage", 78.0, Color(0.45, 1.0, 0.65))
 	_btn_bandage.badge_text = "2"
 	_place_fixed(_btn_bandage, 0.0, 1.0, 114.0, -340.0, 78.0, 78.0)
 	_btn_bandage.pressed.connect(_on_bandage_pressed)
 	_foot_group.add_child(_btn_bandage)
+	_passenger_hidden_controls.append(_btn_bandage)
 
 	# Right thumb arc (comfortable medium size, strictly non-overlapping!)
 	var btn_fire := _make_icon_btn("fire", 168.0, Color(1.0, 1.0, 1.0), Color(0.78, 0.16, 0.16, 0.58), Color(1.0, 0.88, 0.82, 0.92))
@@ -517,11 +525,13 @@ func _build_ui() -> void:
 	_place_fixed(btn_jump, 1.0, 1.0, -130.0, -306.0, 102.0, 102.0)
 	btn_jump.pressed.connect(_on_jump_pressed)
 	_foot_group.add_child(btn_jump)
+	_passenger_hidden_controls.append(btn_jump)
 
 	var btn_crouch := _make_icon_btn("crouch", 90.0, Color(0.88, 0.92, 1.0))
 	_place_fixed(btn_crouch, 1.0, 1.0, -408.0, -108.0, 90.0, 90.0)
 	btn_crouch.pressed.connect(_on_crouch_pressed)
 	_foot_group.add_child(btn_crouch)
+	_passenger_hidden_controls.append(btn_crouch)
 
 	_btn_grenade = _make_icon_btn("grenade", 90.0, Color(1.0, 0.76, 0.36))
 	_btn_grenade.badge_text = "3"
@@ -666,6 +676,26 @@ func _build_ui() -> void:
 	_place_fixed(v_repair, 1.0, 1.0, -84.0, -312.0, 62.0, 62.0)
 	v_repair.pressed.connect(_on_repair_pressed)
 	_veh_group.add_child(v_repair)
+
+	# الراكب لا يرى المقود أو دواسات القيادة. يحصل على زر طلب القيادة
+	# وزر نزول واضح، بينما تبقى أزرار إطلاق النار والتصويب ظاهرة.
+	_passenger_group = Control.new()
+	_passenger_group.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_passenger_group.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_passenger_group.visible = false
+	root.add_child(_passenger_group)
+	_btn_request_drive = Button.new()
+	_btn_request_drive.text = "طلب القيادة"
+	_btn_request_drive.custom_minimum_size = Vector2(190, 64)
+	_btn_request_drive.add_theme_font_size_override("font_size", 18)
+	_place_fixed(_btn_request_drive, 1.0, 0.0, -210.0, 118.0, 190.0, 64.0)
+	UITheme.style_button(_btn_request_drive, UITheme.BLUE, UITheme.GOLD, 12, 1)
+	_btn_request_drive.pressed.connect(_on_request_drive_pressed)
+	_passenger_group.add_child(_btn_request_drive)
+	var passenger_exit := _make_icon_btn("car_exit", 74.0, Color(1.0, 0.72, 0.36), Color(0.16, 0.08, 0.04, 0.65), Color(1.0, 0.62, 0.22, 0.90))
+	_place_fixed(passenger_exit, 1.0, 0.0, -84.0, 118.0, 74.0, 74.0)
+	passenger_exit.pressed.connect(_on_vehicle_interact)
+	_passenger_group.add_child(passenger_exit)
 
 	# --- RADIAL WEAPON WHEEL OVERLAY (opened from top-right weapon icon) ---
 	_build_weapon_wheel(root)
@@ -1491,27 +1521,50 @@ func _on_hit_confirmed(killed: bool, headshot: bool) -> void:
 func _on_player_damaged(_amount: int) -> void:
 	_dmg_timer = 0.26
 
-func _on_context_changed(_prompt: String, can_v: bool, can_d: bool, can_b: bool, in_v: bool, _seat: int) -> void:
-	if in_v != _was_in_vehicle:
+func _on_context_changed(_prompt: String, can_v: bool, can_d: bool, can_b: bool, in_v: bool, seat: int) -> void:
+	var seat_changed := in_v and seat != _was_in_vehicle_seat
+	if in_v != _was_in_vehicle or seat_changed:
 		_was_in_vehicle = in_v
+		_was_in_vehicle_seat = seat if in_v else -1
 		release_touches()
+		_steer_left_held = false
+		_steer_right_held = false
+		_gas_held = false
+		_brake_held = false
+		if player != null:
+			player.vehicle_steer = 0.0
+			player.vehicle_throttle = 0.0
+	var is_driver := in_v and seat == 0
+	var is_passenger := in_v and seat > 0
 	_btn_bomb.visible = can_b and not in_v
 	_btn_enter.visible = can_v and not can_b and not in_v
 	_btn_door.visible = can_d and not can_v and not can_b and not in_v
-	_foot_group.visible = not in_v
+	# السائق يقود فقط. الراكب يستعيد أزرار القتال دون الحركة أو أدوات القيادة.
+	_foot_group.visible = not is_driver
+	for control in _passenger_hidden_controls:
+		if is_instance_valid(control):
+			control.visible = not is_passenger
 	_stats_box.visible = not in_v
-	_veh_group.visible = in_v
+	_veh_group.visible = is_driver
+	_passenger_group.visible = is_passenger
 	_veh_dash.visible = in_v
+	if _btn_request_drive:
+		_btn_request_drive.disabled = not is_passenger
 	if _weapon_btn:
-		_weapon_btn.visible = not in_v
+		_weapon_btn.visible = not is_driver
 	if _lbl_ammo_top:
-		_lbl_ammo_top.visible = not in_v
-	if in_v and _veh_cam_btn:
+		_lbl_ammo_top.visible = not is_driver
+	if is_driver and _veh_cam_btn:
 		_veh_cam_btn.badge_text = "IN" if GameState.vehicle_camera_mode == 1 else "OUT"
 		_veh_cam_btn.queue_redraw()
-	if in_v and _veh_reverse_btn and player:
+	if is_driver and _veh_reverse_btn and player:
 		_veh_reverse_btn.ring_color = Color(0.98, 0.82, 0.25, 0.95) if player.vehicle_reverse_mode else Color(1, 1, 1, 0.62)
 		_veh_reverse_btn.queue_redraw()
+
+func _on_request_drive_pressed() -> void:
+	var vehicle_net := get_tree().get_first_node_in_group("vehicle_net") as VehicleNet
+	if vehicle_net == null or not vehicle_net.request_swap():
+		GameState.show_toast("لا يوجد سائق متصل يمكنه قبول طلب القيادة")
 
 func _on_vehicle_hud_updated(vis: bool, speed_kmh: int, vhp: int, vmax: int) -> void:
 	_veh_dash.visible = vis

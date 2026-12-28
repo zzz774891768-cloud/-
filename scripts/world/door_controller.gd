@@ -99,7 +99,7 @@ func kick_open(actor_team: String = "") -> void:
 	set_open(true, true, true)
 	GameState.emit_noise(global_position, 22.0, actor_team)
 
-func set_open(open_state: bool, sync_net: bool = false, fast: bool = false) -> void:
+func set_open(open_state: bool, sync_net: bool = false, fast: bool = false, silent: bool = false) -> void:
 	is_open = open_state
 	_swing_speed = 15.0 if fast else 7.5
 	_target_rot_y = deg_to_rad(105.0) if is_open else 0.0
@@ -107,7 +107,8 @@ func set_open(open_state: bool, sync_net: bool = false, fast: bool = false) -> v
 		_col_shape.disabled = is_open
 	if _col_body:
 		_col_body.collision_layer = 0 if is_open else 1
-	AudioManager.play_3d("door", global_position, 1.0 if fast else -2.0, 1.25 if fast else 1.0)
+	if not silent:
+		AudioManager.play_3d("door", global_position, 1.0 if fast else -2.0, 1.25 if fast else 1.0)
 	if sync_net and door_id >= 0 and GameState.is_multiplayer:
 		NetworkManager.broadcast_door_state(door_id, is_open)
 

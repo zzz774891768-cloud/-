@@ -36,11 +36,13 @@ var _active_settings_page: int = 0
 var _settings_stats_label: Label
 var _settings_pages_host: VBoxContainer
 var _settings_scroll: ScrollContainer
+var _title_screen: TitleScreen = null
 
 func _ready() -> void:
 	layout_direction = Control.LAYOUT_DIRECTION_RTL
 	get_tree().paused = false
 	_build_menu()
+	_prepare_touch_scroll(self)
 	NetworkManager.connection_status.connect(_on_net_status)
 	NetworkManager.room_list_updated.connect(_on_rooms_updated)
 	NetworkManager.lobby_updated.connect(_on_lobby_updated)
@@ -50,9 +52,23 @@ func _ready() -> void:
 	if _status_lbl != null and not NetworkManager.get_last_status_message().is_empty():
 		_status_lbl.text = NetworkManager.get_last_status_message()
 		_status_lbl.add_theme_color_override("font_color", Color(0.48, 0.92, 0.62) if NetworkManager.last_status_ok else Color(1.0, 0.48, 0.42))
-	var title := TitleScreen.new()
-	title.menu = self
-	add_child(title)
+	_title_screen = TitleScreen.new()
+	_title_screen.menu = self
+	add_child(_title_screen)
+
+func _prepare_touch_scroll(node: Node) -> void:
+	for child in node.get_children():
+		if child is ScrollContainer:
+			(child as Control).mouse_filter = Control.MOUSE_FILTER_STOP
+		elif child is Button:
+			var button := child as Button
+			button.mouse_filter = Control.MOUSE_FILTER_PASS
+			button.custom_minimum_size.y = maxf(button.custom_minimum_size.y, 72.0)
+		elif child is LineEdit or child is TextEdit or child is SpinBox:
+			(child as Control).mouse_filter = Control.MOUSE_FILTER_STOP
+		elif child is Control:
+			(child as Control).mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_prepare_touch_scroll(child)
 
 func _exit_tree() -> void:
 	NetworkManager.stop_scanning()
@@ -742,6 +758,12 @@ func _mk_stat_bar(label_txt: String, ratio: float, col: Color) -> VBoxContainer:
 	return v
 
 func _select_tab(idx: int) -> void:
+	if idx == 2 and not CharacterData.is_confirmed():
+		if _title_screen != null:
+			_title_screen.request_character_confirmation(Callable(self, "_select_tab").bind(idx))
+		else:
+			NetworkManager.report_status("اختر شخصيتك وأكدها أولاً من صفحة الشخصيات.", false)
+		return
 	_active_tab = idx
 	for i in range(_tab_pages.size()):
 		_tab_pages[i].visible = (i == idx)
@@ -751,6 +773,12 @@ func _select_tab(idx: int) -> void:
 
 func _start_singleplayer() -> void:
 	AudioManager.play("ui_click")
+	if not CharacterData.is_confirmed():
+		if _title_screen != null:
+			_title_screen.request_character_confirmation(Callable(self, "_start_singleplayer"))
+		else:
+			NetworkManager.report_status("اختر شخصيتك وأكدها أولاً من صفحة الشخصيات.", false)
+		return
 	# لا تسمح لزر اللعب العام باستغلال فترة الاتصال وفتح مباراة منفصلة.
 	if NetworkManager.is_connection_pending():
 		NetworkManager.report_status("طلب الانضمام لم يكتمل بعد. انتظر نتيجة اتصال ENet والتحقق من إصدار اللعبة.", false)
@@ -852,7 +880,9 @@ func _on_rooms_updated(rooms: Array) -> void:
 		var compatible := bool(room.get("compatible", false))
 		var version_label := str(room.get("version", "غير معروف"))
 		var suffix := "متوافقة" if compatible else "نسخة غير متوافقة: %s" % version_label
-		var label := "غرفة %s (%s • %d فرق) — %s — %s" % [str(room.get("name", "مضيف")), GameState.get_mode_name(int(room.get("mode", 0))), int(room.get("team_count", 2)), ip, suffix]
+		var room_state := str(room.get("state", "LOBBY"))
+		var state_label := "مباراة جارية — انضمام متأخر" if room_state == "MATCH" else "غرفة انتظار"
+		var label := "%s: %s (%s • %d فرق) — %s — %s" % [state_label, str(room.get("name", "مضيف")), GameState.get_mode_name(int(room.get("mode", 0))), int(room.get("team_count", 2)), ip, suffix]
 		var btn := Button.new()
 		btn.text = label
 		btn.custom_minimum_size = Vector2(0, 60)

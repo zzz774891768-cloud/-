@@ -34,10 +34,10 @@ enum MatchPreparationPhase { NONE, WAITING_CONFIG_ACKS, LOADING_WORLD, WAITING_W
 const GAME_PORT := 45455
 const DISCOVERY_PORT := 45454
 const MAX_PLAYERS := 12
-const MAGIC := "IRONSQUAD_LAN_V7"
-const LEGACY_MAGICS: Array[String] = ["IRONSQUAD_LAN_V6", "IRONSQUAD_LAN_V5", "IRONSQUAD_LAN_V4", "IRONSQUAD_LAN_V3"]
-const GAME_VERSION := "8.0.13"
-const NETWORK_PROTOCOL_VERSION := 7
+const MAGIC := "IRONSQUAD_LAN_V9"
+const LEGACY_MAGICS: Array[String] = ["IRONSQUAD_LAN_V8", "IRONSQUAD_LAN_V7", "IRONSQUAD_LAN_V6", "IRONSQUAD_LAN_V5", "IRONSQUAD_LAN_V4", "IRONSQUAD_LAN_V3"]
+const GAME_VERSION := "8.0.15"
+const NETWORK_PROTOCOL_VERSION := 9
 const CLIENT_CONNECT_TIMEOUT_MS := 20000
 const CLIENT_HANDSHAKE_TIMEOUT_MS := 12000
 const PEER_HANDSHAKE_TIMEOUT_MS := 10000
@@ -46,8 +46,8 @@ const MATCH_WORLD_READY_TIMEOUT_MS := 240000
 const MATCH_CONFIG_SCHEMA := 1
 const MATCH_CITY_IDS: Array[String] = ["north", "east", "west"]
 const ENET_TIMEOUT_FACTOR := 32
-const ENET_TIMEOUT_MIN_MS := 15000
-const ENET_TIMEOUT_MAX_MS := 45000
+const ENET_TIMEOUT_MIN_MS := 25000
+const ENET_TIMEOUT_MAX_MS := 90000
 const DISCOVERY_TTL_MS := 6500
 const MAX_DIAGNOSTIC_LINES := 120
 const MAX_DIAGNOSTIC_FILE_BYTES := 262144
@@ -68,6 +68,7 @@ var _peer_latest_states: Dictionary = {} # peer_id -> most recent accepted playe
 var _peer_latest_snapshots: Dictionary = {} # peer_id -> rich state for remote players
 var _entity_damage_last_msec: Dictionary = {} # peer_id -> last accepted authoritative damage request
 var _peer_vehicle_seats: Dictionary = {} # peer_id -> Vector2i(vehicle_id, seat) validated by host
+var _pending_vehicle_swaps: Dictionary = {} # requester peer -> {driver, vehicle_id, seat, at}
 var _grenade_last_throw_msec: Dictionary = {} # peer_id -> last grenade request
 var _smoke_last_throw_msec: Dictionary = {} # peer_id -> last smoke request
 var _vehicle_repair_last_msec: Dictionary = {} # peer_id -> last vehicle repair request
@@ -93,6 +94,15 @@ var _match_config_acks: Dictionary = {}
 var _match_ready_peers: Dictionary = {}
 var _match_phase_started_msec: int = 0
 var _local_match_ready_sent: bool = false
+var _application_paused: bool = false
+var _application_paused_at_msec: int = 0
+var _auto_reconnect_active: bool = false
+var _auto_reconnect_ip: String = ""
+var _auto_reconnect_attempts: int = 0
+var _auto_reconnect_timer: float = 0.0
+var _pending_late_joins: Dictionary = {} # peer_id -> {token, stage, at}
+var _late_joining_client: bool = false
+var _late_join_client_token: String = ""
 
 func _ready() -> void:
 	multiplayer.peer_connected.connect(_on_peer_connected)
@@ -126,12 +136,49 @@ func _queue_authority_hit(request: Dictionary) -> void:
 
 func _process(delta: float) -> void:
 	var now := Time.get_ticks_msec()
+	if _auto_reconnect_active and session_state == SessionState.IDLE and not _application_paused:
+		_auto_reconnect_timer -= delta
+		if _auto_reconnect_timer <= 0.0:
+			if _auto_reconnect_attempts <= 0:
+				_auto_reconnect_active = false
+				_log_network_event("انتهت محاولات استعادة الاتصال المحدودة؛ بقيت الجلسة متوقفة دون تحويل تلقائي إلى الفردي")
+				_set_connection_status("تعذر استعادة اتصال الغرفة بعد محاولتين. يمكنك إعادة المحاولة يدوياً أو اختيار اللعب الفردي بشكل صريح.", false)
+				call_deferred("start_scanning")
+			else:
+				_auto_reconnect_attempts -= 1
+				_auto_reconnect_timer = 2.5
+				_log_network_event("محاولة استعادة غرفة الانتظار %s؛ المتبقي=%d" % [_auto_reconnect_ip, _auto_reconnect_attempts])
+				_set_connection_status("انقطع الاتصال مؤقتاً. جارٍ محاولة العودة إلى غرفة المضيف…", false)
+				join_room(_auto_reconnect_ip, true)
+	if multiplayer.is_server() and not _pending_vehicle_swaps.is_empty():
+		for requester_value in _pending_vehicle_swaps.keys():
+			var pending_swap: Dictionary = _pending_vehicle_swaps[requester_value]
+			if now - int(pending_swap.get("at", now)) > 10000:
+				var expired_requester := int(requester_value)
+				var expired_driver := int(pending_swap.get("driver", -1))
+				_pending_vehicle_swaps.erase(requester_value)
+				if expired_requester == 1:
+					swap_answered.emit(expired_requester, false)
+				elif connected_peers.has(expired_requester):
+					rpc_id(expired_requester, "_rpc_swap_answer", expired_requester, false)
 	if multiplayer.is_server() and _match_phase == MatchPreparationPhase.WAITING_CONFIG_ACKS and _match_phase_started_msec > 0:
 		if now - _match_phase_started_msec >= MATCH_CONFIG_ACK_TIMEOUT_MS:
 			_abort_match_preparation("انتهت مهلة تأكيد إعدادات المباراة. لم يؤكد أحد الأجهزة استلام الإعدادات؛ لم تبدأ المباراة على أي جهاز.")
 	elif multiplayer.is_server() and (_match_phase == MatchPreparationPhase.LOADING_WORLD or _match_phase == MatchPreparationPhase.WAITING_WORLD_READY) and _match_phase_started_msec > 0:
 		if now - _match_phase_started_msec >= MATCH_WORLD_READY_TIMEOUT_MS:
 			_abort_match_preparation("تجاوز تجهيز عالم المباراة أربع دقائق. قد يكون أحد الهواتف بطيئاً أو تعذّر عليه تحميل الموارد؛ أُلغيت البداية للجميع بدلاً من تشغيل مباراتين منفصلتين.")
+	if multiplayer.is_server() and not _pending_late_joins.is_empty():
+		var expired_late_peers: Array[int] = []
+		for peer_value in _pending_late_joins.keys():
+			var late_info: Dictionary = _pending_late_joins[peer_value]
+			if now - int(late_info.get("at", now)) > 240000:
+				expired_late_peers.append(int(peer_value))
+		for late_peer in expired_late_peers:
+			_pending_late_joins.erase(late_peer)
+			_log_network_event("انتهت مهلة الانضمام المتأخر peer_id=%d؛ أُزيل دون التأثير في الجولة" % late_peer)
+			if _peer != null and connected_peers.has(late_peer):
+				rpc_id(late_peer, "_rpc_late_join_failed", "انتهت مهلة تجهيز حالة المباراة. بقيت الجولة مستمرة لبقية اللاعبين.")
+				_peer.disconnect_peer(late_peer, true)
 	if session_state == SessionState.CONNECTING and _connection_started_msec > 0:
 		var stage_timeout := CLIENT_HANDSHAKE_TIMEOUT_MS if _enet_connection_established else CLIENT_CONNECT_TIMEOUT_MS
 		if now - _connection_started_msec >= stage_timeout:
@@ -151,12 +198,15 @@ func _process(delta: float) -> void:
 				_peer.disconnect_peer(peer_id, true)
 			if session_state == SessionState.HOSTING:
 				_set_connection_status("انتهت مهلة التحقق من عميل peer_id=%d؛ لم يُضف إلى الغرفة." % peer_id, false)
-	if session_state == SessionState.HOSTING and is_hosting and in_lobby and _udp_server != null:
+	var advertise_lobby := session_state == SessionState.HOSTING and is_hosting and in_lobby
+	var advertise_active_match := session_state == SessionState.MATCH and is_hosting and GameState.match_active and _match_phase == MatchPreparationPhase.RUNNING
+	if (advertise_lobby or advertise_active_match) and _udp_server != null:
 		_broadcast_timer += delta
 		if _broadcast_timer >= 1.2:
 			_broadcast_timer = 0.0
 			var safe_name := GameState.player_name.replace("|", " ").replace("\n", " ").replace("\r", " ").substr(0, 24)
-			var payload := "%s|%s|%d|%d|%s|%d|%d|LOBBY" % [MAGIC, safe_name, GameState.game_mode, GameState.team_count, GAME_VERSION, NETWORK_PROTOCOL_VERSION, GAME_PORT]
+			var room_state := "MATCH" if advertise_active_match else "LOBBY"
+			var payload := "%s|%s|%d|%d|%s|%d|%d|%s" % [MAGIC, safe_name, GameState.game_mode, GameState.team_count, GAME_VERSION, NETWORK_PROTOCOL_VERSION, GAME_PORT, room_state]
 			var dest_err := _udp_server.set_dest_address("255.255.255.255", DISCOVERY_PORT)
 			if dest_err == OK:
 				var send_err := _udp_server.put_packet(payload.to_utf8_buffer())
@@ -173,14 +223,14 @@ func _process(delta: float) -> void:
 			var parts := msg.split("|")
 			if parts.size() >= 4 and (parts[0] == MAGIC or LEGACY_MAGICS.has(parts[0])) and sender_ip.is_valid_ip_address():
 				var is_current_discovery := parts[0] == MAGIC
-				# الإعلانات القديمة تُعرض للتشخيص فقط؛ لا يُسمح بالاتصال إلا ببصمة V7 والبروتوكول المطابق.
+				# الإعلانات القديمة تُعرض للتشخيص فقط؛ لا يُسمح بالاتصال إلا ببصمة V9 والبروتوكول المطابق.
 				var has_protocol_info := parts.size() >= 8
 				var room_version := str(parts[4]) if has_protocol_info else "إصدار أقدم (LAN V3)"
 				var room_protocol := int(parts[5]) if has_protocol_info else -1
 				var room_port := int(parts[6]) if has_protocol_info else GAME_PORT
 				var room_state := str(parts[7]) if has_protocol_info else "LOBBY"
 				var room_compatible := is_current_discovery and has_protocol_info and room_version == GAME_VERSION and room_protocol == NETWORK_PROTOCOL_VERSION and room_port == GAME_PORT
-				if room_state == "LOBBY":
+				if room_state == "LOBBY" or room_state == "MATCH":
 					var tc := int(parts[3])
 					discovered_rooms[sender_ip] = {
 						"ip": sender_ip,
@@ -191,6 +241,7 @@ func _process(delta: float) -> void:
 						"protocol": room_protocol,
 						"port": room_port,
 						"compatible": room_compatible,
+						"state": room_state,
 						"time": now
 					}
 					changed = true
@@ -362,8 +413,13 @@ func stop_scanning() -> void:
 	if had_rooms:
 		room_list_updated.emit([])
 
-func join_room(ip: String) -> bool:
+func join_room(ip: String, auto_retry: bool = false) -> bool:
 	var address := ip.strip_edges()
+	if not auto_retry:
+		_auto_reconnect_active = false
+		_auto_reconnect_ip = ""
+		_auto_reconnect_attempts = 0
+		_auto_reconnect_timer = 0.0
 	if session_state == SessionState.CONNECTING:
 		_set_connection_status("يوجد طلب اتصال جارٍ بالفعل. انتظر اكتماله أو فشله قبل محاولة أخرى.", false)
 		return false
@@ -374,7 +430,7 @@ func join_room(ip: String) -> bool:
 		_set_connection_status("عنوان IP غير صالح: %s. أدخل عنوان IPv4 أو IPv6 صحيحاً." % address, false)
 		return false
 	stop_scanning()
-	leave_room()
+	leave_room(false)
 	_peer = ENetMultiplayerPeer.new()
 	var err := _peer.create_client(address, GAME_PORT)
 	if err != OK:
@@ -397,9 +453,17 @@ func join_room(ip: String) -> bool:
 	_set_connection_status("جاري الاتصال بالمضيف %s:%d. لن تدخل غرفة الانتظار إلا بعد نجاح ENet ومصادقة إصدار اللعبة." % [address, GAME_PORT], true)
 	return true
 
-func leave_room() -> void:
+func leave_room(cancel_auto_reconnect: bool = true) -> void:
+	if cancel_auto_reconnect:
+		_auto_reconnect_active = false
+		_auto_reconnect_ip = ""
+		_auto_reconnect_attempts = 0
+		_auto_reconnect_timer = 0.0
 	_pending_authority_hits.clear()
 	_player_noise_last_msec.clear()
+	_pending_late_joins.clear()
+	_late_joining_client = false
+	_late_join_client_token = ""
 	var old_peer := _peer
 	_peer = null
 	session_state = SessionState.IDLE
@@ -416,6 +480,7 @@ func leave_room() -> void:
 	_peer_latest_snapshots.clear()
 	_entity_damage_last_msec.clear()
 	_peer_vehicle_seats.clear()
+	_pending_vehicle_swaps.clear()
 	_grenade_last_throw_msec.clear()
 	_next_grenade_network_id = 1
 	_match_phase = MatchPreparationPhase.NONE
@@ -515,7 +580,8 @@ func start_host_match() -> void:
 	GameState.is_multiplayer = true
 	GameState.match_active = false
 	GameState.multiplayer_city_levels = _active_match_config["city_levels"].duplicate(true)
-	_stop_room_advertising()
+	# نبقي UDP discovery socket مفتوحاً؛ عند اعتماد الجولة سيعلن المضيف الحالة MATCH
+	# حتى يتمكن لاعب متأخر من العثور على الغرفة والانضمام إليها.
 	_log_network_event("بدء بروتوكول تجهيز المباراة token=%s؛ اللاعبون المتوقعون=%s؛ الإعدادات=%s" % [_active_match_token, str(_match_expected_peers.keys()), str(_active_match_config)])
 	_set_connection_status("أرسل المضيف إعدادات المباراة إلى جميع اللاعبين. لن يبدأ التحميل قبل تأكيد استلامها من كل جهاز.", true)
 	rpc("_rpc_prepare_match", _active_match_token, _active_match_config)
@@ -1325,9 +1391,19 @@ func send_seat(vehicle_id: int, seat: int) -> void:
 		return
 	var sender_id: int = get_my_peer_id()
 	if multiplayer.is_server():
+		if vehicle_id < 0 or seat < 0:
+			_peer_vehicle_seats.erase(sender_id)
+		else:
+			var local_car := _find_net_entity("vehicles", "net_id", vehicle_id) as VehicleController
+			if local_car == null or seat >= local_car.seats.size() or local_car.seats[seat] == null or not is_instance_valid(local_car.seats[seat]):
+				_log_network_event("رفض حالة مقعد محلية غير صالحة: peer=%d vehicle=%d seat=%d" % [sender_id, vehicle_id, seat])
+				return
+			_peer_vehicle_seats[sender_id] = Vector2i(vehicle_id, seat)
+		seat_received.emit(sender_id, vehicle_id, seat)
 		rpc("_rpc_seat", sender_id, vehicle_id, seat)
 	else:
-		# عملاء ENet لا يتصلون ببعضهم مباشرة؛ المضيف يرحّل حالة المقعد.
+		# لا يحجز العميل المقعد لدى المضيف من تلقاء نفسه؛ المضيف يعيد
+		# الحالة المعتمدة أو يعيد المقعد السابق عند رفض الطلب.
 		rpc_id(1, "_rpc_submit_seat", sender_id, vehicle_id, seat)
 
 func broadcast_peer_seat_state(peer_id: int, vehicle_id: int, seat: int) -> void:
@@ -1352,18 +1428,20 @@ func send_drive(vehicle_id: int, pos: Vector3, yaw: float, speed: float) -> void
 func send_swap_request(driver_peer: int) -> void:
 	if not GameState.is_multiplayer or _peer == null or driver_peer <= 0:
 		return
+	var requester := get_my_peer_id()
 	if multiplayer.is_server():
-		rpc_id(driver_peer, "_rpc_swap_request", get_my_peer_id())
+		_authority_request_vehicle_swap(requester, driver_peer)
 	else:
 		rpc_id(1, "_rpc_submit_swap_request", driver_peer)
 
-func send_swap_answer(peer_id: int, accepted: bool) -> void:
-	if not GameState.is_multiplayer or _peer == null or peer_id <= 0:
+func send_swap_answer(requester_peer: int, accepted: bool) -> void:
+	if not GameState.is_multiplayer or _peer == null or requester_peer <= 0:
 		return
+	var driver_peer := get_my_peer_id()
 	if multiplayer.is_server():
-		rpc_id(peer_id, "_rpc_swap_answer", get_my_peer_id(), accepted)
+		_authority_complete_vehicle_swap(driver_peer, requester_peer, accepted)
 	else:
-		rpc_id(1, "_rpc_submit_swap_answer", peer_id, accepted)
+		rpc_id(1, "_rpc_submit_swap_answer", requester_peer, accepted)
 
 @rpc("any_peer", "reliable")
 func _rpc_submit_seat(peer_id: int, vehicle_id: int, seat: int) -> void:
@@ -1372,30 +1450,35 @@ func _rpc_submit_seat(peer_id: int, vehicle_id: int, seat: int) -> void:
 	var sender_id: int = multiplayer.get_remote_sender_id()
 	if sender_id <= 1 or sender_id != peer_id or not connected_peers.has(sender_id):
 		return
+	var accepted := false
+	var requested := Vector2i(vehicle_id, seat)
+	var previous: Vector2i = _peer_vehicle_seats.get(sender_id, Vector2i(-1, -1))
 	if vehicle_id < 0 and seat < 0:
 		_peer_vehicle_seats.erase(sender_id)
+		accepted = true
 	else:
 		var car := _find_net_entity("vehicles", "net_id", vehicle_id) as VehicleController
-		if car == null or seat < 0 or seat >= car.seats.size():
-			return
-		if not _peer_is_near_entity(sender_id, car.global_position, 7.0):
-			return
-		# افحص المقعد على نسخة المضيف نفسها، بما في ذلك مقعد اللاعب المحلي (peer 1)
-		# الذي لا يظهر في قاموس حجوزات العملاء البعيدين.
-		var occupant: Node = car.seats[seat]
-		if occupant != null and is_instance_valid(occupant):
-			var same_remote_owner := occupant is RemotePlayer and int((occupant as RemotePlayer).peer_id) == sender_id
-			if not same_remote_owner:
-				return
-		var existing: Vector2i = _peer_vehicle_seats.get(sender_id, Vector2i(-1, -1))
-		if existing.x == vehicle_id and existing.y == seat:
-			return
-		for owner_value in _peer_vehicle_seats.keys():
-			var owner_id := int(owner_value)
-			var claim: Vector2i = _peer_vehicle_seats[owner_id]
-			if owner_id != sender_id and claim.x == vehicle_id and claim.y == seat:
-				return
-		_peer_vehicle_seats[sender_id] = Vector2i(vehicle_id, seat)
+		if car != null and seat >= 0 and seat < car.seats.size() and not car.is_destroyed:
+			# السماح بهامش أكبر قليلاً يعالج تأخر Snapshot على الأجهزة القديمة،
+			# لكن لا نعتمد أي حجز بعيد عن المركبة.
+			var near_car := _peer_is_near_entity(sender_id, car.global_position, 10.0)
+			var occupant: Node = car.seats[seat]
+			var occupant_ok := occupant == null or not is_instance_valid(occupant) or (occupant is RemotePlayer and int((occupant as RemotePlayer).peer_id) == sender_id)
+			var claim_ok := true
+			for owner_value in _peer_vehicle_seats.keys():
+				var owner_id := int(owner_value)
+				var claim: Vector2i = _peer_vehicle_seats[owner_id]
+				if owner_id != sender_id and claim.x == vehicle_id and claim.y == seat:
+					claim_ok = false
+					break
+			if near_car and occupant_ok and claim_ok:
+				_peer_vehicle_seats[sender_id] = requested
+				accepted = true
+	if not accepted:
+		# رد موثوق حتى لا يبقى العميل محجوزاً محلياً في مقعد رفضه المضيف.
+		_log_network_event("رفض حجز مقعد peer=%d requested=%s previous=%s" % [sender_id, str(requested), str(previous)])
+		rpc_id(sender_id, "_rpc_seat", sender_id, previous.x, previous.y)
+		return
 	seat_received.emit(sender_id, vehicle_id, seat)
 	rpc("_rpc_seat", sender_id, vehicle_id, seat)
 
@@ -1439,10 +1522,32 @@ func _rpc_submit_swap_request(driver_peer: int) -> void:
 	var sender_id: int = multiplayer.get_remote_sender_id()
 	if sender_id <= 1 or driver_peer <= 0 or driver_peer == sender_id:
 		return
+	_authority_request_vehicle_swap(sender_id, driver_peer)
+
+func _authority_request_vehicle_swap(requester_peer: int, driver_peer: int) -> void:
+	if not multiplayer.is_server() or requester_peer <= 0 or driver_peer <= 0 or requester_peer == driver_peer:
+		return
+	if driver_peer > 1 and not connected_peers.has(driver_peer):
+		return
+	var requester_seat: Vector2i = _peer_vehicle_seats.get(requester_peer, Vector2i(-1, -1))
+	var driver_seat: Vector2i = _peer_vehicle_seats.get(driver_peer, Vector2i(-1, -1))
+	if requester_seat.x < 0 or requester_seat.y <= 0 or driver_seat.x != requester_seat.x or driver_seat.y != 0:
+		_log_network_event("رفض طلب تبديل القيادة: requester=%d driver=%d requester_seat=%s driver_seat=%s" % [requester_peer, driver_peer, str(requester_seat), str(driver_seat)])
+		if requester_peer == 1:
+			swap_answered.emit(requester_peer, false)
+		else:
+			rpc_id(requester_peer, "_rpc_swap_answer", requester_peer, false)
+		return
+	_pending_vehicle_swaps[requester_peer] = {
+		"driver": driver_peer,
+		"vehicle_id": requester_seat.x,
+		"seat": requester_seat.y,
+		"at": Time.get_ticks_msec()
+	}
 	if driver_peer == 1:
-		swap_requested.emit(sender_id)
-	elif connected_peers.has(driver_peer):
-		rpc_id(driver_peer, "_rpc_swap_request", sender_id)
+		swap_requested.emit(requester_peer)
+	else:
+		rpc_id(driver_peer, "_rpc_swap_request", requester_peer)
 
 @rpc("any_peer", "reliable")
 func _rpc_submit_swap_answer(requester_peer: int, accepted: bool) -> void:
@@ -1451,10 +1556,37 @@ func _rpc_submit_swap_answer(requester_peer: int, accepted: bool) -> void:
 	var sender_id: int = multiplayer.get_remote_sender_id()
 	if sender_id <= 1 or requester_peer <= 0 or requester_peer == sender_id:
 		return
+	_authority_complete_vehicle_swap(sender_id, requester_peer, accepted)
+
+func _authority_complete_vehicle_swap(driver_peer: int, requester_peer: int, accepted: bool) -> void:
+	if not multiplayer.is_server() or not _pending_vehicle_swaps.has(requester_peer):
+		return
+	var pending: Dictionary = _pending_vehicle_swaps[requester_peer]
+	_pending_vehicle_swaps.erase(requester_peer)
+	if int(pending.get("driver", -1)) != driver_peer:
+		return
+	var vehicle_id := int(pending.get("vehicle_id", -1))
+	var passenger_seat := int(pending.get("seat", -1))
+	var requester_seat: Vector2i = _peer_vehicle_seats.get(requester_peer, Vector2i(-1, -1))
+	var driver_seat: Vector2i = _peer_vehicle_seats.get(driver_peer, Vector2i(-1, -1))
+	var valid_now := requester_seat == Vector2i(vehicle_id, passenger_seat) and driver_seat == Vector2i(vehicle_id, 0)
+	var car := _find_net_entity("vehicles", "net_id", vehicle_id) as VehicleController
+	var accepted_now := accepted and valid_now and car != null and not car.is_destroyed and passenger_seat > 0 and passenger_seat < car.seats.size()
+	if accepted_now:
+		# يغيّر المضيف المقعدين كمعاملة واحدة، ثم يرسل النتيجة الموثوقة لكل الأجهزة.
+		_peer_vehicle_seats[requester_peer] = Vector2i(vehicle_id, 0)
+		_peer_vehicle_seats[driver_peer] = Vector2i(vehicle_id, passenger_seat)
+		# يحرر الراكب مقعده أولاً على كل عميل، ثم ينتقل السائق السابق
+		# إلى مقعد الراكب؛ ترتيب الرسائل يمنع تعارض المقعد 0 مؤقتاً.
+		seat_received.emit(requester_peer, vehicle_id, 0)
+		seat_received.emit(driver_peer, vehicle_id, passenger_seat)
+		rpc("_rpc_seat", requester_peer, vehicle_id, 0)
+		rpc("_rpc_seat", driver_peer, vehicle_id, passenger_seat)
+		_log_network_event("اعتمد المضيف نقل القيادة: السائق الجديد=%d والمقعد السابق للسائق=%d في المركبة=%d" % [requester_peer, driver_peer, vehicle_id])
 	if requester_peer == 1:
-		swap_answered.emit(sender_id, accepted)
+		swap_answered.emit(requester_peer, accepted_now)
 	elif connected_peers.has(requester_peer):
-		rpc_id(requester_peer, "_rpc_swap_answer", sender_id, accepted)
+		rpc_id(requester_peer, "_rpc_swap_answer", requester_peer, accepted_now)
 
 @rpc("authority", "reliable")
 func _rpc_swap_request(requester_peer: int) -> void:
@@ -1463,17 +1595,19 @@ func _rpc_swap_request(requester_peer: int) -> void:
 	swap_requested.emit(requester_peer)
 
 @rpc("authority", "reliable")
-func _rpc_swap_answer(responder_peer: int, accepted: bool) -> void:
+func _rpc_swap_answer(requester_peer: int, accepted: bool) -> void:
 	if multiplayer.get_remote_sender_id() != 1:
 		return
-	swap_answered.emit(responder_peer, accepted)
+	swap_answered.emit(requester_peer, accepted)
 
 func _on_peer_connected(id: int) -> void:
 	if multiplayer.is_server():
-		if session_state != SessionState.HOSTING or not in_lobby:
-			var closed_message := "الغرفة لم تعد في وضع الانتظار ولا تقبل لاعبين جدد الآن."
-			_log_network_event("رفض اتصال peer_id=%d لأن المضيف ليس في غرفة انتظار" % id)
-			_set_connection_status("رفض اتصال جديد: الغرفة لم تعد في وضع الانتظار.", false)
+		var lobby_open := session_state == SessionState.HOSTING and in_lobby
+		var active_match_open := session_state == SessionState.MATCH and _match_phase == MatchPreparationPhase.RUNNING and GameState.match_active
+		if not lobby_open and not active_match_open:
+			var closed_message := "الغرفة لا تقبل الانضمام الآن؛ المضيف يجهز المباراة أو أن الجلسة انتهت."
+			_log_network_event("رفض اتصال peer_id=%d؛ الحالة=%s phase=%s" % [id, str(session_state), str(_match_phase)])
+			_set_connection_status("لا يمكن الانضمام الآن؛ المباراة ليست في حالة تسمح بالدخول.", false)
 			_notify_then_disconnect_peer(id, closed_message)
 			return
 		if connected_peers.size() + _pending_handshakes.size() >= MAX_PLAYERS:
@@ -1494,6 +1628,7 @@ func _on_peer_connected(id: int) -> void:
 func _on_peer_disconnected(id: int) -> void:
 	var was_pending := _pending_handshakes.has(id)
 	_pending_handshakes.erase(id)
+	_pending_late_joins.erase(id)
 	_rejecting_peers.erase(id)
 	var was_known := connected_peers.has(id) or lobby_players.has(id) or _peer_latest_states.has(id)
 	connected_peers.erase(id)
@@ -1501,6 +1636,18 @@ func _on_peer_disconnected(id: int) -> void:
 	_peer_latest_states.erase(id)
 	_peer_latest_snapshots.erase(id)
 	_peer_vehicle_seats.erase(id)
+	for requester_value in _pending_vehicle_swaps.keys():
+		var pending_swap: Dictionary = _pending_vehicle_swaps[requester_value]
+		var requester_id := int(requester_value)
+		var driver_id := int(pending_swap.get("driver", -1))
+		if requester_id == id or driver_id == id:
+			_pending_vehicle_swaps.erase(requester_value)
+			# لا نترك الراكب منتظراً موافقة سائق غادر الغرفة.
+			if requester_id != id:
+				if requester_id == 1:
+					swap_answered.emit(requester_id, false)
+				elif connected_peers.has(requester_id):
+					rpc_id(requester_id, "_rpc_swap_answer", requester_id, false)
 	_entity_damage_last_msec.erase(id)
 	_grenade_last_throw_msec.erase(id)
 	_smoke_last_throw_msec.erase(id)
@@ -1541,7 +1688,32 @@ func _configure_peer_timeout(peer_id: int) -> void:
 	if enet_peer != null:
 		enet_peer.set_timeout(ENET_TIMEOUT_FACTOR, ENET_TIMEOUT_MIN_MS, ENET_TIMEOUT_MAX_MS)
 		enet_peer.ping_interval(1000)
-		_log_network_event("ضبط مهلة ENet للند peer_id=%d إلى حد أقصى 45 ثانية" % peer_id)
+		_log_network_event("ضبط مهلة ENet للند peer_id=%d إلى حد أقصى 90 ثانية لدعم توقف Android المؤقت" % peer_id)
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_PAUSED:
+		_application_paused = true
+		_application_paused_at_msec = Time.get_ticks_msec()
+		_log_network_event("توقف التطبيق مؤقتاً في الخلفية؛ الحالة=%s" % str(session_state))
+	elif what == NOTIFICATION_APPLICATION_RESUMED:
+		var paused_for := 0
+		if _application_paused_at_msec > 0:
+			paused_for = maxi(0, Time.get_ticks_msec() - _application_paused_at_msec)
+		_application_paused = false
+		_application_paused_at_msec = 0
+		_log_network_event("عاد التطبيق من الخلفية بعد %d ms؛ فحص قناة ENet" % paused_for)
+		if _peer != null:
+			if multiplayer.is_server():
+				for peer_value in connected_peers.keys():
+					var peer_id := int(peer_value)
+					if peer_id > 1:
+						_configure_peer_timeout(peer_id)
+			elif session_state == SessionState.LOBBY or session_state == SessionState.MATCH or session_state == SessionState.MATCH_PREPARING:
+				_configure_peer_timeout(1)
+				var active_peer := multiplayer.multiplayer_peer
+				if active_peer != null and active_peer.get_connection_status() == MultiplayerPeer.CONNECTION_DISCONNECTED:
+					_log_network_event("وجد التطبيق قناة مضيف منقطعة عند العودة من الخلفية")
+					call_deferred("_on_server_disconnected")
 
 func _on_connection_failed() -> void:
 	if session_state != SessionState.CONNECTING:
@@ -1553,31 +1725,52 @@ func _on_server_disconnected() -> void:
 	if session_state == SessionState.IDLE:
 		return
 	var was_pending := session_state == SessionState.CONNECTING
+	var was_lobby := session_state == SessionState.LOBBY
 	var was_preparing := session_state == SessionState.MATCH_PREPARING
-	var was_active := session_state == SessionState.LOBBY or was_preparing or session_state == SessionState.MATCH
-	var reason := "انقطع اتصال المضيف قبل اكتمال التحقق من إصدار اللعبة." if was_pending else "انقطع اتصال المضيف. أُوقفت الجلسة الجماعية ولم يتم تحويلها تلقائياً إلى مباراة فردية."
+	var was_active := was_lobby or was_preparing or session_state == SessionState.MATCH
+	var previous_ip := connection_target_ip
+	var reason := "انقطع اتصال المضيف قبل اكتمال التحقق من إصدار اللعبة." if was_pending else "انقطع اتصال المضيف. أُوقفت الجلسة الجماعية؛ لن تتحول إلى مباراة فردية تلقائياً."
 	_log_network_event("server_disconnected؛ الحالة السابقة=%s" % ("CONNECTING" if was_pending else "جلسة نشطة"))
 	offline_confirmation_required = true
-	leave_room()
+	leave_room(false)
 	_set_connection_status(reason, false)
 	if was_preparing and is_instance_valid(Loader):
 		Loader.show_failure(reason + " لم تبدأ المباراة على هذا الجهاز.")
 	elif was_active and get_tree().current_scene and get_tree().current_scene.scene_file_path != "res://scenes/main_menu.tscn":
 		get_tree().change_scene_to_file("res://scenes/main_menu.tscn")
-	call_deferred("start_scanning")
+	if was_lobby and previous_ip.is_valid_ip_address():
+		# محاولتان فقط لاستعادة غرفة الانتظار إذا كان انقطاع Wi-Fi مؤقتاً.
+		# لا نحاول استئناف جولة نشطة دون Snapshot كامل لحالة المباراة.
+		_auto_reconnect_active = true
+		_auto_reconnect_ip = previous_ip
+		_auto_reconnect_attempts = 2
+		_auto_reconnect_timer = 1.5
+		_set_connection_status(reason + " ستتم محاولتان محدودتان لإعادة الاتصال بالغرفة.", false)
+	else:
+		_auto_reconnect_active = false
+		call_deferred("start_scanning")
 
 func _fail_client_connection(message: String) -> void:
 	if session_state != SessionState.CONNECTING:
 		return
 	_log_network_event("فشل الاتصال: " + message)
 	offline_confirmation_required = true
-	leave_room()
+	var retry_was_active := _auto_reconnect_active
+	leave_room(false if retry_was_active else true)
 	_set_connection_status(message, false)
-	call_deferred("start_scanning")
+	if retry_was_active and _auto_reconnect_attempts > 0:
+		_auto_reconnect_timer = 2.5
+	else:
+		_auto_reconnect_active = false
+		call_deferred("start_scanning")
 
 @rpc("any_peer", "reliable")
 func _rpc_submit_client_hello(client_version: String, protocol_version: int, client_name: String, client_team: String) -> void:
-	if not multiplayer.is_server() or session_state != SessionState.HOSTING or not in_lobby:
+	if not multiplayer.is_server():
+		return
+	var lobby_open := session_state == SessionState.HOSTING and in_lobby
+	var active_match_open := session_state == SessionState.MATCH and _match_phase == MatchPreparationPhase.RUNNING and GameState.match_active
+	if not lobby_open and not active_match_open:
 		return
 	var sender_id := multiplayer.get_remote_sender_id()
 	if sender_id <= 1 or not _pending_handshakes.has(sender_id):
@@ -1599,6 +1792,15 @@ func _rpc_submit_client_hello(client_version: String, protocol_version: int, cli
 	lobby_players[sender_id] = {"id": sender_id, "name": safe_name, "team": safe_team}
 	_emit_lobby_list()
 	peer_joined.emit(sender_id)
+	if active_match_open:
+		var assigned_team := _choose_late_join_team(safe_team)
+		# احتفظ بالفريق المعتمد في سجل المضيف قبل استقبال Snapshot الأول.
+		# وإلا قد يعيد التحقق تثبيت الفريق الذي أرسله العميل قبل موازنة الفرق.
+		lobby_players[sender_id]["team"] = assigned_team
+		_pending_late_joins[sender_id] = {"token": _active_match_token, "stage": "world", "at": Time.get_ticks_msec()}
+		_log_network_event("قبول مصافحة لاعب متأخر peer_id=%d name=%s team=%s؛ بدء تسليم Snapshot المباراة" % [sender_id, safe_name, assigned_team])
+		rpc_id(sender_id, "_rpc_late_join_offer", sender_id, _active_match_token, _active_match_config.duplicate(true), assigned_team, GameState.player_name)
+		return
 	_log_network_event("اكتملت المصافحة وقُبل العميل peer_id=%d name=%s؛ المتصلون=%d" % [sender_id, safe_name, connected_peers.size()])
 	_set_connection_status("انضم %s إلى غرفة الانتظار بنجاح (peer_id=%d)." % [safe_name, sender_id], true)
 	# تأكيد القبول يسبق لقطة أعضاء الغرفة على القناة الموثوقة نفسها.
@@ -1610,6 +1812,177 @@ func _rpc_submit_client_hello(client_version: String, protocol_version: int, cli
 			continue
 		if lobby_players.has(sender_id):
 			rpc_id(existing_id, "_rpc_lobby_player", sender_id, safe_name, safe_team)
+
+func _choose_late_join_team(preferred: String) -> String:
+	var active_teams := GameState.get_active_teams()
+	if active_teams.is_empty():
+		return GameState.ALL_TEAMS[0]
+	if GameState.game_mode == GameState.GameMode.ZOMBIE or GameState.game_mode == GameState.GameMode.FREE_ROAM:
+		return active_teams[0]
+	var counts: Dictionary = {}
+	for team_name in active_teams:
+		counts[team_name] = 0
+	for player_info in lobby_players.values():
+		var t := str(player_info.get("team", ""))
+		if counts.has(t):
+			counts[t] = int(counts[t]) + 1
+	var best := active_teams[0]
+	for team_name in active_teams:
+		if int(counts.get(team_name, 0)) < int(counts.get(best, 0)):
+			best = team_name
+	if active_teams.has(preferred) and int(counts.get(preferred, 0)) <= int(counts.get(best, 0)) + 1:
+		return preferred
+	return best
+
+func is_late_joining_client() -> bool:
+	return _late_joining_client
+
+func notify_local_late_join_world_ready(initial_snapshot: Dictionary) -> void:
+	if not _late_joining_client or _late_join_client_token.is_empty() or _peer == null or session_state != SessionState.MATCH_PREPARING:
+		return
+	rpc_id(1, "_rpc_client_late_join_world_ready", _late_join_client_token, initial_snapshot)
+	_log_network_event("اكتمل إنشاء عالم اللاعب المتأخر؛ إرسال تعريف اللاعب لبدء نقل الحالة الكاملة")
+
+@rpc("authority", "reliable")
+func _rpc_late_join_offer(client_peer_id: int, token: String, config: Dictionary, assigned_team: String, host_name: String) -> void:
+	if multiplayer.get_remote_sender_id() != 1 or session_state != SessionState.CONNECTING or client_peer_id != get_my_peer_id():
+		return
+	if token.is_empty() or config.is_empty() or not GameState.ALL_TEAMS.has(assigned_team):
+		_fail_client_connection("وصلت بيانات انضمام متأخر غير صالحة من المضيف.")
+		return
+	var config_error := _validate_and_apply_match_config(config)
+	if not config_error.is_empty():
+		rpc_id(1, "_rpc_client_late_join_failed", token, config_error)
+		_fail_client_connection(config_error)
+		return
+	GameState.player_team = assigned_team
+	_active_match_token = token
+	_active_match_config = config.duplicate(true)
+	_late_join_client_token = token
+	_late_joining_client = true
+	_match_phase = MatchPreparationPhase.LOADING_WORLD
+	_match_phase_started_msec = Time.get_ticks_msec()
+	session_state = SessionState.MATCH_PREPARING
+	in_lobby = false
+	GameState.is_multiplayer = true
+	GameState.match_active = false
+	connected_peers[1] = true
+	_connection_started_msec = 0
+	_set_connection_status("انضممت إلى مباراة جارية. جارٍ تحميل الخريطة ثم استلام حالة الجولة الحالية…", true)
+	_log_network_event("قبول عرض الانضمام المتأخر token=%s؛ الفريق=%s؛ المضيف=%s" % [token, assigned_team, host_name])
+	Loader.call_deferred("go", "res://scenes/game_world.tscn")
+
+@rpc("any_peer", "reliable")
+func _rpc_client_late_join_world_ready(token: String, initial_snapshot: Dictionary) -> void:
+	if not multiplayer.is_server() or session_state != SessionState.MATCH or _match_phase != MatchPreparationPhase.RUNNING or not GameState.match_active or token != _active_match_token:
+		return
+	var sender := multiplayer.get_remote_sender_id()
+	if sender <= 1 or not _pending_late_joins.has(sender):
+		return
+	var pending_info: Dictionary = _pending_late_joins[sender]
+	if str(pending_info.get("token", "")) != token or str(pending_info.get("stage", "")) != "world":
+		return
+	_accept_player_snapshot(sender, initial_snapshot)
+	if not _peer_latest_snapshots.has(sender):
+		rpc_id(sender, "_rpc_late_join_failed", "تعذر التحقق من موقع اللاعب أو بياناته الأولية.")
+		_pending_late_joins.erase(sender)
+		if _peer != null:
+			_peer.disconnect_peer(sender, true)
+		return
+	var scene := get_tree().current_scene
+	if scene == null or not scene.has_method("build_late_join_snapshot"):
+		rpc_id(sender, "_rpc_late_join_failed", "تعذر تجهيز Snapshot العالم الحالي على المضيف.")
+		_pending_late_joins.erase(sender)
+		if _peer != null:
+			_peer.disconnect_peer(sender, true)
+		return
+	var payload: Dictionary = scene.call("build_late_join_snapshot")
+	if payload.is_empty():
+		rpc_id(sender, "_rpc_late_join_failed", "حالة المباراة الحالية غير جاهزة للإرسال.")
+		_pending_late_joins.erase(sender)
+		if _peer != null:
+			_peer.disconnect_peer(sender, true)
+		return
+	_pending_late_joins[sender]["stage"] = "apply"
+	_pending_late_joins[sender]["at"] = Time.get_ticks_msec()
+	rpc_id(sender, "_rpc_late_join_world_snapshot", token, payload)
+	_log_network_event("أرسل المضيف Snapshot كامل الانضمام المتأخر إلى peer_id=%d" % sender)
+
+@rpc("authority", "reliable")
+func _rpc_late_join_world_snapshot(token: String, payload: Dictionary) -> void:
+	if multiplayer.get_remote_sender_id() != 1 or not _late_joining_client or token != _late_join_client_token or session_state != SessionState.MATCH_PREPARING:
+		return
+	var scene := get_tree().current_scene
+	if scene == null or not scene.has_method("apply_late_join_snapshot"):
+		rpc_id(1, "_rpc_client_late_join_failed", token, "مشهد المباراة لا يدعم استعادة الحالة الحالية.")
+		return
+	var applied := bool(scene.call("apply_late_join_snapshot", payload))
+	if not applied:
+		rpc_id(1, "_rpc_client_late_join_failed", token, "تعذر تطبيق حالة العالم الحالية.")
+		return
+	rpc_id(1, "_rpc_client_late_join_snapshot_applied", token)
+	_log_network_event("تم تطبيق حالة المباراة المستلمة بنجاح؛ ننتظر اعتماد المضيف النهائي")
+
+@rpc("any_peer", "reliable")
+func _rpc_client_late_join_snapshot_applied(token: String) -> void:
+	if not multiplayer.is_server() or token != _active_match_token:
+		return
+	var sender := multiplayer.get_remote_sender_id()
+	if sender <= 1 or not _pending_late_joins.has(sender) or str(_pending_late_joins[sender].get("stage", "")) != "apply":
+		return
+	var new_player_snapshot := get_peer_snapshot(sender)
+	if new_player_snapshot.is_empty():
+		return
+	# يعلن المضيف اللاعب الجديد إلى كل العملاء الموجودين بعد أن استلم اللاعب الجديد صورة العالم.
+	rpc("_rpc_player_snapshot", sender, new_player_snapshot)
+	rpc_id(sender, "_rpc_late_join_commit", token)
+	_pending_late_joins.erase(sender)
+	_log_network_event("اكتمل الانضمام المتأخر peer_id=%d؛ أُعلن اللاعب لبقية الأجهزة" % sender)
+	_set_connection_status("انضم لاعب جديد إلى المباراة الجارية.", true)
+
+@rpc("authority", "reliable")
+func _rpc_late_join_commit(token: String) -> void:
+	if multiplayer.get_remote_sender_id() != 1 or not _late_joining_client or token != _late_join_client_token:
+		return
+	_late_joining_client = false
+	_late_join_client_token = ""
+	_match_phase = MatchPreparationPhase.RUNNING
+	_match_phase_started_msec = 0
+	session_state = SessionState.MATCH
+	in_lobby = false
+	GameState.is_multiplayer = true
+	GameState.match_active = true
+	var scene := get_tree().current_scene
+	if scene != null and scene.has_method("complete_late_join"):
+		scene.call("complete_late_join")
+	_set_connection_status("اكتمل الانضمام إلى المباراة الجارية. أصبحت متصلاً مع بقية اللاعبين.", true)
+	_log_network_event("اعتماد نهائي للانضمام المتأخر token=%s" % token)
+
+@rpc("authority", "reliable")
+func _rpc_late_join_failed(message: String) -> void:
+	if multiplayer.get_remote_sender_id() != 1 or not _late_joining_client:
+		return
+	_late_joining_client = false
+	_late_join_client_token = ""
+	GameState.match_active = false
+	_set_connection_status(message, false)
+	_log_network_event("فشل الانضمام المتأخر: %s" % message)
+	leave_room(false)
+	Loader.show_failure(message + "\nلم تتأثر المباراة لدى بقية اللاعبين.")
+
+@rpc("any_peer", "reliable")
+func _rpc_client_late_join_failed(token: String, reason: String) -> void:
+	if not multiplayer.is_server() or token != _active_match_token:
+		return
+	var sender := multiplayer.get_remote_sender_id()
+	if sender <= 1 or not _pending_late_joins.has(sender):
+		return
+	_log_network_event("رفض الانضمام المتأخر peer_id=%d؛ السبب=%s" % [sender, reason.substr(0, 160)])
+	_pending_late_joins.erase(sender)
+	if connected_peers.has(sender):
+		rpc_id(sender, "_rpc_late_join_failed", reason.substr(0, 220))
+		if _peer != null:
+			_peer.disconnect_peer(sender, true)
 
 func _notify_then_disconnect_peer(peer_id: int, message: String) -> void:
 	if _peer == null or not multiplayer.is_server() or peer_id <= 1:
@@ -1636,6 +2009,10 @@ func _rpc_client_accepted(client_peer_id: int, host_name: String) -> void:
 	_connection_started_msec = 0
 	offline_confirmation_required = false
 	_log_network_event("أكد المضيف قبول اللاعب؛ host_peer_id=1 local_peer_id=%d host=%s" % [client_peer_id, host_name])
+	_auto_reconnect_active = false
+	_auto_reconnect_ip = ""
+	_auto_reconnect_attempts = 0
+	_auto_reconnect_timer = 0.0
 	_set_connection_status("تم الاتصال بالمضيف والانضمام إلى غرفة الانتظار بنجاح. اختر فرقتك وانتظر المضيف.", true)
 
 @rpc("authority", "reliable")
@@ -1655,6 +2032,7 @@ func broadcast_player_snapshot(snapshot: Dictionary) -> void:
 	var payload: Dictionary = snapshot.duplicate(true)
 	payload["name"] = GameState.player_name.substr(0, 32)
 	payload["team"] = GameState.player_team
+	payload["character_id"] = clampi(int(payload.get("character_id", CharacterData.selected())), 0, CharacterData.CHARACTERS.size() - 1)
 	if multiplayer.is_server():
 		_accept_player_snapshot(local_peer, payload)
 		rpc("_rpc_player_snapshot", local_peer, payload)
@@ -1691,6 +2069,7 @@ func _sanitize_player_snapshot(peer_id: int, raw: Dictionary) -> Dictionary:
 		safe_vehicle_id = accepted_seat.x
 		safe_seat = accepted_seat.y
 		safe_seated = accepted_seat.x >= 0 and accepted_seat.y >= 0
+	var safe_character_id := clampi(int(raw.get("character_id", -1)), -1, CharacterData.CHARACTERS.size() - 1)
 	return {
 		"pos": pos,
 		"velocity": Vector3(clampf(velocity.x, -45.0, 45.0), clampf(velocity.y, -45.0, 45.0), clampf(velocity.z, -45.0, 45.0)),
@@ -1706,6 +2085,7 @@ func _sanitize_player_snapshot(peer_id: int, raw: Dictionary) -> Dictionary:
 		"firing": bool(raw.get("firing", false)),
 		"reloading": bool(raw.get("reloading", false)),
 		"weapon": clampi(int(raw.get("weapon", 0)), 0, WeaponData.WEAPONS.size() - 1),
+		"character_id": safe_character_id,
 		"dead": safe_hp <= 0 or bool(raw.get("dead", false)),
 		"seated": safe_seated,
 		"vehicle_id": safe_vehicle_id,

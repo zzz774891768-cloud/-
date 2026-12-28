@@ -7,6 +7,7 @@ var _area_id: int = -1
 var _area: Area3D
 
 func _ready() -> void:
+	add_to_group("lan_smoke_clouds")
 	_area_id = int(get_instance_id())
 	var material := StandardMaterial3D.new()
 	material.albedo_color = Color(0.82, 0.84, 0.86, 0.72)
@@ -34,6 +35,12 @@ func _ready() -> void:
 	_area.body_exited.connect(_on_body_exited)
 	add_child(_area)
 	AudioManager.play("smoke_hiss", -1.0)
+
+func get_late_join_state() -> Dictionary:
+	return {"owner": owner_peer_id, "pos": global_position, "remaining": clampf(_life_left, 0.0, 10.0)}
+
+func restore_late_join_life(remaining: float) -> void:
+	_life_left = clampf(remaining, 0.1, 10.0)
 
 func _process(delta: float) -> void:
 	_life_left -= delta
