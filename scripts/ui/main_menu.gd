@@ -116,7 +116,7 @@ func _build_menu() -> void:
 
 	var btn_quick_play := Button.new()
 	btn_quick_play.text = "ابدأ المعركة"
-	btn_quick_play.custom_minimum_size = Vector2(150, 44)
+	btn_quick_play.custom_minimum_size = Vector2(176, 60)
 	btn_quick_play.add_theme_font_size_override("font_size", 18)
 	UITheme.style_button(btn_quick_play, UITheme.EMERALD, Color(0.45, 0.95, 0.62, 0.5), 12, 2)
 	btn_quick_play.pressed.connect(_start_singleplayer)
@@ -124,7 +124,8 @@ func _build_menu() -> void:
 
 	var btn_home := Button.new()
 	btn_home.text = "الرئيسية"
-	btn_home.custom_minimum_size = Vector2(130, 44)
+	btn_home.custom_minimum_size = Vector2(160, 60)
+	btn_home.add_theme_font_size_override("font_size", 18)
 	btn_home.pressed.connect(func():
 		for n in get_children():
 			if n is TitleScreen:
@@ -140,8 +141,8 @@ func _build_menu() -> void:
 	for i in range(tab_titles.size()):
 		var tb := Button.new()
 		tb.text = tab_titles[i]
-		tb.custom_minimum_size = Vector2(150, 44)
-		tb.add_theme_font_size_override("font_size", 16)
+		tb.custom_minimum_size = Vector2(176, 60)
+		tb.add_theme_font_size_override("font_size", 18)
 		var idx := i
 		tb.pressed.connect(func():
 			AudioManager.play("ui_click")
@@ -176,7 +177,7 @@ func _build_menu() -> void:
 	stack.custom_minimum_size.y = maxf(460.0, tab_min_height + 20.0)
 
 	# Subtle footer credit
-	var credit := UITheme.make_label("تطوير عبدالرحمن الراشدي  |  الإصدار v8.0.3", 12, UITheme.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+	var credit := UITheme.make_label("تطوير عبدالرحمن الراشدي  |  الإصدار v8.0.7", 12, UITheme.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER)
 	root_v.add_child(credit)
 
 func _build_tab_play() -> Control:
@@ -264,7 +265,7 @@ func _build_tab_play() -> Control:
 
 	var btn_start := Button.new()
 	btn_start.text = "ابدأ اللعب الآن (ضد البوتات)"
-	btn_start.custom_minimum_size = Vector2(0, 56)
+	btn_start.custom_minimum_size = Vector2(0, 60)
 	btn_start.add_theme_font_size_override("font_size", 21)
 	UITheme.style_button(btn_start, UITheme.EMERALD, Color(0.45, 0.95, 0.62, 0.55), 14, 2)
 	btn_start.pressed.connect(_start_singleplayer)
@@ -327,7 +328,7 @@ func _build_tab_loadout() -> Control:
 		var sb := Button.new()
 		sb.text = GameState.get_skin_name(s_i)
 		sb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		sb.custom_minimum_size = Vector2(0, 42)
+		sb.custom_minimum_size = Vector2(0, 60)
 		var s_idx := s_i
 		sb.pressed.connect(func():
 			AudioManager.play("ui_click")
@@ -356,7 +357,7 @@ func _build_tab_lan() -> Control:
 	mode_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	mode_row.add_child(mode_label)
 	_lan_mode_select = OptionButton.new()
-	_lan_mode_select.custom_minimum_size = Vector2(0, 42)
+	_lan_mode_select.custom_minimum_size = Vector2(0, 60)
 	_lan_mode_select.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	for mode_id in range(5):
 		_lan_mode_select.add_item(GameState.get_mode_name(mode_id), mode_id)
@@ -376,7 +377,7 @@ func _build_tab_lan() -> Control:
 	var btn_host := Button.new()
 	btn_host.text = "إنشاء غرفة انتظار محلية (Host)"
 	btn_host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	btn_host.custom_minimum_size = Vector2(0, 46)
+	btn_host.custom_minimum_size = Vector2(0, 60)
 	btn_host.add_theme_font_size_override("font_size", 17)
 	UITheme.style_button(btn_host, UITheme.BLUE, Color(0.5, 0.82, 1.0, 0.5), 14, 2)
 	btn_host.pressed.connect(func():
@@ -391,7 +392,8 @@ func _build_tab_lan() -> Control:
 	host_row.add_child(btn_host)
 	_btn_host_start = Button.new()
 	_btn_host_start.text = "ابدأ المعركة للجميع"
-	_btn_host_start.custom_minimum_size = Vector2(170, 46)
+	_btn_host_start.custom_minimum_size = Vector2(200, 60)
+	_btn_host_start.add_theme_font_size_override("font_size", 19)
 	_btn_host_start.disabled = true
 	UITheme.style_button(_btn_host_start, UITheme.EMERALD)
 	_btn_host_start.pressed.connect(func():
@@ -407,11 +409,12 @@ func _build_tab_lan() -> Control:
 	_ip_input = LineEdit.new()
 	_ip_input.placeholder_text = "أدخل عنوان المضيف مثلاً: 192.168.43.1"
 	_ip_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_ip_input.custom_minimum_size = Vector2(0, 42)
+	_ip_input.custom_minimum_size = Vector2(0, 60)
 	ip_row.add_child(_ip_input)
 	var btn_join := Button.new()
 	btn_join.text = "انضمام للغرفة"
-	btn_join.custom_minimum_size = Vector2(145, 42)
+	btn_join.custom_minimum_size = Vector2(168, 56)
+	btn_join.add_theme_font_size_override("font_size", 18)
 	UITheme.style_button(btn_join, UITheme.GOLD_DARK)
 	btn_join.pressed.connect(func():
 		AudioManager.play("ui_click")
@@ -456,7 +459,8 @@ func _build_tab_settings() -> Control:
 	for i in range(category_names.size()):
 		var btn := Button.new()
 		btn.text = category_names[i]
-		btn.custom_minimum_size = Vector2(138, 42)
+		btn.custom_minimum_size = Vector2(176, 60)
+		btn.add_theme_font_size_override("font_size", 18)
 		var page_idx := i
 		btn.pressed.connect(func():
 			AudioManager.play("ui_click")
@@ -466,7 +470,8 @@ func _build_tab_settings() -> Control:
 		nav.add_child(btn)
 	var save_btn := Button.new()
 	save_btn.text = "حفظ الإعدادات"
-	save_btn.custom_minimum_size = Vector2(138, 42)
+	save_btn.custom_minimum_size = Vector2(176, 60)
+	save_btn.add_theme_font_size_override("font_size", 18)
 	UITheme.style_button(save_btn, UITheme.EMERALD)
 	save_btn.pressed.connect(func():
 		GameState.save_settings()
@@ -572,7 +577,7 @@ func _build_settings_audio_page() -> Control:
 	page.add_child(_mk_toggle_btn("تفعيل المؤثرات الصوتية", GameState.sfx_enabled, func(on: bool): GameState.sfx_enabled = on))
 	var test_btn := Button.new()
 	test_btn.text = "اختبار صوت الواجهة"
-	test_btn.custom_minimum_size = Vector2(0, 42)
+	test_btn.custom_minimum_size = Vector2(0, 60)
 	UITheme.style_button(test_btn, UITheme.BLUE)
 	test_btn.pressed.connect(func():
 		AudioManager.play("ui_click")
@@ -612,7 +617,7 @@ func _build_settings_stats_page() -> Control:
 	page.add_child(_settings_stats_label)
 	var reset_stats := Button.new()
 	reset_stats.text = "تصفير الإحصائيات المحفوظة"
-	reset_stats.custom_minimum_size = Vector2(0, 44)
+	reset_stats.custom_minimum_size = Vector2(0, 60)
 	UITheme.style_button(reset_stats, UITheme.CRIMSON)
 	reset_stats.pressed.connect(func():
 		var dialog := ConfirmationDialog.new()
@@ -630,7 +635,7 @@ func _build_settings_stats_page() -> Control:
 	page.add_child(reset_stats)
 	var defaults_btn := Button.new()
 	defaults_btn.text = "استعادة الإعدادات الافتراضية"
-	defaults_btn.custom_minimum_size = Vector2(0, 44)
+	defaults_btn.custom_minimum_size = Vector2(0, 60)
 	UITheme.style_button(defaults_btn, UITheme.SLATE)
 	defaults_btn.pressed.connect(func():
 		var dialog := ConfirmationDialog.new()
@@ -678,7 +683,8 @@ func _mk_cycle_row(lbl: Label, btn_txt: String, on_step: Callable) -> HBoxContai
 	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var b := Button.new()
 	b.text = btn_txt
-	b.custom_minimum_size = Vector2(148, 38)
+	b.custom_minimum_size = Vector2(184, 58)
+	b.add_theme_font_size_override("font_size", 18)
 	UITheme.style_button(b, UITheme.SLATE)
 	b.pressed.connect(func():
 		AudioManager.play("ui_click")
@@ -708,7 +714,7 @@ func _mk_toggle_btn(title: String, initial: bool, on_toggle: Callable) -> CheckB
 	var cb := CheckButton.new()
 	cb.text = title
 	cb.button_pressed = initial
-	cb.add_theme_font_size_override("font_size", 16)
+	cb.add_theme_font_size_override("font_size", 17)
 	cb.toggled.connect(func(pressed: bool):
 		AudioManager.play("ui_click")
 		on_toggle.call(pressed)
@@ -735,6 +741,8 @@ func _select_tab(idx: int) -> void:
 
 func _start_singleplayer() -> void:
 	AudioManager.play("ui_click")
+	# افصل أي جلسة LAN قديمة حتى لا يتسرّب وضع الشبكة إلى المباراة الفردية.
+	NetworkManager.leave_room()
 	GameState.is_multiplayer = false
 	GameState.save_settings()
 	Loader.go("res://scenes/game_world.tscn")
@@ -797,7 +805,7 @@ func _on_rooms_updated(rooms: Array) -> void:
 		var label := "غرفة %s (%s • %d فرق) — %s" % [str(r["name"]), GameState.get_mode_name(int(r["mode"])), int(r.get("team_count", 2)), ip]
 		var btn := Button.new()
 		btn.text = label
-		btn.custom_minimum_size = Vector2(0, 46)
+		btn.custom_minimum_size = Vector2(0, 60)
 		UITheme.style_button(btn, UITheme.EMERALD)
 		btn.pressed.connect(func(): NetworkManager.join_room(ip))
 		_rooms_box.add_child(btn)

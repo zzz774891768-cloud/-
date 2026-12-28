@@ -151,11 +151,11 @@ func _build_hero() -> Control:
 		if menu != null:
 			menu.call("_start_singleplayer")
 	)
-	start.custom_minimum_size = Vector2(170, 50)
-	start.add_theme_font_size_override("font_size", 18)
+	start.custom_minimum_size = Vector2(200, 64)
+	start.add_theme_font_size_override("font_size", 21)
 	var online := _button(actions, "العب مع صديق", UITheme.BLUE, _open_tab.bind(2))
-	online.custom_minimum_size = Vector2(160, 50)
-	online.add_theme_font_size_override("font_size", 17)
+	online.custom_minimum_size = Vector2(200, 64)
+	online.add_theme_font_size_override("font_size", 19)
 
 	var preview := _build_preview()
 	preview.custom_minimum_size = Vector2(128, 124)
@@ -194,9 +194,9 @@ func _refresh_info() -> void:
 
 func _nav_button(parent: Node, text: String, builder: Callable) -> void:
 	var button := _button(parent, text, UITheme.SLATE, _show.bind(builder))
-	button.custom_minimum_size = Vector2(148, 48)
+	button.custom_minimum_size = Vector2(174, 60)
 	button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	button.add_theme_font_size_override("font_size", 17)
+	button.add_theme_font_size_override("font_size", 19)
 	_nav[builder] = button
 
 func _grid(columns: int = 2) -> GridContainer:
@@ -233,7 +233,7 @@ func _option(parent: Node, text: String, key: String, count: int) -> void:
 		_show(_current)
 	)
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	button.custom_minimum_size.y = 48
+	button.custom_minimum_size.y = 62
 
 func _page_play() -> void:
 	_title("اختر طور اللعب")
@@ -243,7 +243,7 @@ func _page_play() -> void:
 		GameState.save_settings()
 		_show(_current)
 	)
-	quality_button.custom_minimum_size.y = 48
+	quality_button.custom_minimum_size.y = 62
 	if Loader.last_load_ms > 0:
 		_note("زمن آخر تحميل للخريطة: %.1f ثانية" % (Loader.last_load_ms / 1000.0))
 
@@ -259,7 +259,7 @@ func _page_play() -> void:
 			_show(_current)
 		)
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		button.custom_minimum_size.y = 52
+		button.custom_minimum_size.y = 64
 	_note(about)
 
 	_title("إعدادات الجولة")
@@ -288,7 +288,7 @@ func _page_more() -> void:
 	]:
 		var button := _button(grid, str(item[0]), item[1], item[2])
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		button.custom_minimum_size.y = 50
+		button.custom_minimum_size.y = 62
 
 func _page_missions() -> void:
 	_title("المهام")
@@ -397,8 +397,8 @@ func _open_tab(index: int) -> void:
 func _button(parent: Node, text: String, color: Color, action: Callable) -> Button:
 	var button := TapButton.new()
 	button.text = text
-	button.custom_minimum_size = Vector2(0, 48)
-	button.add_theme_font_size_override("font_size", 17)
+	button.custom_minimum_size = Vector2(0, 62)
+	button.add_theme_font_size_override("font_size", 19)
 	UITheme.style_button(button, color, Color(1, 1, 1, 0.22), 12, 1)
 	button.pressed.connect(func(): AudioManager.play("ui_click"))
 	button.pressed.connect(action)

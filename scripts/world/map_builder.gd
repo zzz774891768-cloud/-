@@ -2,14 +2,26 @@ extends Node3D
 
 signal world_initialization_completed
 var world_initialized := false
+var _loading_status: String = "بدء تهيئة العالم…"
 var _district_builder: Districts = null
 var _road_builder: RoadBuilder = null
 var _perf_optimizer: PerfOptimizer = null
 
 func wait_until_initialized() -> void:
-	if world_initialized:
-		return
-	await world_initialization_completed
+	# polling آمن حتى لا نفقد إشارة الجاهزية إذا اكتمل المشهد قبل اتصال المنتظر.
+	while not world_initialized and is_inside_tree():
+		await get_tree().process_frame
+
+func is_world_initialized() -> bool:
+	return world_initialized
+
+func get_loading_status() -> String:
+	return _loading_status
+
+func _set_loading_status(value: String) -> void:
+	_loading_status = value
+	if is_instance_valid(Loader):
+		Loader.set_loading_status(value)
 
 const ConstructionSiteScript = preload("res://scripts/world/construction_site.gd")
 
@@ -28,6 +40,8 @@ var _bomb_work := 0
 var _construction: Node3D = null
 var _ai_fighters_spawned: bool = false
 var _team_selection_pending: bool = false
+var _team_picker_shown: bool = false
+var _match_start_pending: bool = true
 
 var _mat_sand: StandardMaterial3D
 var _mat_road: StandardMaterial3D
@@ -41,9 +55,11 @@ var _house_detail: StaticBatch
 
 func _ready() -> void:
 	GameState.reset_match()
-	# احسم الحاجة لاختيار الفريق من البداية حتى لا يبدأ العداد أثناء بناء العالم.
+	# أبقِ الجولة والعداد متوقفين حتى اكتمال العالم واختيار الفريق وتجهيز البوتات.
+	_match_start_pending = true
 	_team_selection_pending = _requires_team_selection()
 	CrashTrace.mark("بدء تجهيز العالم")
+	_set_loading_status("تهيئة الإضاءة والمواد…")
 	# تشغيل ملف الأداء قبل بناء المجسمات حتى تُخفّض الأجهزة الضعيفة الجودة منذ البداية.
 	_perf_optimizer = PerfOptimizer.new()
 	_perf_optimizer.world = self
@@ -51,6 +67,7 @@ func _ready() -> void:
 	_init_materials()
 	_setup_environment()
 	await get_tree().process_frame
+	_set_loading_status("بناء الطرق والأحياء…")
 	_build_ground_and_roads()
 	# الطرق والأحياء تُبنى على دفعات متوازية؛ لا نبدأ بقية العالم قبل اكتمالهما.
 	if _road_builder != null and not _road_builder.build_complete:
@@ -58,39 +75,61 @@ func _ready() -> void:
 	if _district_builder != null and not _district_builder.build_complete:
 		await _district_builder.build_completed
 	await get_tree().process_frame
+	_set_loading_status("إنارة الشوارع وتجهيز خلفية الخريطة…")
 	_build_district_roads()
 	await _build_street_lights()
 	await _build_backdrop_scaled()
 	await get_tree().process_frame
+	_set_loading_status("بناء المنازل والمباني القابلة للدخول…")
 	CrashTrace.mark("تجهيز المباني القابلة للدخول")
 	await _build_enterable_houses()
+	_set_loading_status("تجهيز الأحياء والمعالم…")
 	await _build_scenic_town_and_cover()
 	await _build_cover_bushes_and_beacons()
+	_set_loading_status("إنشاء السيارات والعناصر…")
 	await _spawn_vehicles()
 	await _spawn_new_world_props()
 	_setup_construction_site()
 	await get_tree().process_frame
+	_set_loading_status("توزيع الأدوات وأهداف الطور…")
 	await _spawn_pickups()
 	_setup_mode_objects()
+	_set_loading_status("إنشاء اللاعب وواجهة التحكم…")
 	_spawn_player_and_hud()
 	# امنع تحريك اللاعب أو إطلاق النار أثناء تجهيز بقية العالم.
 	_set_local_player_controls(false)
+	_set_loading_status("تجهيز المدن والأنظمة المساندة…")
 	await _build_cities()
+	_set_loading_status("ربط اللاعبين والاتصال…")
 	_setup_multiplayer_hooks()
-	if not _team_selection_pending:
+	# في اللعب الجماعي غير المعتمد على اختيار فريق نحتفظ بالسلوك الحالي.
+	# في اللعب الفردي نؤجل البوتات إلى ما بعد إخفاء شاشة تحميل الخريطة.
+	if GameState.is_multiplayer and not _team_selection_pending:
 		await _spawn_ai_fighters()
-	if GameState.is_multiplayer:
-		_setup_multiplayer_extras.call_deferred()
-	elif GameState.civilians_enabled and GameState.game_mode != GameState.GameMode.ZOMBIE:
+		_match_start_pending = false
+	if not GameState.is_multiplayer and GameState.civilians_enabled and GameState.game_mode != GameState.GameMode.ZOMBIE:
 		var people := CrowdSpots.new()
 		people.player = _player
 		add_child(people)
 		add_child(Traffic.new())
 	world_initialized = true
-	if not _team_selection_pending:
-		_set_local_player_controls(true)
+	# لا نفتح التحكم هنا: اللعب الفردي قد يحتاج بعد التحميل إلى اختيار الفريق أو إنشاء البوتات.
+	_loading_status = "اكتمل تجهيز العالم. جارٍ إنهاء إعداد المباراة…"
 	CrashTrace.mark("اكتمل تجهيز العالم")
 	world_initialization_completed.emit()
+	# انتظر اختفاء Loader فعلياً قبل عرض أي نافذة أو بدء تجهيز لاحق.
+	var loader_hidden: bool = await Loader.wait_until_hidden()
+	if not loader_hidden or not is_inside_tree():
+		return
+	if GameState.is_multiplayer:
+		_setup_multiplayer_extras()
+		if not _team_selection_pending:
+			_set_local_player_controls(true)
+	else:
+		if _team_selection_pending:
+			_show_team_picker()
+		else:
+			await _finish_singleplayer_startup()
 
 func _init_materials() -> void:
 	if GameState.selected_map == 1:
@@ -1089,13 +1128,14 @@ func _spawn_player_and_hud() -> void:
 		_hud.bind_player(_player)
 
 func _spawn_zombie_wave(wave_num: int) -> void:
-	var count := mini(4 + wave_num * 2, 20)
+	var count := mini(4 + wave_num, 12) if PerfOptimizer.is_low_end() else mini(4 + wave_num * 2, 20)
 	GameState.zombie_alive = count
 	GameState.objective_changed.emit("موجة الزومبي %d — متبقٍ: %d" % [wave_num, count])
 	# ننتظر حتى تُسجَّل أجسام العالم في الفيزياء قبل فحص المكان
 	for i in range(2):
 		await get_tree().physics_frame
 	for i in range(count):
+		_set_loading_status("إنشاء موجة الزومبي: %d / %d" % [i + 1, count])
 		var z := BotAI.new()
 		z.is_zombie = true
 		z.display_name = "زومبي %d" % (i + 1)
@@ -1180,11 +1220,32 @@ func _setup_multiplayer_hooks() -> void:
 		NetworkManager.announce_player_presence(_player.global_position, _player.rotation.y, _player.hp, _player.team, _player.display_name)
 
 func _requires_team_selection() -> bool:
-	if not GameState.is_multiplayer:
-		return false
+	# اختيار الفريق مطلوب في أطوار الفرق سواء لعب المستخدم منفرداً أو عبر الشبكة.
 	return GameState.game_mode == GameState.GameMode.TDM \
 		or GameState.game_mode == GameState.GameMode.DOMINATION \
 		or GameState.game_mode == GameState.GameMode.BOMB
+
+func _show_team_picker() -> void:
+	if _team_picker_shown or not _team_selection_pending or not is_inside_tree():
+		return
+	_team_picker_shown = true
+	_set_local_player_controls(false)
+	var picker := TeamPicker.new()
+	picker.team_chosen.connect(_on_team_chosen)
+	add_child(picker)
+
+func _finish_singleplayer_startup() -> void:
+	if not is_inside_tree():
+		return
+	_match_start_pending = true
+	_set_local_player_controls(false)
+	Loader.begin_task("تجهيز المقاتلين والذكاء الاصطناعي…")
+	await _spawn_ai_fighters()
+	if not is_inside_tree():
+		return
+	_match_start_pending = false
+	_set_local_player_controls(true)
+	Loader.finish_task()
 
 func _spawn_ai_fighters() -> void:
 	if _ai_fighters_spawned:
@@ -1198,11 +1259,17 @@ func _spawn_ai_fighters() -> void:
 		return
 	var active := GameState.get_active_teams()
 	var q := clampi(GameState.graphics_quality, 0, 2)
-	var per_team: int = [3, 4, 5][q] if active.size() == 2 else [2, 3, 3][q]
+	var per_team: int = 2 if PerfOptimizer.is_low_end() else ([3, 4, 5][q] if active.size() == 2 else [2, 3, 3][q])
+	var spawned := 0
+	var total_to_spawn := 0
+	for team_name in active:
+		total_to_spawn += per_team if team_name != GameState.player_team else maxi(1, per_team - 1)
 	for team_name in active:
 		var base_sp := _get_team_spawn(team_name)
 		var bot_count := per_team if team_name != GameState.player_team else maxi(1, per_team - 1)
 		for i in range(bot_count):
+			spawned += 1
+			_set_loading_status("إنشاء مقاتلي %s: %d / %d" % [GameState.get_team_name(team_name), spawned, total_to_spawn])
 			var bot := BotAI.new()
 			bot.team = team_name
 			bot.display_name = "%s %d" % [GameState.get_team_name(team_name), i + 1]
@@ -1225,33 +1292,39 @@ func _set_local_player_controls(enabled: bool) -> void:
 		_hud.visible = enabled
 
 func _setup_multiplayer_extras() -> void:
+	if not GameState.is_multiplayer:
+		return
 	var net := VehicleNet.new()
 	net.player = _player
 	net.remotes = _remote_players
 	add_child(net)
-	if not _team_selection_pending:
-		return
-	# أبقِ التحكم وواجهة اللعب مغلقين حتى يختار اللاعب فريقه.
-	_set_local_player_controls(false)
-	var picker := TeamPicker.new()
-	picker.team_chosen.connect(_on_team_chosen)
-	add_child(picker)
+	if _team_selection_pending:
+		_show_team_picker()
 
 func _on_team_chosen(team: String) -> void:
-	if not GameState.get_active_teams().has(team):
+	if not _team_selection_pending or not GameState.get_active_teams().has(team):
 		return
+	# أبقِ الجولة متوقفة، وأظهر مرحلة تجهيز قصيرة بعد اللمسة الواحدة.
+	_match_start_pending = true
+	_set_local_player_controls(false)
+	Loader.begin_task("تم اختيار الفريق. جارٍ تجهيز المقاتلين…")
 	GameState.player_team = team
 	if _player != null:
 		_player.team = team
 		_player.spawn_pos = _get_team_spawn(team)
 		_player.respawn()
-	_set_local_player_controls(true)
-	_team_selection_pending = false
 	await _spawn_ai_fighters()
+	if not is_inside_tree():
+		return
 	GameState.save_settings()
-	NetworkManager.announce_lobby_info()
-	if _player != null:
-		NetworkManager.announce_player_presence(_player.global_position, _player.rotation.y, _player.hp, _player.team, _player.display_name)
+	if GameState.is_multiplayer:
+		NetworkManager.announce_lobby_info()
+		if _player != null:
+			NetworkManager.announce_player_presence(_player.global_position, _player.rotation.y, _player.hp, _player.team, _player.display_name)
+	_team_selection_pending = false
+	_match_start_pending = false
+	_set_local_player_controls(true)
+	Loader.finish_task()
 
 func _on_peer_state(peer_id: int, pos: Vector3, yaw: float, hp: int, team: String, pname: String) -> void:
 	if not _remote_players.has(peer_id):
@@ -1294,7 +1367,7 @@ func _on_build_order_net(plot_id: int, tier: int, buyer_name: String) -> void:
 
 func _process(delta: float) -> void:
 	# لا تعدّ وقت المباراة قبل اكتمال العالم واختيار الفريق إن كان مطلوباً.
-	if not world_initialized or _team_selection_pending:
+	if not world_initialized or _team_selection_pending or _match_start_pending:
 		return
 	if not GameState.match_active:
 		return
