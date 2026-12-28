@@ -14,7 +14,7 @@ func _process(delta: float) -> void:
 	if _timer > 0.0:
 		return
 	_timer = 0.4
-	var limit: int = 4 if PerfOptimizer.is_low_end() else 8
+	var limit: int = 2 if PerfOptimizer.is_low_end() else 8
 	var from: Vector3 = player.global_position
 	for id in _people.keys():
 		var person = _people[id]

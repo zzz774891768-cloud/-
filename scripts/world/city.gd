@@ -12,7 +12,8 @@ var tint := Color.WHITE
 var _growth: Node3D
 var _mats: Dictionary = {}
 var _grid: AStarGrid2D
-var _pending: Array = [] # مبانٍ تنتظر البناء: واحد في كل إطار
+var _pending: Array = [] # مبانٍ تنتظر البناء
+var _build_timer := 0.0
 
 const CELL := 2.0
 
@@ -100,14 +101,19 @@ func rebuild() -> void:
 	_growth.add_child(label)
 
 # توزيع البناء على الإطارات يمنع تجمّد بداية المعركة
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if _pending.is_empty():
 		return
 	var cam := get_viewport().get_camera_3d()
 	if cam == null or cam.global_position.distance_to(global_position) > 270.0:
 		return
+	_build_timer -= delta
+	if _build_timer > 0.0:
+		return
 	var next: Array = _pending.pop_front()
 	_building(next[0], next[1], next[2])
+	# على الهواتف القديمة نباعد إنشاء المباني لأن كل مبنى يضيف شبكة ورسومات وتصادمات.
+	_build_timer = 0.14 if PerfOptimizer.is_low_end() else 0.025
 
 # مواقع كل المباني حتى قبل إنشائها (للخريطة)
 func footprints() -> Array[Vector3]:

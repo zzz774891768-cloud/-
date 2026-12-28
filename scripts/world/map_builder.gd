@@ -1,5 +1,16 @@
 extends Node3D
 
+signal world_initialization_completed
+var world_initialized := false
+var _district_builder: Districts = null
+var _road_builder: RoadBuilder = null
+var _perf_optimizer: PerfOptimizer = null
+
+func wait_until_initialized() -> void:
+	if world_initialized:
+		return
+	await world_initialization_completed
+
 const ConstructionSiteScript = preload("res://scripts/world/construction_site.gd")
 
 const WORLD_HALF := 400.0
@@ -15,6 +26,8 @@ var _bomb_site_pos := Vector3(0, 0.1, -24)
 var _bomb_bot_state := "idle"
 var _bomb_work := 0
 var _construction: Node3D = null
+var _ai_fighters_spawned: bool = false
+var _team_selection_pending: bool = false
 
 var _mat_sand: StandardMaterial3D
 var _mat_road: StandardMaterial3D
@@ -23,27 +36,49 @@ var _mat_wall: StandardMaterial3D
 var _mat_roof: StandardMaterial3D
 var _mat_curb: StandardMaterial3D
 var _mat_stripe: StandardMaterial3D
+var _houses: StaticBatch
+var _house_detail: StaticBatch
 
 func _ready() -> void:
 	GameState.reset_match()
+	# احسم الحاجة لاختيار الفريق من البداية حتى لا يبدأ العداد أثناء بناء العالم.
+	_team_selection_pending = _requires_team_selection()
+	CrashTrace.mark("بدء تجهيز العالم")
+	# تشغيل ملف الأداء قبل بناء المجسمات حتى تُخفّض الأجهزة الضعيفة الجودة منذ البداية.
+	_perf_optimizer = PerfOptimizer.new()
+	_perf_optimizer.world = self
+	add_child(_perf_optimizer)
 	_init_materials()
 	_setup_environment()
+	await get_tree().process_frame
 	_build_ground_and_roads()
+	# الطرق والأحياء تُبنى على دفعات متوازية؛ لا نبدأ بقية العالم قبل اكتمالهما.
+	if _road_builder != null and not _road_builder.build_complete:
+		await _road_builder.build_completed
+	if _district_builder != null and not _district_builder.build_complete:
+		await _district_builder.build_completed
+	await get_tree().process_frame
 	_build_district_roads()
-	_build_street_lights()
-	_build_backdrop_scaled()
-	_build_enterable_houses()
-	_build_scenic_town_and_cover()
-	_build_cover_bushes_and_beacons()
-	_spawn_vehicles()
-	_spawn_new_world_props()
+	await _build_street_lights()
+	await _build_backdrop_scaled()
+	await get_tree().process_frame
+	CrashTrace.mark("تجهيز المباني القابلة للدخول")
+	await _build_enterable_houses()
+	await _build_scenic_town_and_cover()
+	await _build_cover_bushes_and_beacons()
+	await _spawn_vehicles()
+	await _spawn_new_world_props()
 	_setup_construction_site()
-	_spawn_pickups()
+	await get_tree().process_frame
+	await _spawn_pickups()
 	_setup_mode_objects()
 	_spawn_player_and_hud()
-	_build_cities()
-	_spawn_ai_fighters()
+	# امنع تحريك اللاعب أو إطلاق النار أثناء تجهيز بقية العالم.
+	_set_local_player_controls(false)
+	await _build_cities()
 	_setup_multiplayer_hooks()
+	if not _team_selection_pending:
+		await _spawn_ai_fighters()
 	if GameState.is_multiplayer:
 		_setup_multiplayer_extras.call_deferred()
 	elif GameState.civilians_enabled and GameState.game_mode != GameState.GameMode.ZOMBIE:
@@ -51,6 +86,11 @@ func _ready() -> void:
 		people.player = _player
 		add_child(people)
 		add_child(Traffic.new())
+	world_initialized = true
+	if not _team_selection_pending:
+		_set_local_player_controls(true)
+	CrashTrace.mark("اكتمل تجهيز العالم")
+	world_initialization_completed.emit()
 
 func _init_materials() -> void:
 	if GameState.selected_map == 1:
@@ -195,9 +235,9 @@ func _add_collider_only(pos: Vector3, size: Vector3) -> StaticBody3D:
 	return sb
 
 func _build_backdrop_scaled() -> void:
-	# نُبعد الأفق ليبقى خارج الخريطة الموسّعة
+	# نُبعد الأفق ليبقى خارج الخريطة الموسّعة، مع توزيع تحميله على إطارات.
 	var first := get_child_count()
-	_build_map_backdrop()
+	await _build_map_backdrop()
 	var k := WORLD_HALF / 145.0
 	for i in range(first, get_child_count()):
 		var n := get_child(i) as Node3D
@@ -211,13 +251,14 @@ func _build_cities() -> void:
 		["east", "المدينة الصناعية", Vector3(290, 0, 0), Color(0.55, 0.6, 0.66)],
 		["west", "مدينة الواحة", Vector3(-290, 0, 0), Color(0.55, 0.7, 0.55)],
 	]
-	for sp in specs:
+	for spec in specs:
 		var city := City.new()
-		city.city_id = sp[0]
-		city.city_name = sp[1]
-		city.position = sp[2]
-		city.tint = sp[3]
+		city.city_id = spec[0]
+		city.city_name = spec[1]
+		city.position = spec[2]
+		city.tint = spec[3]
 		add_child(city)
+		await get_tree().process_frame
 		var car := VehicleController.new()
 		car.position = city.position + Vector3(3, 0.2, 12)
 		add_child(car)
@@ -226,7 +267,8 @@ func _build_cities() -> void:
 			garrison.city = city
 			garrison.player = _player
 			add_child(garrison)
-	_spawn_civilians()
+		await get_tree().process_frame
+	await _spawn_civilians()
 	var compass := CityCompass.new()
 	compass.player = _player
 	add_child(compass)
@@ -240,27 +282,24 @@ func _build_cities() -> void:
 	var map_screen := MapScreen.new()
 	map_screen.player = _player
 	add_child(map_screen)
-	var optimizer := PerfOptimizer.new()
-	optimizer.world = self
-	add_child(optimizer)
 	var panel := DevelopmentPanel.new()
 	panel.player = _player
 	add_child(panel)
 
-# أهالي البلدة: يمشون على أرصفة الشوارع ويتجمعون في الساحات
 func _spawn_civilians() -> void:
 	var crowd := CivilianManager.new()
-	for r in RoadBuilder.ROADS:
-		var vertical: bool = r[0] == 0
-		var a := Vector2(r[1], r[2]) if vertical else Vector2(r[2], r[1])
-		var b := Vector2(r[1], r[3]) if vertical else Vector2(r[3], r[1])
-		crowd.roads.append({"a": a, "b": b, "w": r[4]})
+	for road in RoadBuilder.ROADS:
+		var vertical: bool = road[0] == 0
+		var a := Vector2(road[1], road[2]) if vertical else Vector2(road[2], road[1])
+		var b := Vector2(road[1], road[3]) if vertical else Vector2(road[3], road[1])
+		crowd.roads.append({"a": a, "b": b, "w": road[4]})
 	crowd.wander_areas = [{"pos": Vector3(0, 0.06, 0), "r": 9.0}, {"pos": Vector3(-30, 0.06, 204), "r": 9.0}]
-	for n in get_tree().get_nodes_in_group("city_hall"):
-		var city: Node3D = n.get_meta("city")
+	for node in get_tree().get_nodes_in_group("city_hall"):
+		var city: Node3D = node.get_meta("city")
 		crowd.wander_areas.append({"pos": city.global_position + Vector3(0, 0.06, 0), "r": 8.0})
 	crowd.player = _player
 	add_child(crowd)
+	await get_tree().process_frame
 
 func _build_ground_and_roads() -> void:
 	_add_solid_box(Vector3(0, -0.5, 0), Vector3(WORLD_HALF * 2.0, 1.0, WORLD_HALF * 2.0), _mat_sand)
@@ -270,8 +309,10 @@ func _build_ground_and_roads() -> void:
 	_add_solid_box(Vector3(-WORLD_HALF, 2.0, 0), Vector3(2.0, 4.0, WORLD_HALF * 2.0), _mat_wall)
 	_add_solid_box(Vector3(WORLD_HALF, 2.0, 0), Vector3(2.0, 4.0, WORLD_HALF * 2.0), _mat_wall)
 
-	add_child(RoadBuilder.new())
-	add_child(Districts.new())
+	_road_builder = RoadBuilder.new()
+	add_child(_road_builder)
+	_district_builder = Districts.new()
+	add_child(_district_builder)
 
 func _build_district_roads() -> void:
 	pass # صارت ضمن RoadBuilder
@@ -302,6 +343,7 @@ func _build_street_lights() -> void:
 	for lane_x in [-120.0, 0.0, 120.0]:
 		positions.append(Vector3(lane_x, 0, -82.0))
 		positions.append(Vector3(lane_x, 0, 82.0))
+	var built := 0
 	for p in positions:
 		# Concrete pedestal base rooted cleanly in ground
 		var base := MeshInstance3D.new()
@@ -348,13 +390,16 @@ func _build_street_lights() -> void:
 		lamp.position = p + Vector3(arm_dir * 1.05, 5.75, 0)
 		add_child(lamp)
 
-		if GameState.time_of_day >= 1 and GameState.graphics_quality >= 2:
+		if GameState.time_of_day >= 1 and GameState.graphics_quality >= 2 and not PerfOptimizer.is_low_end():
 			var l := OmniLight3D.new()
 			l.light_color = Color(1.0, 0.84, 0.54)
 			l.light_energy = 2.6 if GameState.time_of_day == 2 else 1.4
 			l.omni_range = 18.0
 			l.position = p + Vector3(0, 5.6, 0)
 			add_child(l)
+		built += 1
+		if built % 2 == 0:
+			await get_tree().process_frame
 
 func _build_map_backdrop() -> void:
 	if GameState.selected_map == 1:
@@ -375,6 +420,7 @@ func _build_map_backdrop() -> void:
 						inst.rotation_degrees = Vector3(0, float(cfg["rot"]), 0)
 						ModelUtils.fit_to_height(inst, 28.0, true)
 						add_child(inst)
+						await get_tree().process_frame
 	else:
 		# Clean natural sandstone mountain & desert dune ridges framing all 4 horizons (no cartoon cactus blobs!)
 		var ridge_colors: Array[Color] = [
@@ -408,12 +454,13 @@ func _build_map_backdrop() -> void:
 				peak.material_override = rmat
 				peak.position = Vector3(float(idx) * 38.0, h_val * 0.42 - 1.5, -float((abs(idx) % 3) * 14))
 				s_root.add_child(peak)
+				if abs(idx) % 3 == 0:
+					await get_tree().process_frame
 
 func _build_enterable_houses() -> void:
-	# كل البيوت الستة عشر في دفعتين مدمجتين بدلاً من مئات المجسمات المنفصلة
+	# كل البيوت الستة عشر تبقى متاحة؛ توزيع الإنشاء على إطارات يمنع قفزة التحميل.
 	_houses = StaticBatch.new(self)
 	_house_detail = StaticBatch.new(self)
-	# Four core houses plus four mid-district houses create a larger connected town.
 	var house_positions := [
 		{"pos": Vector3(-20, 0, -20), "rot": 0.0},
 		{"pos": Vector3(20, 0, -20), "rot": 180.0},
@@ -426,8 +473,7 @@ func _build_enterable_houses() -> void:
 	]
 	for cfg in house_positions:
 		_build_single_enterable_house(cfg["pos"], cfg["rot"])
-
-	# Additional lightweight, walk-in homes around the outer blocks.
+		await get_tree().process_frame
 	var simple_homes := [
 		{"pos": Vector3(-108, 0, -48), "rot": 90.0, "tint": Color(0.72, 0.60, 0.44)},
 		{"pos": Vector3(108, 0, -48), "rot": -90.0, "tint": Color(0.62, 0.66, 0.68)},
@@ -440,13 +486,11 @@ func _build_enterable_houses() -> void:
 	]
 	for cfg in simple_homes:
 		_build_simple_walk_in_house(cfg["pos"], float(cfg["rot"]), cfg["tint"])
+		await get_tree().process_frame
 	_houses.commit(0.0)
 	_house_detail.commit(90.0, false)
 	_houses = null
 	_house_detail = null
-
-var _houses: StaticBatch
-var _house_detail: StaticBatch
 
 func _house_part(base: Transform3D, pos: Vector3, size: Vector3, material: Material, solid: bool) -> void:
 	var sm := material as StandardMaterial3D
@@ -514,6 +558,8 @@ func _build_simple_walk_in_house(origin: Vector3, rot_deg: float, tint: Color) -
 	entry_ramp.rotation_degrees = Vector3(7.5, 0.0, 0.0)
 	house_collision.add_child(entry_ramp)
 
+	if PerfOptimizer.is_low_end():
+		return
 	var d := func(pos: Vector3, sz: Vector3, color: Color, _solid: bool):
 		_house_detail.box(house.transform, pos, sz, color, false)
 	var n := int(absf(origin.x) + absf(origin.z))
@@ -645,6 +691,8 @@ func _build_single_enterable_house(origin: Vector3, rot_deg: float) -> void:
 	door.position = Vector3(-0.90, 0.2, d / 2)
 	root.add_child(door)
 
+	if PerfOptimizer.is_low_end():
+		return
 	var d_box := func(pos: Vector3, sz: Vector3, color: Color, _solid: bool):
 		_house_detail.box(root.transform, pos, sz, color, false)
 	var n := int(absf(origin.x) * 0.5 + absf(origin.z))
@@ -733,9 +781,9 @@ func _place_glb_fitted(parent: Node3D, path: String, pos: Vector3, rot_deg: Vect
 	return inst
 
 func _build_scenic_town_and_cover() -> void:
-	# مبانٍ معلمية تُدخل من أبوابها، واجهاتها نحو وسط البلدة
+	# مبانٍ معلمية تُنشأ بالتتابع حتى لا تتجمع كلفة المجسمات والتصادمات في إطار واحد.
 	var landmarks := StaticBatch.new(self)
-	var landmark_detail := StaticBatch.new(self)
+	var landmark_detail: StaticBatch = null if PerfOptimizer.is_low_end() else StaticBatch.new(self)
 	for spec in [
 		["apartments", Vector3(-116, 0, -106), 90.0], ["house_dome", Vector3(116, 0, -106), -90.0],
 		["town_house", Vector3(-116, 0, 106), 90.0], ["old_hotel", Vector3(116, 0, 106), -90.0],
@@ -743,21 +791,23 @@ func _build_scenic_town_and_cover() -> void:
 	]:
 		var xf := Transform3D(Basis(Vector3.UP, deg_to_rad(spec[2])), spec[1])
 		TownBuilding.build(landmarks, self, xf, spec[0], landmark_detail)
+		await get_tree().process_frame
 	landmarks.commit(0.0)
-	landmark_detail.commit(110.0, false)
+	if landmark_detail != null:
+		landmark_detail.commit(110.0, false)
 	_place_glb_fitted(self, "res://assets/models/buildings/wall_tower.glb", Vector3(0, 0, 126), Vector3(0, 180, 0), 8.5, true, true)
-
-	# Tactical cover walls around central plaza
+	await get_tree().process_frame
+	# Tactical cover walls around central plaza.
 	var cover_walls := [
 		{"pos": Vector3(-11, 0, -11), "rot": Vector3(0, 45, 0)},
-		{"pos": Vector3(11, 0, -11),  "rot": Vector3(0, -45, 0)},
-		{"pos": Vector3(-11, 0, 11),  "rot": Vector3(0, -45, 0)},
-		{"pos": Vector3(11, 0, 11),   "rot": Vector3(0, 45, 0)},
-		{"pos": Vector3(0, 0, -15),   "rot": Vector3(0, 0, 0)},
+		{"pos": Vector3(11, 0, -11), "rot": Vector3(0, -45, 0)},
+		{"pos": Vector3(-11, 0, 11), "rot": Vector3(0, -45, 0)},
+		{"pos": Vector3(11, 0, 11), "rot": Vector3(0, 45, 0)},
+		{"pos": Vector3(0, 0, -15), "rot": Vector3(0, 0, 0)},
 	]
 	for cw in cover_walls:
 		_place_glb_fitted(self, "res://assets/models/buildings/wall.glb", cw["pos"], cw["rot"], 1.55, true, true)
-
+		await get_tree().process_frame
 	var barrels := [
 		Vector3(-8, 0, -8), Vector3(8, 0, -8), Vector3(-8, 0, 8), Vector3(8, 0, 8),
 		Vector3(-12, 0, 0), Vector3(12, 0, 0)
@@ -765,24 +815,25 @@ func _build_scenic_town_and_cover() -> void:
 	for bp in barrels:
 		_place_glb_fitted(self, "res://assets/models/props/barrel.glb", bp, Vector3.ZERO, 1.15, true, false)
 		_add_collider_only(bp + Vector3(0, 0.57, 0), Vector3(0.85, 1.15, 0.85))
-
+		await get_tree().process_frame
 	var palms := [
 		Vector3(-30, 0, -6), Vector3(30, 0, -6), Vector3(-30, 0, 6), Vector3(30, 0, 6),
 		Vector3(-14, 0, -42), Vector3(14, 0, -42), Vector3(-14, 0, 42), Vector3(14, 0, 42),
-		Vector3(-55, 0, 0), Vector3(55, 0, 0),
-		Vector3(-92, 0, -92), Vector3(92, 0, -92), Vector3(-92, 0, 92), Vector3(92, 0, 92),
-		Vector3(-132, 0, 0), Vector3(132, 0, 0), Vector3(0, 0, -132), Vector3(0, 0, 132)
+		Vector3(-55, 0, 0), Vector3(55, 0, 0), Vector3(-92, 0, -92), Vector3(92, 0, -92),
+		Vector3(-92, 0, 92), Vector3(92, 0, 92), Vector3(-132, 0, 0), Vector3(132, 0, 0),
+		Vector3(0, 0, -132), Vector3(0, 0, 132),
 	]
 	for pp in palms:
 		_spawn_clean_palm(pp, randf_range(0.90, 1.20))
 		_add_collider_only(pp + Vector3(0, 2.5, 0), Vector3(0.65, 5.0, 0.65))
-
+		await get_tree().process_frame
 	var rocks := [
 		Vector3(-134, 0, -134), Vector3(134, 0, -134), Vector3(-134, 0, 134), Vector3(134, 0, 134),
-		Vector3(-88, 0, -18), Vector3(88, 0, 18), Vector3(-18, 0, 88), Vector3(18, 0, -88)
+		Vector3(-88, 0, -18), Vector3(88, 0, 18), Vector3(-18, 0, 88), Vector3(18, 0, -88),
 	]
 	for rp in rocks:
 		_place_glb_fitted(self, "res://assets/models/props/rock.glb", rp, Vector3(0, randf() * 360.0, 0), 2.5, true, true)
+		await get_tree().process_frame
 
 func _get_team_spawn(team: String) -> Vector3:
 	match team:
@@ -793,12 +844,11 @@ func _get_team_spawn(team: String) -> Vector3:
 		_: return Vector3(0, 1.2, 24)
 
 func _build_cover_bushes_and_beacons() -> void:
-	# Stealth cover bushes around the battlefield
 	var bush_spots := [
 		Vector3(-12, 0, -10), Vector3(12, 0, -10),
-		Vector3(-12, 0, 10),  Vector3(12, 0, 10),
+		Vector3(-12, 0, 10), Vector3(12, 0, 10),
 		Vector3(-30, 0, -12), Vector3(30, 0, 12),
-		Vector3(14, 0, 26),   Vector3(-14, 0, -26),
+		Vector3(14, 0, 26), Vector3(-14, 0, -26),
 	]
 	var bush_mat := StandardMaterial3D.new()
 	bush_mat.albedo_color = Color(0.22, 0.42, 0.18)
@@ -833,8 +883,7 @@ func _build_cover_bushes_and_beacons() -> void:
 		)
 		bnode.add_child(area)
 		add_child(bnode)
-
-	# Colored squad base beacons (2, 3, or 4 active squads)
+		await get_tree().process_frame
 	for t in GameState.get_active_teams():
 		var sp := _get_team_spawn(t)
 		var beacon := MeshInstance3D.new()
@@ -850,48 +899,17 @@ func _build_cover_bushes_and_beacons() -> void:
 		beacon.material_override = tmat
 		beacon.position = Vector3(sp.x, 1.6, sp.z)
 		add_child(beacon)
+		await get_tree().process_frame
 
 func _spawn_vehicles() -> void:
 	var specs := [
-		{
-			"id": "pickup", "name": "بيك أب شاص", "model": "res://assets/models/vehicles/pickup_truck.glb",
-			"tint": Color(0.76, 0.66, 0.46), "pos": Vector3(-3.2, 0.1, 16.0), "rot": 0.0, "target_h": 1.85, "speed": 22.0, "hp": 260,
-			"seats": [Vector3(-0.48, 0.72, 0.25), Vector3(0.48, 0.72, 0.25), Vector3(-0.48, 0.78, -1.15), Vector3(0.48, 0.78, -1.15)]
-		},
-		{
-			"id": "suv", "name": "دفع رباعي SUV", "model": "res://assets/models/vehicles/suv.glb",
-			"tint": Color(0.92, 0.92, 0.90), "pos": Vector3(3.2, 0.1, -16.0), "rot": 180.0, "target_h": 1.72, "speed": 20.0, "hp": 300,
-			"seats": [Vector3(-0.48, 0.68, 0.2), Vector3(0.48, 0.68, 0.2), Vector3(-0.48, 0.68, -0.95), Vector3(0.48, 0.68, -0.95)]
-		},
-		{
-			"id": "buggy", "name": "عربة صحراوية", "model": "res://assets/models/vehicles/buggy.glb",
-			"tint": Color(0.84, 0.42, 0.14), "pos": Vector3(14.0, 0.1, 3.0), "rot": -90.0, "target_h": 1.40, "speed": 26.0, "hp": 180,
-			"seats": [Vector3(-0.35, 0.58, 0.0), Vector3(0.35, 0.58, 0.0)]
-		},
-		{
-			"id": "motorcycle", "name": "دراجة نارية", "model": "res://assets/models/vehicles/motorcycle.glb",
-			"pos": Vector3(-14.0, 0.1, -3.0), "rot": 90.0, "target_h": 1.35, "speed": 28.0, "hp": 130,
-			"tint": Color(0.84, 0.16, 0.14),
-			"seats": [Vector3(0.0, 0.78, 0.0), Vector3(0.0, 0.80, -0.52)]
-		},
-		{
-			"id": "pickup", "name": "بيك أب أزرق", "model": "res://assets/models/vehicles/pickup_truck.glb",
-			"pos": Vector3(-42.0, 0.1, -24.0), "rot": 90.0, "target_h": 1.85, "speed": 22.0, "hp": 260,
-			"tint": Color(0.18, 0.34, 0.58),
-			"seats": [Vector3(-0.48, 0.72, 0.25), Vector3(0.48, 0.72, 0.25), Vector3(-0.48, 0.78, -1.15), Vector3(0.48, 0.78, -1.15)]
-		},
-		{
-			"id": "suv", "name": "دفع رباعي عسكري", "model": "res://assets/models/vehicles/suv.glb",
-			"pos": Vector3(42.0, 0.1, 24.0), "rot": -90.0, "target_h": 1.72, "speed": 20.0, "hp": 300,
-			"tint": Color(0.28, 0.36, 0.24),
-			"seats": [Vector3(-0.48, 0.68, 0.2), Vector3(0.48, 0.68, 0.2), Vector3(-0.48, 0.68, -0.95), Vector3(0.48, 0.68, -0.95)]
-		},
-		{
-			"id": "motorcycle", "name": "دراجة رياضية", "model": "res://assets/models/vehicles/motorcycle.glb",
-			"pos": Vector3(18.0, 0.1, -18.0), "rot": 0.0, "target_h": 1.35, "speed": 29.0, "hp": 130,
-			"tint": Color(0.14, 0.42, 0.82),
-			"seats": [Vector3(0.0, 0.78, 0.0), Vector3(0.0, 0.80, -0.52)]
-		}
+		{"net_id": 0, "id": "pickup", "name": "بيك أب شاص", "model": "res://assets/models/vehicles/pickup_truck.glb", "tint": Color(0.76, 0.66, 0.46), "pos": Vector3(-3.2, 0.1, 16.0), "rot": 0.0, "target_h": 1.85, "speed": 22.0, "hp": 260, "seats": [Vector3(-0.48, 0.72, 0.25), Vector3(0.48, 0.72, 0.25), Vector3(-0.48, 0.78, -1.15), Vector3(0.48, 0.78, -1.15)]},
+		{"net_id": 1, "id": "suv", "name": "دفع رباعي SUV", "model": "res://assets/models/vehicles/suv.glb", "tint": Color(0.92, 0.92, 0.90), "pos": Vector3(3.2, 0.1, -16.0), "rot": 180.0, "target_h": 1.72, "speed": 20.0, "hp": 300, "seats": [Vector3(-0.48, 0.68, 0.2), Vector3(0.48, 0.68, 0.2), Vector3(-0.48, 0.68, -0.95), Vector3(0.48, 0.68, -0.95)]},
+		{"net_id": 2, "id": "buggy", "name": "عربة صحراوية", "model": "res://assets/models/vehicles/buggy.glb", "tint": Color(0.84, 0.42, 0.14), "pos": Vector3(14.0, 0.1, 3.0), "rot": -90.0, "target_h": 1.40, "speed": 26.0, "hp": 180, "seats": [Vector3(-0.35, 0.58, 0.0), Vector3(0.35, 0.58, 0.0)]},
+		{"net_id": 3, "id": "motorcycle", "name": "دراجة نارية", "model": "res://assets/models/vehicles/motorcycle.glb", "pos": Vector3(-14.0, 0.1, -3.0), "rot": 90.0, "target_h": 1.35, "speed": 28.0, "hp": 130, "tint": Color(0.84, 0.16, 0.14), "seats": [Vector3(0.0, 0.78, 0.0), Vector3(0.0, 0.80, -0.52)]},
+		{"net_id": 4, "id": "pickup", "name": "بيك أب أزرق", "model": "res://assets/models/vehicles/pickup_truck.glb", "pos": Vector3(-42.0, 0.1, -24.0), "rot": 90.0, "target_h": 1.85, "speed": 22.0, "hp": 260, "tint": Color(0.18, 0.34, 0.58), "seats": [Vector3(-0.48, 0.72, 0.25), Vector3(0.48, 0.72, 0.25), Vector3(-0.48, 0.78, -1.15), Vector3(0.48, 0.78, -1.15)]},
+		{"net_id": 5, "id": "suv", "name": "دفع رباعي عسكري", "model": "res://assets/models/vehicles/suv.glb", "pos": Vector3(42.0, 0.1, 24.0), "rot": -90.0, "target_h": 1.72, "speed": 20.0, "hp": 300, "tint": Color(0.28, 0.36, 0.24), "seats": [Vector3(-0.48, 0.68, 0.2), Vector3(0.48, 0.68, 0.2), Vector3(-0.48, 0.68, -0.95), Vector3(0.48, 0.68, -0.95)]},
+		{"net_id": 6, "id": "motorcycle", "name": "دراجة رياضية", "model": "res://assets/models/vehicles/motorcycle.glb", "pos": Vector3(18.0, 0.1, -18.0), "rot": 0.0, "target_h": 1.35, "speed": 29.0, "hp": 130, "tint": Color(0.14, 0.42, 0.82), "seats": [Vector3(0.0, 0.78, 0.0), Vector3(0.0, 0.80, -0.52)]},
 	]
 	for sp in specs:
 		var v := VehicleController.new()
@@ -907,53 +925,41 @@ func _spawn_vehicles() -> void:
 		for sv in sp["seats"]:
 			s_arr.append(sv)
 		v.seat_offsets = s_arr
+		v.set_meta("net_id", int(sp["net_id"]))
 		v.position = sp["pos"]
 		v.rotation_degrees = Vector3(0, float(sp["rot"]), 0)
 		add_child(v)
+		await get_tree().process_frame
 
 func _spawn_pickups() -> void:
 	var locs := [
-		{"pos": Vector3(-20, 0.65, -20), "kind": "medkit"},
-		{"pos": Vector3(20, 0.65, 20), "kind": "medkit"},
-		{"pos": Vector3(20, 0.65, -20), "kind": "ammo"},
-		{"pos": Vector3(-20, 0.65, 20), "kind": "armor"},
-		{"pos": Vector3(0, 0.65, 0), "kind": "ammo"},
-		{"pos": Vector3(-10, 0.65, 22), "kind": "grenade"},
-		{"pos": Vector3(10, 0.65, -22), "kind": "grenade"},
-		{"pos": Vector3(-14, 0.65, 0), "kind": "energy_drink"},
-		{"pos": Vector3(14, 0.65, 0), "kind": "energy_drink"},
-		{"pos": Vector3(0, 0.65, 16), "kind": "repair_kit"},
+		{"pos": Vector3(-20, 0.65, -20), "kind": "medkit"}, {"pos": Vector3(20, 0.65, 20), "kind": "medkit"},
+		{"pos": Vector3(20, 0.65, -20), "kind": "ammo"}, {"pos": Vector3(-20, 0.65, 20), "kind": "armor"},
+		{"pos": Vector3(0, 0.65, 0), "kind": "ammo"}, {"pos": Vector3(-10, 0.65, 22), "kind": "grenade"},
+		{"pos": Vector3(10, 0.65, -22), "kind": "grenade"}, {"pos": Vector3(-14, 0.65, 0), "kind": "energy_drink"},
+		{"pos": Vector3(14, 0.65, 0), "kind": "energy_drink"}, {"pos": Vector3(0, 0.65, 16), "kind": "repair_kit"},
 		{"pos": Vector3(0, 0.65, -16), "kind": "repair_kit"},
-		# Supply caches spread through the new residential districts.
-		{"pos": Vector3(-103, 0.65, -42), "kind": "ammo"},
-		{"pos": Vector3(103, 0.65, -42), "kind": "medkit"},
-		{"pos": Vector3(-103, 0.65, 42), "kind": "armor"},
-		{"pos": Vector3(103, 0.65, 42), "kind": "grenade"},
-		{"pos": Vector3(-42, 0.65, -103), "kind": "repair_kit"},
-		{"pos": Vector3(42, 0.65, -103), "kind": "ammo"},
-		{"pos": Vector3(-42, 0.65, 103), "kind": "medkit"},
-		{"pos": Vector3(42, 0.65, 103), "kind": "armor"},
+		{"pos": Vector3(-103, 0.65, -42), "kind": "ammo"}, {"pos": Vector3(103, 0.65, -42), "kind": "medkit"},
+		{"pos": Vector3(-103, 0.65, 42), "kind": "armor"}, {"pos": Vector3(103, 0.65, 42), "kind": "grenade"},
+		{"pos": Vector3(-42, 0.65, -103), "kind": "repair_kit"}, {"pos": Vector3(42, 0.65, -103), "kind": "ammo"},
+		{"pos": Vector3(-42, 0.65, 103), "kind": "medkit"}, {"pos": Vector3(42, 0.65, 103), "kind": "armor"},
 	]
 	if GameState.game_mode == GameState.GameMode.ZOMBIE:
 		locs.append_array([
-			{"pos": Vector3(-26, 0.65, 4), "kind": "water"},
-			{"pos": Vector3(26, 0.65, -4), "kind": "water"},
-			{"pos": Vector3(-4, 0.65, -26), "kind": "ration"},
-			{"pos": Vector3(4, 0.65, 26), "kind": "ration"},
-			{"pos": Vector3(-98, 0.65, -64), "kind": "water"},
-			{"pos": Vector3(98, 0.65, 64), "kind": "water"},
-			{"pos": Vector3(-64, 0.65, 98), "kind": "ration"},
-			{"pos": Vector3(64, 0.65, -98), "kind": "ration"},
+			{"pos": Vector3(-26, 0.65, 4), "kind": "water"}, {"pos": Vector3(26, 0.65, -4), "kind": "water"},
+			{"pos": Vector3(-4, 0.65, -26), "kind": "ration"}, {"pos": Vector3(4, 0.65, 26), "kind": "ration"},
+			{"pos": Vector3(-98, 0.65, -64), "kind": "water"}, {"pos": Vector3(98, 0.65, 64), "kind": "water"},
+			{"pos": Vector3(-64, 0.65, 98), "kind": "ration"}, {"pos": Vector3(64, 0.65, -98), "kind": "ration"},
 		])
 	for lc in locs:
 		var p := PickupItem.new()
 		p.kind = str(lc["kind"])
 		p.position = lc["pos"]
 		add_child(p)
-	_spawn_random_loot()
+		await get_tree().process_frame
+	await _spawn_random_loot()
 
 func _spawn_random_loot() -> void:
-	# Scattered random spots across roads, plazas, and houses (weapons + cash + gear)
 	var candidate_spots: Array[Vector3] = [
 		Vector3(-8, 0.65, -8), Vector3(8, 0.65, 8), Vector3(-28, 0.65, 16),
 		Vector3(24, 0.65, 14), Vector3(-16, 0.65, 36), Vector3(18, 0.65, 38),
@@ -963,26 +969,21 @@ func _spawn_random_loot() -> void:
 		Vector3(76, 0.65, -28), Vector3(-48, 0.65, 62), Vector3(48, 0.65, -62),
 		Vector3(-88, 0.65, -16), Vector3(88, 0.65, 16), Vector3(-18, 0.65, -54),
 		Vector3(18, 0.65, 54), Vector3(-92, 0.65, 64), Vector3(92, 0.65, -64),
-		Vector3(-112, 0.65, 8), Vector3(112, 0.65, -8), Vector3(0, 0.65, 74),
-		Vector3(0, 0.65, -74)
+		Vector3(-112, 0.65, 8), Vector3(112, 0.65, -8), Vector3(0, 0.65, 74), Vector3(0, 0.65, -74),
 	]
-	var rng := RandomNumberGenerator.new()
-	rng.randomize()
-	candidate_spots.shuffle()
 	var loot_pool: Array[String] = [
 		"cash", "cash", "cash", "cash", "cash", "cash", "cash", "cash",
-		"weapon_smg", "weapon_smg",
-		"weapon_shotgun", "weapon_shotgun",
-		"weapon_rifle", "weapon_rifle",
-		"weapon_sniper",
-		"medkit", "medkit", "armor", "armor", "ammo", "grenade", "cash"
+		"weapon_smg", "weapon_smg", "weapon_shotgun", "weapon_shotgun", "weapon_rifle", "weapon_rifle",
+		"weapon_sniper", "medkit", "medkit", "armor", "armor", "ammo", "grenade", "cash",
 	]
+	candidate_spots.shuffle()
 	var count: int = mini(loot_pool.size(), candidate_spots.size())
 	for i in range(count):
 		var lp := PickupItem.new()
 		lp.kind = loot_pool[i]
 		lp.position = candidate_spots[i]
 		add_child(lp)
+		await get_tree().process_frame
 
 func _setup_construction_site() -> void:
 	if ConstructionSiteScript == null:
@@ -993,16 +994,21 @@ func _setup_construction_site() -> void:
 	add_child(_construction)
 
 func _spawn_new_world_props() -> void:
-	_place_glb_fitted(self, "res://assets/models/apoc/water_tower.glb", Vector3(-48, 0, -48), Vector3(0, 0, 0), 12.5, true, true)
-	_place_glb_fitted(self, "res://assets/models/apoc/container_green.glb", Vector3(-24, 0, -34), Vector3(0, 0, 0), 3.2, true, true)
-	_place_glb_fitted(self, "res://assets/models/apoc/container_green.glb", Vector3(44, 0, 26), Vector3(0, 90, 0), 3.2, true, true)
-	_place_glb_fitted(self, "res://assets/models/apoc/plastic_barrier.glb", Vector3(-7.5, 0, -14), Vector3(0, 0, 0), 1.2, true, true)
-	_place_glb_fitted(self, "res://assets/models/apoc/plastic_barrier.glb", Vector3(7.5, 0, 14), Vector3(0, 180, 0), 1.2, true, true)
-	_place_glb_fitted(self, "res://assets/models/apoc/traffic_barrier.glb", Vector3(-6.5, 0, 24), Vector3(0, 15, 0), 1.25, true, true)
-	_place_glb_fitted(self, "res://assets/models/apoc/traffic_barrier.glb", Vector3(6.5, 0, -24), Vector3(0, -15, 0), 1.25, true, true)
-	_place_glb_fitted(self, "res://assets/models/survival/fence_fortified.glb", Vector3(-22, 0, 8), Vector3(0, 90, 0), 2.1, true, true)
-	_place_glb_fitted(self, "res://assets/models/survival/fence_fortified.glb", Vector3(22, 0, 32), Vector3(0, 0, 0), 2.1, true, true)
-	_place_glb_fitted(self, "res://assets/models/survival/chest.glb", Vector3(-16, 0, -18), Vector3(0, 25, 0), 0.9, true, true)
+	var props := [
+		["res://assets/models/apoc/water_tower.glb", Vector3(-48, 0, -48), Vector3.ZERO, 12.5, true, true],
+		["res://assets/models/apoc/container_green.glb", Vector3(-24, 0, -34), Vector3.ZERO, 3.2, true, true],
+		["res://assets/models/apoc/container_green.glb", Vector3(44, 0, 26), Vector3(0, 90, 0), 3.2, true, true],
+		["res://assets/models/apoc/plastic_barrier.glb", Vector3(-7.5, 0, -14), Vector3.ZERO, 1.2, true, true],
+		["res://assets/models/apoc/plastic_barrier.glb", Vector3(7.5, 0, 14), Vector3(0, 180, 0), 1.2, true, true],
+		["res://assets/models/apoc/traffic_barrier.glb", Vector3(-6.5, 0, 24), Vector3(0, 15, 0), 1.25, true, true],
+		["res://assets/models/apoc/traffic_barrier.glb", Vector3(6.5, 0, -24), Vector3(0, -15, 0), 1.25, true, true],
+		["res://assets/models/survival/fence_fortified.glb", Vector3(-22, 0, 8), Vector3(0, 90, 0), 2.1, true, true],
+		["res://assets/models/survival/fence_fortified.glb", Vector3(22, 0, 32), Vector3.ZERO, 2.1, true, true],
+		["res://assets/models/survival/chest.glb", Vector3(-16, 0, -18), Vector3(0, 25, 0), 0.9, true, true],
+	]
+	for item in props:
+		_place_glb_fitted(self, item[0], item[1], item[2], item[3], item[4], item[5])
+		await get_tree().process_frame
 
 func _setup_mode_objects() -> void:
 	if GameState.game_mode == GameState.GameMode.DOMINATION:
@@ -1082,29 +1088,6 @@ func _spawn_player_and_hud() -> void:
 	if _hud.has_method("bind_player"):
 		_hud.bind_player(_player)
 
-func _spawn_ai_fighters() -> void:
-	if GameState.game_mode == GameState.GameMode.FREE_ROAM:
-		# Place optional civilian character model in safe zone
-		_place_glb_fitted(self, "res://assets/models/characters/worker.glb", Vector3(12, 0, 16), Vector3(0, -35, 0), 1.78, true, true)
-		return
-	if GameState.game_mode == GameState.GameMode.ZOMBIE:
-		_spawn_zombie_wave(GameState.zombie_wave)
-		return
-
-	var active := GameState.get_active_teams()
-	var q := clampi(GameState.graphics_quality, 0, 2)
-	var per_team: int = [3, 4, 5][q] if active.size() == 2 else [2, 3, 3][q]
-	for t in active:
-		var base_sp := _get_team_spawn(t)
-		var bot_count := per_team if t != GameState.player_team else maxi(1, per_team - 1)
-		for i in range(bot_count):
-			var b := BotAI.new()
-			b.team = t
-			b.display_name = "%s %d" % [GameState.get_team_name(t), i + 1]
-			var ang := float(i) * (TAU / float(maxi(1, bot_count)))
-			b.position = base_sp + Vector3(cos(ang) * 3.5, 0.0, sin(ang) * 3.5)
-			add_child(b)
-
 func _spawn_zombie_wave(wave_num: int) -> void:
 	var count := mini(4 + wave_num * 2, 20)
 	GameState.zombie_alive = count
@@ -1169,28 +1152,106 @@ func _on_zombie_defeated(_bot: BotAI) -> void:
 		GameState.objective_changed.emit("موجة الزومبي %d — متبقٍ: %d" % [GameState.zombie_wave, GameState.zombie_alive])
 
 func _setup_multiplayer_hooks() -> void:
-	NetworkManager.peer_state_received.connect(_on_peer_state)
-	NetworkManager.peer_left.connect(_on_peer_left)
-	NetworkManager.peer_shot_received.connect(_on_peer_shot)
-	NetworkManager.door_state_received.connect(_on_door_state_net)
-	NetworkManager.kill_received.connect(_on_kill_net)
-	NetworkManager.build_order_received.connect(_on_build_order_net)
+	if not NetworkManager.peer_state_received.is_connected(_on_peer_state):
+		NetworkManager.peer_state_received.connect(_on_peer_state)
+	if not NetworkManager.peer_left.is_connected(_on_peer_left):
+		NetworkManager.peer_left.connect(_on_peer_left)
+	if not NetworkManager.peer_shot_received.is_connected(_on_peer_shot):
+		NetworkManager.peer_shot_received.connect(_on_peer_shot)
+	if not NetworkManager.door_state_received.is_connected(_on_door_state_net):
+		NetworkManager.door_state_received.connect(_on_door_state_net)
+	if not NetworkManager.kill_received.is_connected(_on_kill_net):
+		NetworkManager.kill_received.connect(_on_kill_net)
+	if not NetworkManager.build_order_received.is_connected(_on_build_order_net):
+		NetworkManager.build_order_received.connect(_on_build_order_net)
+
+	# استرجاع آخر حالة وصلت أثناء انتقال المشهد قبل اكتمال ربط الإشارات.
+	for state in NetworkManager.get_peer_state_snapshot():
+		var peer_id: int = int(state.get("peer_id", 0))
+		var peer_pos: Vector3 = state.get("pos", Vector3.ZERO)
+		var peer_yaw: float = float(state.get("yaw", 0.0))
+		var peer_hp: int = int(state.get("hp", 100))
+		var peer_team: String = str(state.get("team", "red"))
+		var peer_name: String = str(state.get("name", "لاعب"))
+		_on_peer_state(peer_id, peer_pos, peer_yaw, peer_hp, peer_team, peer_name)
+
+	# إرسال تعريف موثوق للاعب المحلي بعد أن أصبح العالم جاهزاً لاستقبال اللاعبين.
+	if _player != null and GameState.is_multiplayer:
+		NetworkManager.announce_player_presence(_player.global_position, _player.rotation.y, _player.hp, _player.team, _player.display_name)
+
+func _requires_team_selection() -> bool:
+	if not GameState.is_multiplayer:
+		return false
+	return GameState.game_mode == GameState.GameMode.TDM \
+		or GameState.game_mode == GameState.GameMode.DOMINATION \
+		or GameState.game_mode == GameState.GameMode.BOMB
+
+func _spawn_ai_fighters() -> void:
+	if _ai_fighters_spawned:
+		return
+	_ai_fighters_spawned = true
+	if GameState.game_mode == GameState.GameMode.FREE_ROAM:
+		_place_glb_fitted(self, "res://assets/models/characters/worker.glb", Vector3(12, 0, 16), Vector3(0, -35, 0), 1.78, true, true)
+		return
+	if GameState.game_mode == GameState.GameMode.ZOMBIE:
+		await _spawn_zombie_wave(GameState.zombie_wave)
+		return
+	var active := GameState.get_active_teams()
+	var q := clampi(GameState.graphics_quality, 0, 2)
+	var per_team: int = [3, 4, 5][q] if active.size() == 2 else [2, 3, 3][q]
+	for team_name in active:
+		var base_sp := _get_team_spawn(team_name)
+		var bot_count := per_team if team_name != GameState.player_team else maxi(1, per_team - 1)
+		for i in range(bot_count):
+			var bot := BotAI.new()
+			bot.team = team_name
+			bot.display_name = "%s %d" % [GameState.get_team_name(team_name), i + 1]
+			var angle := float(i) * (TAU / float(maxi(1, bot_count)))
+			bot.position = base_sp + Vector3(cos(angle) * 3.5, 0.0, sin(angle) * 3.5)
+			add_child(bot)
+			await get_tree().physics_frame
+
+func _set_local_player_controls(enabled: bool) -> void:
+	if _player != null and is_instance_valid(_player):
+		_player.set_process(enabled)
+		_player.set_physics_process(enabled)
+		_player.set_process_input(enabled)
+		_player.set_process_unhandled_input(enabled)
+		# PlayerInput يعمل PROCESS_MODE_ALWAYS لمعالجة زر الإيقاف؛ عطّله صراحةً أثناء التحميل والاختيار.
+		for child in _player.get_children():
+			if child.has_method("set_controls_enabled"):
+				child.call("set_controls_enabled", enabled)
+	if _hud != null and is_instance_valid(_hud):
+		_hud.visible = enabled
 
 func _setup_multiplayer_extras() -> void:
 	var net := VehicleNet.new()
 	net.player = _player
 	net.remotes = _remote_players
 	add_child(net)
+	if not _team_selection_pending:
+		return
+	# أبقِ التحكم وواجهة اللعب مغلقين حتى يختار اللاعب فريقه.
+	_set_local_player_controls(false)
 	var picker := TeamPicker.new()
 	picker.team_chosen.connect(_on_team_chosen)
 	add_child(picker)
 
 func _on_team_chosen(team: String) -> void:
+	if not GameState.get_active_teams().has(team):
+		return
 	GameState.player_team = team
-	_player.team = team
-	_player.spawn_pos = _get_team_spawn(team)
-	_player.respawn()
+	if _player != null:
+		_player.team = team
+		_player.spawn_pos = _get_team_spawn(team)
+		_player.respawn()
+	_set_local_player_controls(true)
+	_team_selection_pending = false
+	await _spawn_ai_fighters()
+	GameState.save_settings()
 	NetworkManager.announce_lobby_info()
+	if _player != null:
+		NetworkManager.announce_player_presence(_player.global_position, _player.rotation.y, _player.hp, _player.team, _player.display_name)
 
 func _on_peer_state(peer_id: int, pos: Vector3, yaw: float, hp: int, team: String, pname: String) -> void:
 	if not _remote_players.has(peer_id):
@@ -1205,6 +1266,10 @@ func _on_peer_state(peer_id: int, pos: Vector3, yaw: float, hp: int, team: Strin
 	existing.apply_network_state(pos, yaw, hp, team, pname)
 
 func _on_peer_left(peer_id: int) -> void:
+	# حرّر مقعد اللاعب قبل حذف جسمه حتى لا تبقى المركبة مرتبطة بعقدة خرجت من الغرفة.
+	for vehicle_net in get_tree().get_nodes_in_group("vehicle_net"):
+		if is_instance_valid(vehicle_net) and vehicle_net.has_method("release_peer"):
+			vehicle_net.call("release_peer", peer_id)
 	if _remote_players.has(peer_id):
 		var rp: RemotePlayer = _remote_players[peer_id]
 		if is_instance_valid(rp):
@@ -1228,6 +1293,9 @@ func _on_build_order_net(plot_id: int, tier: int, buyer_name: String) -> void:
 		_construction.call("start_build_order", plot_id, tier, buyer_name)
 
 func _process(delta: float) -> void:
+	# لا تعدّ وقت المباراة قبل اكتمال العالم واختيار الفريق إن كان مطلوباً.
+	if not world_initialized or _team_selection_pending:
+		return
 	if not GameState.match_active:
 		return
 

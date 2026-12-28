@@ -42,7 +42,7 @@ func _ready() -> void:
 	_slider(column, "نعومة النظر", "smooth", 0.0, 1.0)
 
 func _button(parent: Node, text: String, color: Color, action: Callable) -> void:
-	var button := Button.new()
+	var button := TapButton.new()
 	button.text = text
 	button.custom_minimum_size = Vector2(104, 46)
 	button.focus_mode = Control.FOCUS_NONE

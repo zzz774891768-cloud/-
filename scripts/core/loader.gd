@@ -1,6 +1,8 @@
 extends CanvasLayer
 ## شاشة تحميل بين المشاهد مع نصيحة عشوائية.
 
+signal transition_failed(path: String, error_code: int)
+
 const TIPS := [
 	"انحنِ خلف السواتر لتقلّ فرصة اكتشافك.",
 	"طوّر المدن ليزيد دخلك كل 30 ثانية.",
@@ -30,25 +32,54 @@ func _ready() -> void:
 	_tip = UITheme.make_label("", 18, UITheme.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER)
 	v.add_child(_tip)
 
+func is_busy() -> bool:
+	return _busy
+
 func go(path: String) -> void:
 	if _busy:
+		return
+	if path.strip_edges().is_empty() or not ResourceLoader.exists(path):
+		push_error("مسار المشهد غير موجود: %s" % path)
+		transition_failed.emit(path, ERR_FILE_NOT_FOUND)
 		return
 	_busy = true
 	CrashTrace.mark("تحميل: " + path.get_file())
 	_tip.text = TIPS.pick_random()
 	_root.visible = true
 	_root.modulate.a = 1.0
-	for i in range(3):
-		await get_tree().process_frame
-	get_tree().paused = false
+	var tree := get_tree()
+	for i in range(2):
+		await tree.process_frame
+	tree.paused = false
 	var started: int = Time.get_ticks_msec()
-	get_tree().change_scene_to_file(path)
-	for i in range(4):
-		await get_tree().process_frame
+	var change_error: Error = tree.change_scene_to_file(path)
+	if change_error != OK:
+		push_error("فشل الانتقال إلى %s: %s" % [path, error_string(change_error)])
+		_tip.text = "تعذر فتح الصفحة المطلوبة. يمكنك المحاولة مرة أخرى."
+		transition_failed.emit(path, change_error)
+		await _show_transition_error()
+		_busy = false
+		return
+	# لا نعتمد على عدد ثابت من الإطارات؛ ننتظر إشارة Godot عند جاهزية المشهد الجديد.
+	await tree.scene_changed
 	if path.contains("game_world"):
+		var current_scene := tree.current_scene
+		if current_scene != null and current_scene.has_method("wait_until_initialized"):
+			await current_scene.call("wait_until_initialized")
 		last_load_ms = Time.get_ticks_msec() - started
 	var tw := create_tween()
-	tw.tween_property(_root, "modulate:a", 0.0, 0.35)
+	tw.tween_property(_root, "modulate:a", 0.0, 0.30)
 	await tw.finished
 	_root.visible = false
+	_root.modulate.a = 1.0
 	_busy = false
+
+func _show_transition_error() -> void:
+	# إظهار رسالة الخطأ لفترة قصيرة مع إبقاء المشهد الحالي قابلاً للاستخدام.
+	for i in range(36):
+		await get_tree().process_frame
+	var tw := create_tween()
+	tw.tween_property(_root, "modulate:a", 0.0, 0.25)
+	await tw.finished
+	_root.visible = false
+	_root.modulate.a = 1.0

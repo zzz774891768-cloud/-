@@ -18,10 +18,18 @@ func _ready() -> void:
 	NetworkManager.swap_requested.connect(_on_swap_requested)
 	NetworkManager.swap_answered.connect(_on_swap_answered)
 	NetworkManager.peer_left.connect(_on_peer_left)
-	var index: int = 0
+	# رقم الشبكة يحدده منشئ المركبة من قائمة التوليد المشتركة بين الأجهزة.
+	# لا نعيد ترقيم المركبات وفق ترتيب المجموعة لأن ترتيبها قد يختلف بين الأجهزة.
+	var seen_ids: Dictionary = {}
 	for node in get_tree().get_nodes_in_group("vehicles"):
-		node.set_meta("net_id", index)
-		index += 1
+		if not node.has_meta("net_id"):
+			push_error("VehicleNet: مركبة بلا net_id ثابت: %s" % node.name)
+			continue
+		var stable_id: int = int(node.get_meta("net_id"))
+		if seen_ids.has(stable_id):
+			push_error("VehicleNet: net_id مكرر للمركبات %s و %s" % [str(seen_ids[stable_id]), str(node.name)])
+		else:
+			seen_ids[stable_id] = node.name
 
 func _vehicle(id: int) -> VehicleController:
 	for node in get_tree().get_nodes_in_group("vehicles"):
@@ -58,9 +66,23 @@ func _on_seat(peer: int, vehicle_id: int, seat: int) -> void:
 func _clear_from_all(rp: RemotePlayer) -> void:
 	for node in get_tree().get_nodes_in_group("vehicles"):
 		var car := node as VehicleController
-		var at: int = car.seats.find(rp)
-		if at != -1:
-			car.seats[at] = null
+		if car == null:
+			continue
+		for seat_index in range(car.seats.size()):
+			if car.seats[seat_index] == rp:
+				car.seats[seat_index] = null
+				if seat_index == 0:
+					# عند خروج السائق، ألغِ هدف المزامنة ودع المركبة تتباطأ بلا سائق.
+					car.net_position = Vector3.INF
+					car.net_speed = 0.0
+	if is_instance_valid(rp):
+		rp.set_seated(false)
+
+func release_peer(peer: int) -> void:
+	# يُستدعى قبل حذف RemotePlayer من قاموس المشهد وعقدته.
+	if remotes.has(peer) and is_instance_valid(remotes[peer]):
+		_clear_from_all(remotes[peer])
+	_seats.erase(peer)
 
 func _apply_remote(peer: int) -> void:
 	if not remotes.has(peer) or not is_instance_valid(remotes[peer]):
@@ -91,7 +113,7 @@ func _on_drive(peer: int, vehicle_id: int, pos: Vector3, yaw: float, speed: floa
 		car.net_speed = speed
 
 func _on_peer_left(peer: int) -> void:
-	_seats.erase(peer)
+	release_peer(peer)
 
 # الراكب يطلب القيادة من السائق
 func request_swap() -> bool:

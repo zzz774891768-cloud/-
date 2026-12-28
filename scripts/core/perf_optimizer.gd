@@ -1,24 +1,27 @@
 class_name PerfOptimizer
 extends Node
-## تحسين الأداء على الهاتف: إخفاء البعيد، إلغاء ظلال الصغير، وخفض الجودة تلقائياً عند البطء.
+## تحسين الأداء على الهاتف: إخفاء البعيد، إلغاء الظلال الصغيرة، وخفض الجودة عند البطء.
 
 var world: Node
 var _level := 0
 var _timer := 0.0
 var _warmup := 6.0
-var _rescan := 1.0
-var _stack: Array = []
-var _lights: Array = []
+var _stack: Array[Node] = []
+var _queued_ids: Dictionary = {}
+var _lights: Array[OmniLight3D] = []
 var _light_timer := 0.0
+var _camera_profiled := false
 
 func _ready() -> void:
 	add_to_group("perf_optimizer")
-	# تحديد 60 إطاراً يقلل حرارة الهاتف والتقطيع الناتج عنها
+	# تحديد سقف الإطارات وتخفيف الدقة مبكراً قبل اكتمال بناء العالم.
 	if OS.has_feature("mobile"):
 		Engine.max_fps = 60
 	get_viewport().scaling_3d_scale = 0.85 if OS.has_feature("mobile") else 1.0
-	# يمنع تراكم خطوات الفيزياء عند البطء (سبب التجمّد)
 	Engine.max_physics_steps_per_frame = 3
+	if world != null:
+		_queue_node(world)
+		get_tree().node_added.connect(_on_node_added)
 	_apply_device_profile.call_deferred()
 
 static func is_low_end() -> bool:
@@ -30,7 +33,34 @@ static func is_low_end() -> bool:
 			return true
 	return false
 
-# على الهاتف: الظلال فقط مع جودة «عالية»، وتخفيف إضافي للأجهزة الضعيفة
+func _queue_node(node: Node) -> void:
+	if not is_instance_valid(node):
+		return
+	var instance_id: int = node.get_instance_id()
+	if _queued_ids.has(instance_id):
+		return
+	_queued_ids[instance_id] = true
+	_stack.append(node)
+
+func _has_unoptimized_parent(node: Node) -> bool:
+	var p: Node = node
+	while p != null:
+		if p is CharacterBody3D or p is RigidBody3D or p is Camera3D:
+			return true
+		if p == world:
+			break
+		p = p.get_parent()
+	return false
+
+func _on_node_added(node: Node) -> void:
+	# تستقبل العقد الجديدة مرة واحدة بدلاً من إعادة مسح العالم كله كل عدة ثوانٍ.
+	if world == null or (node != world and not world.is_ancestor_of(node)):
+		return
+	if _has_unoptimized_parent(node):
+		return
+	_queue_node(node)
+
+# على الهاتف: تعطيل الظلال غير الضرورية وتخفيف إضافي للأجهزة الضعيفة.
 func _apply_device_profile() -> void:
 	if world == null or not OS.has_feature("mobile"):
 		return
@@ -39,20 +69,21 @@ func _apply_device_profile() -> void:
 			(sun as DirectionalLight3D).shadow_enabled = false
 	if is_low_end():
 		get_viewport().scaling_3d_scale = 0.7
-		var cam := get_viewport().get_camera_3d()
-		if cam:
-			cam.far = 240.0
+		_apply_camera_range()
+
+func _apply_camera_range() -> void:
+	var cam := get_viewport().get_camera_3d()
+	if cam == null:
+		return
+	cam.far = minf(cam.far, 240.0)
+	_camera_profiled = true
 
 func _process(delta: float) -> void:
 	if get_tree().paused:
 		return
-	# فحص دوري يشمل ما يُضاف لاحقاً (مثل مباني المدن بعد تطويرها)
-	_rescan -= delta
-	if _rescan <= 0.0:
-		_rescan = 8.0
-		if _stack.is_empty() and world != null:
-			_stack.append(world)
-	_scan_step(220)
+	if is_low_end() and not _camera_profiled:
+		_apply_camera_range()
+	_scan_step(80 if is_low_end() else 220)
 	_light_timer -= delta
 	if _light_timer <= 0.0:
 		_light_timer = 0.5
@@ -80,14 +111,17 @@ func _apply_level() -> void:
 			vp.scaling_3d_scale = 0.6
 			var cam := vp.get_camera_3d()
 			if cam:
-				cam.far = 260.0
+				cam.far = minf(cam.far, 220.0)
 
-# الفحص موزع على عدة إطارات حتى لا يسبب توقفاً لحظياً
+# الفحص موزع على إطارات متعددة، والعقد الجديدة تُضاف فور دخولها إلى العالم.
 func _scan_step(budget: int) -> void:
 	while budget > 0 and not _stack.is_empty():
-		var n = _stack.pop_back()
+		var n: Node = _stack.pop_back()
 		if is_instance_valid(n):
 			_optimize(n)
+			if not (n is CharacterBody3D or n is RigidBody3D or n is Camera3D):
+				for child in n.get_children():
+					_queue_node(child)
 		budget -= 1
 
 func _cull_lights() -> void:
@@ -96,22 +130,21 @@ func _cull_lights() -> void:
 		return
 	var from := cam.global_position
 	for i in range(_lights.size() - 1, -1, -1):
-		var l = _lights[i]
-		if not is_instance_valid(l):
+		var light := _lights[i]
+		if not is_instance_valid(light):
 			_lights.remove_at(i)
 			continue
-		l.visible = from.distance_squared_to(l.global_position) < 45.0 * 45.0
+		light.visible = from.distance_squared_to(light.global_position) < 45.0 * 45.0
 
 func _optimize(node: Node) -> void:
-	# الشخصيات والمركبات والأجسام المتحركة تبقى كما هي
-	if node is CharacterBody3D or node is RigidBody3D or node is Camera3D:
-		return
+	if node is DirectionalLight3D and (GameState.graphics_quality < 2 or is_low_end()):
+		(node as DirectionalLight3D).shadow_enabled = false
 	if node is OmniLight3D:
 		if GameState.time_of_day != 2:
 			(node as OmniLight3D).visible = false
 		elif (node as OmniLight3D).visible and not node.has_meta("culled_light"):
 			node.set_meta("culled_light", true)
-			_lights.append(node)
+			_lights.append(node as OmniLight3D)
 	if node is MeshInstance3D and not node.has_meta("optimized"):
 		var mi := node as MeshInstance3D
 		if mi.mesh != null:
@@ -130,9 +163,8 @@ func _optimize(node: Node) -> void:
 				mi.visibility_range_end = far
 			if size < 4.0:
 				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_stack.append_array(node.get_children())
 
-# أثاث المباني: كل ما هو ابن غير مباشر لمبنى
+# أثاث المباني: كل ما هو ابن غير مباشر لمبنى.
 func _inside_building(n: Node) -> bool:
 	var p := n.get_parent()
 	if p is EnterableBuilding:
@@ -144,5 +176,7 @@ func _inside_building(n: Node) -> bool:
 	return false
 
 func _exit_tree() -> void:
+	if get_tree() != null and get_tree().node_added.is_connected(_on_node_added):
+		get_tree().node_added.disconnect(_on_node_added)
 	Engine.max_fps = 0
 	Engine.max_physics_steps_per_frame = 8

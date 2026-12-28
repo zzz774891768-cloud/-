@@ -20,7 +20,7 @@ func _ready() -> void:
 	add_to_group("civilian_manager")
 	population = [8, 14, 20][clampi(GameState.graphics_quality, 0, 2)]
 	if PerfOptimizer.is_low_end():
-		population = 8
+		population = 4
 	if GameState.game_mode == GameState.GameMode.ZOMBIE or not GameState.civilians_enabled:
 		population = 0
 	elif GameState.time_of_day == 2:

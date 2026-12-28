@@ -1,13 +1,13 @@
 class_name TitleScreen
 extends Control
-## القائمة الرئيسية: شريط معلومات، تنقّل جانبي، صفحة محتوى، والشخصية مع زر البدء.
+## واجهة رئيسية جديدة: بطاقات واضحة، خيارات قابلة للتمرير، وأزرار متوسطة مناسبة للمس.
 
 var MODES: Array = [
-	[GameState.GameMode.TDM, "فرقتك ضد الفرق الأخرى حتى هدف القتل."],
-	[GameState.GameMode.DOMINATION, "سيطر على المناطق واجمع 100 نقطة."],
-	[GameState.GameMode.BOMB, "ازرع القنبلة أو أبطلها."],
-	[GameState.GameMode.ZOMBIE, "اصمد أمام موجات الزومبي."],
-	[GameState.GameMode.FREE_ROAM, "استكشف وطوّر المدن وشاهد معارك الحراس."],
+	[GameState.GameMode.TDM, "فرقتك ضد الفرق الأخرى حتى الوصول إلى هدف القتل."],
+	[GameState.GameMode.DOMINATION, "سيطر على المناطق واجمع نقاط السيطرة."],
+	[GameState.GameMode.BOMB, "ازرع القنبلة أو اعثر عليها وأبطلها."],
+	[GameState.GameMode.ZOMBIE, "اصمد أمام موجات الزومبي المتصاعدة."],
+	[GameState.GameMode.FREE_ROAM, "تجوّل بحرية واستكشف المدن والمنازل والمركبات."],
 ]
 
 var menu: Control
@@ -15,76 +15,57 @@ var _page: VBoxContainer
 var _model: Node3D
 var _current: Callable
 var _nav: Dictionary = {}
-var _chips: HBoxContainer
+var _chips: HFlowContainer
 var _summary: Label
+var _outer_scroll: ScrollContainer
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	theme = UITheme.build_theme()
 	layout_direction = Control.LAYOUT_DIRECTION_RTL
-	var bg := Control.new()
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	bg.set_script(load("res://scripts/ui/menu_backdrop.gd"))
-	add_child(bg)
-	var shade := ColorRect.new()
-	shade.set_anchors_preset(Control.PRESET_FULL_RECT)
-	shade.color = Color(0.02, 0.03, 0.06, 0.6)
-	add_child(shade)
+	_build_background()
+
+	_outer_scroll = ScrollContainer.new()
+	_outer_scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_outer_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_outer_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	_outer_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_outer_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	add_child(_outer_scroll)
+
 	var margin := MarginContainer.new()
-	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
-	for side in ["left", "right"]:
-		margin.add_theme_constant_override("margin_" + side, 28)
-	for side in ["top", "bottom"]:
-		margin.add_theme_constant_override("margin_" + side, 18)
-	add_child(margin)
-	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation", 14)
-	margin.add_child(column)
-	column.add_child(_build_header())
+	margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	margin.add_theme_constant_override("margin_left", 18)
+	margin.add_theme_constant_override("margin_right", 18)
+	margin.add_theme_constant_override("margin_top", 16)
+	margin.add_theme_constant_override("margin_bottom", 18)
+	_outer_scroll.add_child(margin)
 
-	var row := HBoxContainer.new()
-	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	row.add_theme_constant_override("separation", 16)
-	column.add_child(row)
+	var content := VBoxContainer.new()
+	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content.add_theme_constant_override("separation", 12)
+	margin.add_child(content)
 
-	var nav := VBoxContainer.new()
-	nav.custom_minimum_size.x = 210
-	nav.add_theme_constant_override("separation", 10)
-	row.add_child(nav)
-	_nav_button(nav, "العب", _page_play)
-	_nav_button(nav, "المهام", _page_missions)
-	_nav_button(nav, "الشخصيات", _page_characters)
-	_nav_button(nav, "التقدّم", _page_stats)
-	_nav_button(nav, "المزيد", _page_more)
+	content.add_child(_build_header())
+	content.add_child(_build_hero())
+	content.add_child(_build_navigation())
 
-	var panel := PanelContainer.new()
-	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(UITheme.GLASS, Color(1, 1, 1, 0.12), 18, 1, 20, 16))
-	row.add_child(panel)
-	var scroll := ScrollContainer.new()
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	panel.add_child(scroll)
+	var page_panel := PanelContainer.new()
+	page_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	page_panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(UITheme.GLASS, Color(0.96, 0.75, 0.22, 0.25), 18, 1, 16, 14))
+	content.add_child(page_panel)
 	_page = VBoxContainer.new()
 	_page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_page.add_theme_constant_override("separation", 12)
-	scroll.add_child(_page)
+	page_panel.add_child(_page)
 
-	var side := VBoxContainer.new()
-	side.custom_minimum_size.x = 300
-	side.add_theme_constant_override("separation", 8)
-	row.add_child(side)
-	var preview := _build_preview()
-	preview.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	side.add_child(preview)
-	_summary = UITheme.make_label("", 15, UITheme.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER)
-	side.add_child(_summary)
-	var start := _button(side, "ابدأ المعركة", UITheme.EMERALD, func(): menu.call("_start_singleplayer"))
-	start.custom_minimum_size.y = 76
-	start.add_theme_font_size_override("font_size", 28)
+	var footer := UITheme.make_label("لعبة الراشدي  •  اختر طورك وجهّز عتادك ثم انطلق", 12, UITheme.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+	content.add_child(footer)
 
 	visibility_changed.connect(func():
-		if visible:
-			_show(_current))
+		if visible and _current.is_valid():
+			_show(_current)
+	)
 	_show(_page_play)
 	if CrashTrace.last_crash != "":
 		var warning := AcceptDialog.new()
@@ -93,230 +74,339 @@ func _ready() -> void:
 		warning.popup_centered.call_deferred()
 		CrashTrace.last_crash = ""
 	modulate.a = 0.0
-	create_tween().tween_property(self, "modulate:a", 1.0, 0.4)
+	create_tween().tween_property(self, "modulate:a", 1.0, 0.35)
+
+func _build_background() -> void:
+	var bg := Control.new()
+	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bg.set_script(load("res://scripts/ui/menu_backdrop.gd"))
+	add_child(bg)
+	var shade := ColorRect.new()
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	shade.color = Color(0.015, 0.025, 0.045, 0.76)
+	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(shade)
+	var top_line := ColorRect.new()
+	top_line.anchor_right = 1.0
+	top_line.offset_bottom = 4.0
+	top_line.color = UITheme.GOLD
+	top_line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(top_line)
 
 func _build_header() -> Control:
 	var header := PanelContainer.new()
-	header.add_theme_stylebox_override("panel", UITheme.make_panel_style(UITheme.SURFACE, Color(0.96, 0.75, 0.22, 0.35), 16, 1, 20, 8))
-	var h := HBoxContainer.new()
-	h.add_theme_constant_override("separation", 12)
-	header.add_child(h)
-	var title := UITheme.make_label("الفرقة الحديدية", 32, UITheme.GOLD)
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	h.add_child(title)
-	_chips = HBoxContainer.new()
-	_chips.add_theme_constant_override("separation", 10)
-	h.add_child(_chips)
+	header.add_theme_stylebox_override("panel", UITheme.make_panel_style(UITheme.SURFACE, Color(0.96, 0.75, 0.22, 0.42), 18, 1, 18, 12))
+	var body := VBoxContainer.new()
+	body.add_theme_constant_override("separation", 8)
+	header.add_child(body)
+	var heading := HFlowContainer.new()
+	heading.add_theme_constant_override("h_separation", 12)
+	heading.add_theme_constant_override("v_separation", 8)
+	body.add_child(heading)
+	var title_box := VBoxContainer.new()
+	title_box.custom_minimum_size.x = 220
+	title_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title_box.add_child(UITheme.make_label("لعبة الراشدي", 30, UITheme.GOLD))
+	title_box.add_child(UITheme.make_label("الفرقة الحديدية  •  ساحة قتال وعالم مفتوح", 14, UITheme.TEXT_MUTED))
+	heading.add_child(title_box)
+	var rank := UITheme.make_label(GameState.get_rank_name(), 16, Color(0.48, 0.94, 0.64), HORIZONTAL_ALIGNMENT_CENTER)
+	var rank_box := PanelContainer.new()
+	rank_box.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color(0.10, 0.22, 0.16, 0.94), Color(0.35, 0.85, 0.48, 0.55), 12, 1, 12, 7))
+	rank_box.add_child(rank)
+	heading.add_child(rank_box)
+
+	_chips = HFlowContainer.new()
+	_chips.add_theme_constant_override("h_separation", 8)
+	_chips.add_theme_constant_override("v_separation", 6)
+	body.add_child(_chips)
 	return header
 
-# يحدّث الشريط العلوي وملخص الجولة وتمييز الصفحة الحالية
+func _build_hero() -> Control:
+	var card := PanelContainer.new()
+	card.add_theme_stylebox_override("panel", UITheme.make_panel_style(UITheme.SURFACE_ALT, Color(0.96, 0.75, 0.22, 0.55), 18, 2, 18, 14))
+	var row := HFlowContainer.new()
+	row.add_theme_constant_override("h_separation", 14)
+	row.add_theme_constant_override("v_separation", 12)
+	card.add_child(row)
+
+	var info := VBoxContainer.new()
+	info.custom_minimum_size.x = 245
+	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	info.add_theme_constant_override("separation", 8)
+	row.add_child(info)
+	info.add_child(UITheme.make_label("استعد للمعركة", 25, UITheme.GOLD))
+	_summary = UITheme.make_label("", 15, UITheme.TEXT_MUTED)
+	_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	info.add_child(_summary)
+	var description := UITheme.make_label("اختر نمط اللعب من الأسفل، واضبط الخريطة والوقت والطقس قبل الانطلاق.", 14, UITheme.TEXT_MAIN)
+	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	info.add_child(description)
+
+	var actions := HFlowContainer.new()
+	actions.add_theme_constant_override("h_separation", 8)
+	actions.add_theme_constant_override("v_separation", 8)
+	info.add_child(actions)
+	var start := _button(actions, "ابدأ المعركة", UITheme.EMERALD, func():
+		if menu != null:
+			menu.call("_start_singleplayer")
+	)
+	start.custom_minimum_size = Vector2(170, 50)
+	start.add_theme_font_size_override("font_size", 18)
+	var online := _button(actions, "العب مع صديق", UITheme.BLUE, _open_tab.bind(2))
+	online.custom_minimum_size = Vector2(160, 50)
+	online.add_theme_font_size_override("font_size", 17)
+
+	var preview := _build_preview()
+	preview.custom_minimum_size = Vector2(128, 124)
+	row.add_child(preview)
+	return card
+
+func _build_navigation() -> Control:
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(UITheme.SURFACE, Color(1, 1, 1, 0.12), 16, 1, 10, 9))
+	var flow := HFlowContainer.new()
+	flow.add_theme_constant_override("h_separation", 8)
+	flow.add_theme_constant_override("v_separation", 8)
+	panel.add_child(flow)
+	_nav_button(flow, "العب", _page_play)
+	_nav_button(flow, "المهام", _page_missions)
+	_nav_button(flow, "الشخصيات", _page_characters)
+	_nav_button(flow, "التقدّم", _page_stats)
+	_nav_button(flow, "المزيد والخيارات", _page_more)
+	return panel
+
 func _refresh_info() -> void:
-	for c in _chips.get_children():
-		_chips.remove_child(c)
-		c.queue_free()
-	for info in [[GameState.player_name, UITheme.TEXT_MAIN], [GameState.get_rank_name(), Color(0.45, 0.92, 0.58)], ["$%d" % GameState.money, UITheme.GOLD]]:
+	if _chips == null:
+		return
+	for child in _chips.get_children():
+		_chips.remove_child(child)
+		child.queue_free()
+	for info in [["اللاعب: " + GameState.player_name, UITheme.TEXT_MAIN], ["الرتبة: " + GameState.get_rank_name(), Color(0.48, 0.94, 0.64)], ["الرصيد: $%d" % GameState.money, UITheme.GOLD]]:
 		var chip := PanelContainer.new()
-		chip.add_theme_stylebox_override("panel", UITheme.make_panel_style(UITheme.SURFACE_ALT, Color(1, 1, 1, 0.12), 10, 1, 14, 6))
-		chip.add_child(UITheme.make_label(str(info[0]), 16, info[1], HORIZONTAL_ALIGNMENT_CENTER))
+		chip.add_theme_stylebox_override("panel", UITheme.make_panel_style(UITheme.SURFACE_ALT, Color(1, 1, 1, 0.12), 10, 1, 12, 6))
+		chip.add_child(UITheme.make_label(str(info[0]), 14, info[1], HORIZONTAL_ALIGNMENT_CENTER))
 		_chips.add_child(chip)
-	_summary.text = "%s • %s" % [GameState.get_mode_name(GameState.game_mode), GameState.get_time_name(GameState.time_of_day)]
+	_summary.text = "الطور: %s   •   الخريطة: %s   •   الوقت: %s" % [GameState.get_mode_name(GameState.game_mode), GameState.get_map_name(GameState.selected_map), GameState.get_time_name(GameState.time_of_day)]
 	for builder in _nav:
-		var on: bool = builder == _current
-		UITheme.style_button(_nav[builder], UITheme.GOLD_DARK if on else UITheme.SLATE, UITheme.GOLD if on else Color(1, 1, 1, 0.14), 14, 2 if on else 1)
+		var active: bool = builder == _current
+		UITheme.style_button(_nav[builder], UITheme.GOLD_DARK if active else UITheme.SLATE, UITheme.GOLD if active else Color(1, 1, 1, 0.16), 12, 2 if active else 1)
 
 func _nav_button(parent: Node, text: String, builder: Callable) -> void:
-	var b := _button(parent, text, UITheme.SLATE, _show.bind(builder))
-	b.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	b.add_theme_font_size_override("font_size", 22)
-	_nav[builder] = b
+	var button := _button(parent, text, UITheme.SLATE, _show.bind(builder))
+	button.custom_minimum_size = Vector2(148, 48)
+	button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	button.add_theme_font_size_override("font_size", 17)
+	_nav[builder] = button
 
-func _grid() -> GridContainer:
-	var g := GridContainer.new()
-	g.columns = 2
-	g.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	g.add_theme_constant_override("h_separation", 10)
-	g.add_theme_constant_override("v_separation", 10)
-	_page.add_child(g)
-	return g
+func _grid(columns: int = 2) -> GridContainer:
+	var grid := GridContainer.new()
+	grid.columns = columns
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.add_theme_constant_override("h_separation", 9)
+	grid.add_theme_constant_override("v_separation", 9)
+	_page.add_child(grid)
+	return grid
 
 func _show(builder: Callable) -> void:
 	_current = builder
-	for c in _page.get_children():
-		_page.remove_child(c)
-		c.queue_free()
+	for child in _page.get_children():
+		_page.remove_child(child)
+		child.queue_free()
 	builder.call()
 	_refresh_info()
+	if _outer_scroll != null:
+		_outer_scroll.scroll_vertical = 0
 
 func _title(text: String) -> void:
-	_page.add_child(UITheme.make_label(text, 24, UITheme.GOLD, HORIZONTAL_ALIGNMENT_CENTER))
+	_page.add_child(UITheme.make_label(text, 22, UITheme.GOLD, HORIZONTAL_ALIGNMENT_CENTER))
 
 func _note(text: String) -> void:
-	var l := UITheme.make_label(text, 15, UITheme.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER)
-	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_page.add_child(l)
+	var label := UITheme.make_label(text, 14, UITheme.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_page.add_child(label)
 
-# زر يدوّر قيمة إعداد ويعيد رسم الصفحة
 func _option(parent: Node, text: String, key: String, count: int) -> void:
-	var b := _button(parent, text, UITheme.SLATE, func():
+	var button := _button(parent, text, UITheme.SLATE, func():
 		GameState.set(key, (int(GameState.get(key)) + 1) % count)
 		GameState.save_settings()
-		_show(_current))
-	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_show(_current)
+	)
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	button.custom_minimum_size.y = 48
 
 func _page_play() -> void:
-	_title("اختر الطور")
-	var quality_names: Array = ["منخفضة (للأجهزة القديمة)", "متوسطة", "عالية"]
-	_button(_page, "الرسوميات: " + str(quality_names[clampi(GameState.graphics_quality, 0, 2)]), UITheme.SLATE, func():
+	_title("اختر طور اللعب")
+	var quality_names: Array[String] = ["منخفضة للأجهزة القديمة", "متوسطة", "عالية"]
+	var quality_button := _button(_page, "جودة الرسوم: " + quality_names[clampi(GameState.graphics_quality, 0, 2)], UITheme.SLATE, func():
 		GameState.graphics_quality = (GameState.graphics_quality + 1) % 3
 		GameState.save_settings()
-		_show(_current))
+		_show(_current)
+	)
+	quality_button.custom_minimum_size.y = 48
 	if Loader.last_load_ms > 0:
 		_note("زمن آخر تحميل للخريطة: %.1f ثانية" % (Loader.last_load_ms / 1000.0))
-	var modes := _grid()
+
+	var modes := _grid(2)
 	var about := ""
-	for m in MODES:
-		var chosen: bool = GameState.game_mode == m[0]
-		if chosen:
-			about = m[1]
-		var b := _button(modes, GameState.get_mode_name(m[0]), UITheme.ORANGE if chosen else UITheme.SLATE, func():
-			GameState.game_mode = m[0]
-			_show(_current))
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.custom_minimum_size.y = 58
+	for mode in MODES:
+		var mode_id: int = int(mode[0])
+		var selected: bool = GameState.game_mode == mode_id
+		if selected:
+			about = str(mode[1])
+		var button := _button(modes, GameState.get_mode_name(mode_id) + ("  ✓" if selected else ""), UITheme.EMERALD if selected else UITheme.SLATE, func():
+			GameState.game_mode = mode_id
+			_show(_current)
+		)
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.custom_minimum_size.y = 52
 	_note(about)
+
 	_title("إعدادات الجولة")
-	var options := _grid()
+	var options := _grid(2)
 	_option(options, "الصعوبة: " + ["سهل", "متوسط", "صعب"][clampi(GameState.difficulty, 0, 2)], "difficulty", 3)
 	_option(options, "الوقت: " + GameState.get_time_name(GameState.time_of_day), "time_of_day", 3)
 	_option(options, "الطقس: " + GameState.get_weather_name(GameState.weather), "weather", 4)
 	_option(options, "الخريطة: " + GameState.get_map_name(GameState.selected_map), "selected_map", 2)
-	var streets := "الشوارع: فيها ناس" if GameState.civilians_enabled else "الشوارع: فاضية (أنت والأعداء فقط)"
+	var streets := "حركة المدنيين: مفعّلة" if GameState.civilians_enabled else "حركة المدنيين: متوقفة"
 	_button(_page, streets, UITheme.SLATE if GameState.civilians_enabled else UITheme.ORANGE, func():
 		GameState.civilians_enabled = not GameState.civilians_enabled
 		GameState.save_settings()
-		_show(_current))
-	_button(_page, "إعدادات متقدمة", UITheme.SLATE, _open_tab.bind(0))
+		_show(_current)
+	)
 
 func _page_more() -> void:
-	_title("المزيد")
-	var g := _grid()
-	for item in [["الأسلحة", UITheme.SLATE, _open_tab.bind(1)], ["اللعب الجماعي", UITheme.BLUE, _open_tab.bind(2)],
-			["الإعدادات", UITheme.SLATE, _open_tab.bind(3)], ["ساحة الاختبار", UITheme.SLATE, func(): Loader.go("res://scenes/test_lab.tscn")],
-			["خروج", UITheme.CRIMSON, func(): get_tree().quit()]]:
-		var b := _button(g, item[0], item[1], item[2])
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.custom_minimum_size.y = 72
+	_title("القائمة والخيارات")
+	_note("إعدادات اللعبة والاتصال والأدوات الإضافية.")
+	var grid := _grid(2)
+	for item in [
+		["اللعب الجماعي مع صديق", UITheme.BLUE, _open_tab.bind(2)],
+		["الأسلحة والعتاد", UITheme.SLATE, _open_tab.bind(1)],
+		["إعدادات التحكم والصوت", UITheme.SLATE, _open_tab.bind(3)],
+		["ساحة الاختبار", UITheme.SLATE, func(): Loader.go("res://scenes/test_lab.tscn")],
+		["خروج من اللعبة", UITheme.CRIMSON, func(): get_tree().quit()],
+	]:
+		var button := _button(grid, str(item[0]), item[1], item[2])
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.custom_minimum_size.y = 50
 
 func _page_missions() -> void:
 	_title("المهام")
-	var index := Progress.mission_index()
+	var index: int = Progress.mission_index()
 	for i in range(Missions.LIST.size()):
-		var m: Dictionary = Missions.LIST[i]
-		var state := "✓" if i < index else ("%d / %d" % [Progress.mission_count(), m["goal"]] if i == index else "مقفلة")
-		_note("%d. %s — $%d  [%s]" % [i + 1, m["text"], m["reward"], state])
+		var mission: Dictionary = Missions.LIST[i]
+		var state := "✓ مكتملة" if i < index else ("%d / %d" % [Progress.mission_count(), mission["goal"]] if i == index else "مقفلة")
+		_note("%d. %s — $%d  [%s]" % [i + 1, mission["text"], mission["reward"], state])
 	if index >= Missions.LIST.size():
 		_note(str(Missions.current()["text"]))
-	_note("كل مهمة منجزة تمنحك +50$ في بداية كل جولة.")
+	_note("كل مهمة منجزة تمنحك مكافأة مالية عند بداية الجولة.")
 
 func _page_characters() -> void:
 	_title("الشخصيات")
 	for i in range(CharacterData.CHARACTERS.size()):
-		var c: Dictionary = CharacterData.CHARACTERS[i]
-		var chosen: bool = i == CharacterData.selected()
-		_button(_page, str(c["name"]) + ("  ✓" if chosen else ""), UITheme.ORANGE if chosen else UITheme.SLATE, func():
+		var character: Dictionary = CharacterData.CHARACTERS[i]
+		var selected: bool = i == CharacterData.selected()
+		_button(_page, str(character["name"]) + ("  ✓" if selected else ""), UITheme.EMERALD if selected else UITheme.SLATE, func():
 			CharacterData.select(i)
-			_show(_current))
-		_bar("الصحة", float(c["hp"]) / 140.0)
-		_bar("الدرع", float(c["armor"]) / 100.0)
-		_bar("السرعة", float(c["speed"]) / 7.0)
+			_show(_current)
+		)
+		_bar("الصحة", float(character["hp"]) / 140.0)
+		_bar("الدرع", float(character["armor"]) / 100.0)
+		_bar("السرعة", float(character["speed"]) / 7.0)
 
 func _bar(text: String, ratio: float) -> void:
-	var h := HBoxContainer.new()
-	var l := UITheme.make_label(text, 14, UITheme.TEXT_MUTED)
-	l.custom_minimum_size.x = 70
-	h.add_child(l)
-	var p := ProgressBar.new()
-	p.max_value = 1.0
-	p.step = 0.01
-	p.value = ratio
-	p.show_percentage = false
-	p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	p.custom_minimum_size.y = 12
-	h.add_child(p)
-	_page.add_child(h)
+	var row := HBoxContainer.new()
+	var label := UITheme.make_label(text, 14, UITheme.TEXT_MUTED)
+	label.custom_minimum_size.x = 72
+	row.add_child(label)
+	var progress := ProgressBar.new()
+	progress.max_value = 1.0
+	progress.step = 0.01
+	progress.value = clampf(ratio, 0.0, 1.0)
+	progress.show_percentage = false
+	progress.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	progress.custom_minimum_size.y = 12
+	row.add_child(progress)
+	_page.add_child(row)
 
 func _page_stats() -> void:
-	_title("التقدّم")
-	_note("الإقصاءات: %d   الوفيات: %d   K/D: %s" % [GameState.total_kills, GameState.total_deaths, GameState.get_kd_ratio()])
-	_note("الانتصارات: %d   إصابات الرأس: %d" % [GameState.total_wins, GameState.total_headshots])
+	_title("التقدّم والإحصائيات")
+	_note("الإقصاءات: %d   •   الوفيات: %d   •   K/D: %s" % [GameState.total_kills, GameState.total_deaths, GameState.get_kd_ratio()])
+	_note("الانتصارات: %d   •   إصابات الرأس: %d" % [GameState.total_wins, GameState.total_headshots])
 	for city in [["north", "مدينة الشمال"], ["east", "المدينة الصناعية"], ["west", "مدينة الواحة"]]:
-		_bar(city[1], Progress.city_level(city[0]) / 3.0)
+		_bar(str(city[1]), Progress.city_level(str(city[0])) / 3.0)
 	for key in Progress.UPGRADES:
-		_bar(str(Progress.UPGRADES[key]["name"]), float(Progress.level(key)) / Progress.UPGRADE_MAX)
+		_bar(str(Progress.UPGRADES[key]["name"]), float(Progress.level(str(key))) / Progress.UPGRADE_MAX)
 	var confirm := ConfirmationDialog.new()
 	confirm.dialog_text = "مسح تطوير المدن واللاعب والمهام؟"
 	confirm.ok_button_text = "امسح"
 	confirm.cancel_button_text = "إلغاء"
 	confirm.confirmed.connect(func():
 		Progress.reset()
-		_show(_current))
+		_show(_current)
+	)
 	_page.add_child(confirm)
 	_button(_page, "تصفير التطوير", UITheme.CRIMSON, func(): confirm.popup_centered())
 
 func _build_preview() -> Control:
 	var box := SubViewportContainer.new()
-	box.custom_minimum_size.x = 280
+	box.custom_minimum_size = Vector2(150, 138)
 	box.stretch = true
-	var vp := SubViewport.new()
-	vp.own_world_3d = true
-	vp.transparent_bg = true
-	box.add_child(vp)
-	var cam := Camera3D.new()
-	cam.position = Vector3(0, 1.0, 3.4)
-	cam.fov = 40.0
-	vp.add_child(cam)
+	var viewport := SubViewport.new()
+	viewport.size = Vector2i(240, 200)
+	viewport.own_world_3d = true
+	viewport.transparent_bg = true
+	box.add_child(viewport)
+	var camera := Camera3D.new()
+	camera.position = Vector3(0, 1.0, 3.4)
+	camera.fov = 40.0
+	viewport.add_child(camera)
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-35, 30, 0)
 	sun.light_energy = 1.6
-	vp.add_child(sun)
+	viewport.add_child(sun)
 	_model = Node3D.new()
-	vp.add_child(_model)
+	viewport.add_child(_model)
 	var path := "res://assets/models/characters/soldier.glb"
 	if ResourceLoader.exists(path):
-		var inst := (load(path) as PackedScene).instantiate() as Node3D
-		ModelUtils.fit_to_height(inst, 1.8, true)
-		_model.add_child(inst)
-		for n in inst.find_children("*", "AnimationPlayer", true, false):
-			var ap := n as AnimationPlayer
-			for a in ap.get_animation_list():
-				if a.to_lower().contains("idle"):
-					ap.get_animation(a).loop_mode = Animation.LOOP_LINEAR
-					ap.play(a)
-					break
+		var packed := load(path) as PackedScene
+		if packed != null:
+			var instance := packed.instantiate() as Node3D
+			if instance != null:
+				ModelUtils.fit_to_height(instance, 1.8, true)
+				_model.add_child(instance)
+				for node in instance.find_children("*", "AnimationPlayer", true, false):
+					var animation_player := node as AnimationPlayer
+					for animation_name in animation_player.get_animation_list():
+						if animation_name.to_lower().contains("idle"):
+							animation_player.get_animation(animation_name).loop_mode = Animation.LOOP_LINEAR
+							animation_player.play(animation_name)
+							break
 	return box
 
 func _process(delta: float) -> void:
-	if visible and _model:
+	if visible and _model != null:
 		_model.rotate_y(delta * 0.5)
 
 func _open_tab(index: int) -> void:
+	if menu == null:
+		return
 	menu.call("_select_tab", index)
 	visible = false
 
 func _button(parent: Node, text: String, color: Color, action: Callable) -> Button:
-	var b := Button.new()
-	b.text = text
-	b.custom_minimum_size = Vector2(0, 48)
-	b.add_theme_font_size_override("font_size", 19)
-	UITheme.style_button(b, color, Color(1, 1, 1, 0.22), 12, 1)
-	b.pressed.connect(func(): AudioManager.play("ui_click"))
-	b.pressed.connect(action)
-	parent.add_child(b)
-	return b
+	var button := TapButton.new()
+	button.text = text
+	button.custom_minimum_size = Vector2(0, 48)
+	button.add_theme_font_size_override("font_size", 17)
+	UITheme.style_button(button, color, Color(1, 1, 1, 0.22), 12, 1)
+	button.pressed.connect(func(): AudioManager.play("ui_click"))
+	button.pressed.connect(action)
+	parent.add_child(button)
+	return button
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
-		# الرجوع يعيد إلى صفحة اللعب
 		visible = true
 		if _page != null:
 			_show(_page_play)

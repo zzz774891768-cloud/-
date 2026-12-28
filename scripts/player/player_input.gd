@@ -9,11 +9,29 @@ var player: PlayerController
 var _moving := false
 var _firing := false
 var _aim_pad := false
+var controls_enabled: bool = true
 
 func _ready() -> void:
 	player = get_parent() as PlayerController
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	get_viewport().gui_focus_changed.connect(_on_focus_changed)
+
+func set_controls_enabled(enabled: bool) -> void:
+	controls_enabled = enabled
+	if not enabled:
+		_moving = false
+		_firing = false
+		_aim_pad = false
+		if player != null and is_instance_valid(player):
+			player.move_input = Vector2.ZERO
+			player.vehicle_throttle = 0.0
+			player.vehicle_steer = 0.0
+			player.set_firing(false)
+			if player.is_ads:
+				player.toggle_ads()
+	set_process(enabled)
+	set_physics_process(enabled)
+	set_process_unhandled_input(enabled)
 
 # حتى لا تضغط مسافةُ القفز زراً بقي محدداً في الواجهة
 func _on_focus_changed(c: Control) -> void:

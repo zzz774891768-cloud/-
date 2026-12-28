@@ -68,7 +68,9 @@ var _btn_grenade: HudIconButton
 var _btn_pause: HudIconButton
 var _btn_shop_open: HudIconButton
 var _pause_panel: PanelContainer
+var _pause_backdrop: ColorRect
 var _pause_stats_lbl: Label
+var _is_leaving_to_menu: bool = false
 var _end_panel: PanelContainer
 var _end_label: Label
 var _minimap: Control
@@ -165,11 +167,20 @@ func reapply_layout(ctrl: Control) -> void:
 	_place_fixed(ctrl, args[0], args[1], args[2], args[3], args[4], args[5])
 
 func _open_layout_editor() -> void:
-	_pause_panel.visible = false
+	if _pause_panel:
+		_pause_panel.visible = false
+	if _pause_backdrop:
+		_pause_backdrop.visible = false
 	release_touches()
 	var editor := HudLayoutEditor.new()
 	editor.hud = self
-	editor.closed.connect(func(): _pause_panel.visible = true)
+	editor.closed.connect(func():
+		if is_instance_valid(_pause_panel):
+			_pause_panel.visible = true
+		if is_instance_valid(_pause_backdrop):
+			_pause_backdrop.visible = true
+		get_tree().paused = true
+	)
 	add_child(editor)
 
 func _make_icon_btn(kind: String, size_px: float, accent: Color = Color(1.0, 1.0, 1.0, 0.94), bg: Color = Color(0.05, 0.07, 0.11, 0.42), ring: Color = Color(1.0, 1.0, 1.0, 0.62)) -> HudIconButton:
@@ -192,6 +203,8 @@ func _make_icon_btn(kind: String, size_px: float, accent: Color = Color(1.0, 1.0
 func _ready() -> void:
 	layer = 10
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	if not Loader.transition_failed.is_connected(_on_loader_transition_failed):
+		Loader.transition_failed.connect(_on_loader_transition_failed)
 	_build_ui()
 	GameState.scores_changed.connect(_on_scores_changed)
 	GameState.team_scores_changed.connect(_on_team_scores_changed)
@@ -230,6 +243,8 @@ func _build_ui() -> void:
 	var root := Control.new()
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# واجهة اللعب يجب أن تبقى قابلة للتفاعل أثناء إيقاف شجرة اللعبة.
+	root.process_mode = Node.PROCESS_MODE_ALWAYS
 	add_child(root)
 
 	# --- SNIPER SCOPE OVERLAY ---
@@ -711,29 +726,46 @@ func _build_ui() -> void:
 	bv.add_child(b_close)
 
 	# --- PAUSE + IN-MATCH SETTINGS PANEL ---
+	# طبقة تعتيم مستقلة تمنع لمس أزرار القتال خلف قائمة الإيقاف.
+	_pause_backdrop = ColorRect.new()
+	_pause_backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_pause_backdrop.color = Color(0.01, 0.02, 0.04, 0.76)
+	_pause_backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
+	_pause_backdrop.visible = false
+	_pause_backdrop.process_mode = Node.PROCESS_MODE_ALWAYS
+	_pause_backdrop.z_index = 18
+	root.add_child(_pause_backdrop)
+
 	_pause_panel = PanelContainer.new()
-	_pause_panel.anchor_left = 0.28; _pause_panel.anchor_right = 0.72
-	_pause_panel.anchor_top = 0.12; _pause_panel.anchor_bottom = 0.88
-	_pause_panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(UITheme.SURFACE, Color(0.96, 0.75, 0.22, 0.45), 18, 2, 22, 16))
+	_pause_panel.anchor_left = 0.09; _pause_panel.anchor_right = 0.91
+	_pause_panel.anchor_top = 0.045; _pause_panel.anchor_bottom = 0.955
+	_pause_panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(UITheme.SURFACE, Color(0.96, 0.75, 0.22, 0.72), 18, 2, 18, 14))
 	_pause_panel.visible = false
+	_pause_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_pause_panel.process_mode = Node.PROCESS_MODE_ALWAYS
+	_pause_panel.z_index = 19
 	root.add_child(_pause_panel)
 
 	var pause_scroll := ScrollContainer.new()
 	pause_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	pause_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	pause_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	pause_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	pause_scroll.mouse_filter = Control.MOUSE_FILTER_PASS
+	pause_scroll.process_mode = Node.PROCESS_MODE_ALWAYS
 	_pause_panel.add_child(pause_scroll)
 	var pv := VBoxContainer.new()
 	pv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	pv.alignment = BoxContainer.ALIGNMENT_CENTER
 	pv.add_theme_constant_override("separation", 9)
+	pv.process_mode = Node.PROCESS_MODE_ALWAYS
 	pause_scroll.add_child(pv)
 	pv.add_child(UITheme.make_label("الإيقاف المؤقت والإعدادات", 22, UITheme.GOLD, HORIZONTAL_ALIGNMENT_CENTER))
 	_pause_stats_lbl = UITheme.make_label("", 13, Color(0.65, 0.92, 1.0), HORIZONTAL_ALIGNMENT_CENTER)
 	pv.add_child(_pause_stats_lbl)
 
 	# Vehicle Steering Mode Toggle right inside Settings!
-	_settings_steer_btn = Button.new()
+	_settings_steer_btn = TapButton.new()
 	_settings_steer_btn.custom_minimum_size = Vector2(0, 42)
 	UITheme.style_button(_settings_steer_btn, UITheme.BLUE)
 	_settings_steer_btn.pressed.connect(_on_toggle_steering_mode)
@@ -797,24 +829,24 @@ func _build_ui() -> void:
 	cb_fps.toggled.connect(_on_toggle_fps)
 	pv.add_child(cb_fps)
 
-	var btn_layout := Button.new()
+	var btn_layout := TapButton.new()
 	btn_layout.text = "تخصيص الأزرار والحساسية"
-	btn_layout.custom_minimum_size = Vector2(0, 52)
+	btn_layout.custom_minimum_size = Vector2(0, 50)
 	UITheme.style_button(btn_layout, UITheme.ORANGE)
 	btn_layout.pressed.connect(_open_layout_editor)
 	pv.add_child(btn_layout)
 
-	var btn_res := Button.new(); btn_res.text = "متابعة اللعب"; btn_res.custom_minimum_size = Vector2(0, 52)
+	var btn_res := TapButton.new(); btn_res.text = "متابعة اللعب"; btn_res.custom_minimum_size = Vector2(0, 50)
 	UITheme.style_button(btn_res, UITheme.EMERALD)
 	btn_res.pressed.connect(_on_resume_pressed)
 	pv.add_child(btn_res)
 
-	var btn_restart := Button.new(); btn_restart.text = "إعادة الجولة"; btn_restart.custom_minimum_size = Vector2(0, 50)
+	var btn_restart := TapButton.new(); btn_restart.text = "إعادة الجولة"; btn_restart.custom_minimum_size = Vector2(0, 48)
 	UITheme.style_button(btn_restart, UITheme.BLUE)
 	btn_restart.pressed.connect(_on_play_again)
 	pv.add_child(btn_restart)
 
-	var btn_quit := Button.new(); btn_quit.text = "العودة للقائمة الرئيسية"; btn_quit.custom_minimum_size = Vector2(0, 50)
+	var btn_quit := TapButton.new(); btn_quit.text = "العودة للقائمة الرئيسية"; btn_quit.custom_minimum_size = Vector2(0, 48)
 	UITheme.style_button(btn_quit, UITheme.CRIMSON)
 	btn_quit.pressed.connect(_on_quit_to_menu)
 	pv.add_child(btn_quit)
@@ -832,11 +864,11 @@ func _build_ui() -> void:
 	_end_panel.add_child(ev)
 	_end_label = UITheme.make_label("انتهت الجولة", 26, UITheme.GOLD, HORIZONTAL_ALIGNMENT_CENTER)
 	ev.add_child(_end_label)
-	var btn_again := Button.new(); btn_again.text = "جولة جديدة"; btn_again.custom_minimum_size = Vector2(0, 48)
+	var btn_again := TapButton.new(); btn_again.text = "جولة جديدة"; btn_again.custom_minimum_size = Vector2(0, 46)
 	UITheme.style_button(btn_again, UITheme.EMERALD)
 	btn_again.pressed.connect(_on_play_again)
 	ev.add_child(btn_again)
-	var btn_menu := Button.new(); btn_menu.text = "القائمة الرئيسية"; btn_menu.custom_minimum_size = Vector2(0, 44)
+	var btn_menu := TapButton.new(); btn_menu.text = "القائمة الرئيسية"; btn_menu.custom_minimum_size = Vector2(0, 44)
 	UITheme.style_button(btn_menu, UITheme.SLATE)
 	btn_menu.pressed.connect(_on_quit_to_menu)
 	ev.add_child(btn_menu)
@@ -1071,18 +1103,26 @@ func _on_vehicle_cam_toggle() -> void:
 			_veh_cam_btn.queue_redraw()
 
 func _on_pause_pressed() -> void:
+	if _is_leaving_to_menu or Loader.is_busy():
+		return
+	if _end_panel and _end_panel.visible:
+		return
+	if _pause_panel and _pause_panel.visible:
+		_on_resume_pressed()
+		return
+	# أغلق أي نافذة أخرى أولاً كي لا تبقى طبقة شفافة فوق قائمة الإيقاف.
 	if _shop_panel and _shop_panel.visible:
 		_on_shop_close()
-		return
-	if _end_panel.visible:
-		return
-	var will_pause := not _pause_panel.visible
-	_pause_panel.visible = will_pause
-	get_tree().paused = will_pause
-	if _pause_stats_lbl and will_pause:
-		_pause_stats_lbl.text = "القتلى: %d  |  الوفيات: %d  |  رأس: %d" % [GameState.match_kills, GameState.match_deaths, GameState.match_headshots]
-	if will_pause:
-		release_touches()
+	if _bag_panel and _bag_panel.visible:
+		_bag_panel.visible = false
+	if _weapon_wheel and _weapon_wheel.visible:
+		_weapon_wheel.visible = false
+	release_touches()
+	_pause_panel.visible = true
+	_pause_backdrop.visible = true
+	get_tree().paused = true
+	if _pause_stats_lbl:
+		_pause_stats_lbl.text = "القتلى: %d  |  الوفيات: %d  |  إصابات الرأس: %d" % [GameState.match_kills, GameState.match_deaths, GameState.match_headshots]
 
 func _on_toggle_sfx(on: bool) -> void:
 	GameState.sfx_enabled = on
@@ -1111,17 +1151,48 @@ func _on_toggle_fps(on: bool) -> void:
 	GameState.save_settings()
 
 func _on_resume_pressed() -> void:
-	_pause_panel.visible = false
+	if _pause_panel:
+		_pause_panel.visible = false
+	if _pause_backdrop:
+		_pause_backdrop.visible = false
 	get_tree().paused = false
+	release_touches()
 
 func _on_play_again() -> void:
+	if _is_leaving_to_menu or Loader.is_busy():
+		return
 	GameState.save_settings()
+	release_touches()
+	if _pause_panel:
+		_pause_panel.visible = false
+	if _pause_backdrop:
+		_pause_backdrop.visible = false
+	if _end_panel:
+		_end_panel.visible = false
 	get_tree().paused = false
-	get_tree().reload_current_scene()
+	var err: Error = get_tree().reload_current_scene()
+	if err != OK:
+		push_error("تعذر إعادة تحميل الجولة: %s" % error_string(err))
+		GameState.toast_requested.emit("تعذرت إعادة الجولة، حاول العودة للقائمة الرئيسية", Color(1.0, 0.45, 0.35))
+
+func _on_loader_transition_failed(path: String, error_code: int) -> void:
+	if path == "res://scenes/main_menu.tscn":
+		_is_leaving_to_menu = false
+		GameState.toast_requested.emit("تعذر فتح القائمة الرئيسية. حاول مرة أخرى.", Color(1.0, 0.45, 0.35))
 
 func _on_quit_to_menu() -> void:
+	if _is_leaving_to_menu or Loader.is_busy():
+		return
+	_is_leaving_to_menu = true
+	CrashTrace.mark("العودة من المباراة إلى القائمة الرئيسية")
 	GameState.save_settings()
+	GameState.match_active = false
+	release_touches()
+	for panel in [_pause_panel, _pause_backdrop, _end_panel, _shop_panel, _bag_panel, _weapon_wheel]:
+		if panel:
+			panel.visible = false
 	get_tree().paused = false
+	# افصل الغرفة قبل تبديل المشهد حتى لا تبقى جلسة LAN معلقة في القائمة.
 	NetworkManager.leave_room()
 	Loader.go("res://scenes/main_menu.tscn")
 
@@ -1469,7 +1540,7 @@ func _render_killfeed() -> void:
 
 func _on_match_ended(winner: String) -> void:
 	release_touches()
-	for panel in [_pause_panel, _shop_panel, _bag_panel, _weapon_wheel]:
+	for panel in [_pause_panel, _pause_backdrop, _shop_panel, _bag_panel, _weapon_wheel]:
 		if panel:
 			panel.visible = false
 	_end_panel.visible = true

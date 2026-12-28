@@ -52,13 +52,21 @@ const ROADS := [
 ]
 
 var _batch: StaticBatch = null
+var build_complete := false
+signal build_completed
 
 func _ready() -> void:
 	_batch = StaticBatch.new(self)
 	_batch.CHUNK_OVERRIDE = 1.0 # كل الشوارع بأمر رسم واحد
-	for r in ROADS:
+	for i in range(ROADS.size()):
+		var r: Array = ROADS[i]
 		_road(r[0], r[1], r[2], r[3], r[4])
+		# لا ننشئ كل قطع الطرق والأرصفة في إطار واحد على الهواتف القديمة.
+		if i % 3 == 2:
+			await get_tree().process_frame
 	_batch.commit(0.0, false)
+	build_complete = true
+	build_completed.emit()
 
 # مواضع تقاطع الطريق مع الطرق المتعامدة: [المركز، نصف العرض]
 func _crossings(axis: int, pos: float, from: float, to: float) -> Array:

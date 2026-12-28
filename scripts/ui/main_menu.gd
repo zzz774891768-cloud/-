@@ -10,6 +10,7 @@ var _name_input: LineEdit
 var _rooms_box: VBoxContainer
 var _lobby_box: VBoxContainer
 var _btn_host_start: Button
+var _lan_mode_select: OptionButton
 var _rank_lbl: Label
 var _stats_lbl: Label
 var _mode_lbl: Label
@@ -37,6 +38,7 @@ var _settings_pages_host: VBoxContainer
 var _settings_scroll: ScrollContainer
 
 func _ready() -> void:
+	layout_direction = Control.LAYOUT_DIRECTION_RTL
 	get_tree().paused = false
 	_build_menu()
 	NetworkManager.connection_status.connect(_on_net_status)
@@ -71,22 +73,35 @@ func _build_menu() -> void:
 	top_accent.color = UITheme.GOLD
 	add_child(top_accent)
 
+	# كل صفحات القائمة الثانوية أصبحت داخل منطقة تمرير واحدة لتناسب الشاشات الصغيرة.
+	var outer_scroll := ScrollContainer.new()
+	outer_scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	outer_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	outer_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	add_child(outer_scroll)
+	var content_margin := MarginContainer.new()
+	content_margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content_margin.add_theme_constant_override("margin_left", 16)
+	content_margin.add_theme_constant_override("margin_right", 16)
+	content_margin.add_theme_constant_override("margin_top", 12)
+	content_margin.add_theme_constant_override("margin_bottom", 12)
+	outer_scroll.add_child(content_margin)
 	var root_v := VBoxContainer.new()
-	root_v.set_anchors_preset(Control.PRESET_FULL_RECT)
-	root_v.offset_left = 20; root_v.offset_right = -20
-	root_v.offset_top = 12; root_v.offset_bottom = -10
+	root_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	root_v.add_theme_constant_override("separation", 10)
-	add_child(root_v)
+	content_margin.add_child(root_v)
 
 	# --- TOP HEADER BAR ---
 	var header := PanelContainer.new()
 	header.add_theme_stylebox_override("panel", UITheme.make_panel_style(UITheme.SURFACE, Color(0.96, 0.75, 0.22, 0.35), 14, 1, 18, 10))
 	root_v.add_child(header)
-	var hh := HBoxContainer.new()
-	hh.add_theme_constant_override("separation", 16)
+	var hh := HFlowContainer.new()
+	hh.add_theme_constant_override("h_separation", 12)
+	hh.add_theme_constant_override("v_separation", 8)
 	header.add_child(hh)
 
 	var title_v := VBoxContainer.new()
+	title_v.custom_minimum_size.x = 230
 	title_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title_v.add_child(UITheme.make_label("لعبة الراشدي — الفرقة الحديدية", 24, UITheme.GOLD))
 	_stats_lbl = UITheme.make_label("", 13, UITheme.TEXT_MUTED)
@@ -117,15 +132,15 @@ func _build_menu() -> void:
 	hh.add_child(btn_home)
 
 	# --- NAVIGATION TABS ---
-	var nav_h := HBoxContainer.new()
-	nav_h.add_theme_constant_override("separation", 10)
+	var nav_h := HFlowContainer.new()
+	nav_h.add_theme_constant_override("h_separation", 8)
+	nav_h.add_theme_constant_override("v_separation", 8)
 	root_v.add_child(nav_h)
 	var tab_titles: Array[String] = ["المعركة", "العتاد والشخصية", "الشبكة (Wi-Fi)", "الإعدادات"]
 	for i in range(tab_titles.size()):
 		var tb := Button.new()
 		tb.text = tab_titles[i]
-		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tb.custom_minimum_size = Vector2(0, 40)
+		tb.custom_minimum_size = Vector2(150, 44)
 		tb.add_theme_font_size_override("font_size", 16)
 		var idx := i
 		tb.pressed.connect(func():
@@ -150,21 +165,28 @@ func _build_menu() -> void:
 	var p_loadout := _build_tab_loadout()
 	var p_lan := _build_tab_lan()
 	var p_settings := _build_tab_settings()
+	var tab_min_height: float = 0.0
 	for p in [p_play, p_loadout, p_lan, p_settings]:
 		p.set_anchors_preset(Control.PRESET_FULL_RECT)
 		stack.add_child(p)
 		_tab_pages.append(p)
+		tab_min_height = maxf(tab_min_height, p.get_combined_minimum_size().y)
+	# Control لا يورّث دائماً ارتفاع أطفاله تلقائياً؛ ثبّت مساحة العرض
+	# حتى تتمكن منطقة التمرير الخارجية من تمرير صفحات الهاتف الطويلة.
+	stack.custom_minimum_size.y = maxf(460.0, tab_min_height + 20.0)
 
 	# Subtle footer credit
-	var credit := UITheme.make_label("تطوير عبدالرحمن الراشدي — 774891768  |  الإصدار v6.5.0", 12, UITheme.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+	var credit := UITheme.make_label("تطوير عبدالرحمن الراشدي  |  الإصدار v8.0.3", 12, UITheme.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER)
 	root_v.add_child(credit)
 
 func _build_tab_play() -> Control:
-	var h := HBoxContainer.new()
-	h.add_theme_constant_override("separation", 20)
+	var h := HFlowContainer.new()
+	h.add_theme_constant_override("h_separation", 14)
+	h.add_theme_constant_override("v_separation", 14)
 
 	# Left column: Match config rows
 	var left_v := VBoxContainer.new()
+	left_v.custom_minimum_size.x = 260
 	left_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	left_v.add_theme_constant_override("separation", 10)
 	h.add_child(left_v)
@@ -227,6 +249,7 @@ func _build_tab_play() -> Control:
 
 	# Right column: Big tactical summary + Launch CTA
 	var right_card := PanelContainer.new()
+	right_card.custom_minimum_size.x = 260
 	right_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right_card.add_theme_stylebox_override("panel", UITheme.make_panel_style(UITheme.SURFACE_ALT, Color(0.96, 0.75, 0.22, 0.30), 16, 1, 20, 18))
 	h.add_child(right_card)
@@ -254,8 +277,10 @@ func _build_tab_loadout() -> Control:
 	v.add_theme_constant_override("separation", 14)
 
 	v.add_child(UITheme.make_label("اختر سلاح البداية:", 18, UITheme.GOLD, HORIZONTAL_ALIGNMENT_RIGHT))
-	var grid := HBoxContainer.new()
-	grid.add_theme_constant_override("separation", 10)
+	var grid := HFlowContainer.new()
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 10)
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	v.add_child(grid)
 
@@ -263,6 +288,7 @@ func _build_tab_loadout() -> Control:
 	for i in range(WeaponData.WEAPONS.size()):
 		var w: Dictionary = WeaponData.WEAPONS[i]
 		var card := PanelContainer.new()
+		card.custom_minimum_size = Vector2(156, 0)
 		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var cv := VBoxContainer.new()
 		cv.add_theme_constant_override("separation", 6)
@@ -292,8 +318,9 @@ func _build_tab_loadout() -> Control:
 	# Operator skin selector
 	_skin_lbl = UITheme.make_label("", 17, UITheme.GOLD, HORIZONTAL_ALIGNMENT_RIGHT)
 	v.add_child(_skin_lbl)
-	var sh := HBoxContainer.new()
-	sh.add_theme_constant_override("separation", 12)
+	var sh := HFlowContainer.new()
+	sh.add_theme_constant_override("h_separation", 12)
+	sh.add_theme_constant_override("v_separation", 8)
 	v.add_child(sh)
 	_skin_btns.clear()
 	for s_i in range(3):
@@ -318,28 +345,53 @@ func _build_tab_lan() -> Control:
 	v.add_theme_constant_override("separation", 14)
 
 	v.add_child(UITheme.make_label("لعب جماعي أوفلاين عبر Wi-Fi أو نقطة الاتصال (Hotspot)", 21, UITheme.GOLD, HORIZONTAL_ALIGNMENT_CENTER))
+
+	# اختيار طور الغرفة الجماعية هنا مباشرة، وليس في صفحة اللعب الفردي فقط.
+	var mode_panel := PanelContainer.new()
+	mode_panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(UITheme.SURFACE_ALT, Color(0.96, 0.75, 0.22, 0.28), 12, 1, 12, 8))
+	var mode_row := VBoxContainer.new()
+	mode_row.add_theme_constant_override("separation", 8)
+	mode_panel.add_child(mode_row)
+	var mode_label := UITheme.make_label("اختر طور غرفة اللعب الجماعي:", 16, UITheme.GOLD)
+	mode_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	mode_row.add_child(mode_label)
+	_lan_mode_select = OptionButton.new()
+	_lan_mode_select.custom_minimum_size = Vector2(0, 42)
+	_lan_mode_select.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for mode_id in range(5):
+		_lan_mode_select.add_item(GameState.get_mode_name(mode_id), mode_id)
+	_lan_mode_select.select(clampi(GameState.game_mode, 0, 4))
+	_lan_mode_select.item_selected.connect(_on_lan_mode_selected)
+	mode_row.add_child(_lan_mode_select)
+	v.add_child(mode_panel)
+	v.add_child(UITheme.make_label("المضيف يحدد الطور قبل إنشاء الغرفة، وتصل نفس الإعدادات إلى جميع اللاعبين عند البدء.", 13, UITheme.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+
 	var ips := NetworkManager.get_local_ips()
 	var ip_str: String = "عنوان جهازك على الشبكة: " + (str(ips[0]) if ips.size() > 0 else "غير متصل بشبكة واي فاي")
 	v.add_child(UITheme.make_label(ip_str, 16, Color(0.55, 0.85, 1.0), HORIZONTAL_ALIGNMENT_CENTER))
 
-	var host_row := HBoxContainer.new()
-	host_row.add_theme_constant_override("separation", 10)
+	var host_row := HFlowContainer.new()
+	host_row.add_theme_constant_override("h_separation", 10)
+	host_row.add_theme_constant_override("v_separation", 8)
 	var btn_host := Button.new()
 	btn_host.text = "إنشاء غرفة انتظار محلية (Host)"
 	btn_host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	btn_host.custom_minimum_size = Vector2(0, 48)
+	btn_host.custom_minimum_size = Vector2(0, 46)
 	btn_host.add_theme_font_size_override("font_size", 17)
 	UITheme.style_button(btn_host, UITheme.BLUE, Color(0.5, 0.82, 1.0, 0.5), 14, 2)
 	btn_host.pressed.connect(func():
 		AudioManager.play("ui_click")
+		if _lan_mode_select != null:
+			GameState.game_mode = clampi(_lan_mode_select.get_selected_id(), 0, 4)
 		GameState.save_settings()
 		if NetworkManager.host_room():
 			_btn_host_start.disabled = false
+			_refresh_lan_mode_controls()
 	)
 	host_row.add_child(btn_host)
 	_btn_host_start = Button.new()
 	_btn_host_start.text = "ابدأ المعركة للجميع"
-	_btn_host_start.custom_minimum_size = Vector2(180, 48)
+	_btn_host_start.custom_minimum_size = Vector2(170, 46)
 	_btn_host_start.disabled = true
 	UITheme.style_button(_btn_host_start, UITheme.EMERALD)
 	_btn_host_start.pressed.connect(func():
@@ -355,11 +407,11 @@ func _build_tab_lan() -> Control:
 	_ip_input = LineEdit.new()
 	_ip_input.placeholder_text = "أدخل عنوان المضيف مثلاً: 192.168.43.1"
 	_ip_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_ip_input.custom_minimum_size = Vector2(0, 44)
+	_ip_input.custom_minimum_size = Vector2(0, 42)
 	ip_row.add_child(_ip_input)
 	var btn_join := Button.new()
 	btn_join.text = "انضمام للغرفة"
-	btn_join.custom_minimum_size = Vector2(150, 44)
+	btn_join.custom_minimum_size = Vector2(145, 42)
 	UITheme.style_button(btn_join, UITheme.GOLD_DARK)
 	btn_join.pressed.connect(func():
 		AudioManager.play("ui_click")
@@ -386,16 +438,17 @@ func _build_tab_lan() -> Control:
 	return v
 
 func _build_tab_settings() -> Control:
-	var outer := HBoxContainer.new()
-	outer.add_theme_constant_override("separation", 12)
+	var outer := VBoxContainer.new()
+	outer.add_theme_constant_override("separation", 10)
 
-	# Category navigation. Each button opens a real, independent settings page.
+	# تصنيفات الإعدادات في شريط يلتف تلقائياً ليناسب عرض الهاتف.
 	var nav_panel := PanelContainer.new()
-	nav_panel.custom_minimum_size = Vector2(174, 0)
+	nav_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	nav_panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(UITheme.SURFACE_ALT, Color(0.96, 0.75, 0.22, 0.22), 14, 1, 10, 10))
 	outer.add_child(nav_panel)
-	var nav := VBoxContainer.new()
-	nav.add_theme_constant_override("separation", 7)
+	var nav := HFlowContainer.new()
+	nav.add_theme_constant_override("h_separation", 7)
+	nav.add_theme_constant_override("v_separation", 7)
 	nav_panel.add_child(nav)
 	nav.add_child(UITheme.make_label("أقسام الإعدادات", 17, UITheme.GOLD, HORIZONTAL_ALIGNMENT_CENTER))
 	var category_names: Array[String] = ["الملف الشخصي", "الرسومات والشاشة", "الصوت", "التحكم", "أسلوب اللعب", "الإحصائيات"]
@@ -403,8 +456,7 @@ func _build_tab_settings() -> Control:
 	for i in range(category_names.size()):
 		var btn := Button.new()
 		btn.text = category_names[i]
-		btn.custom_minimum_size = Vector2(0, 42)
-		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn.custom_minimum_size = Vector2(138, 42)
 		var page_idx := i
 		btn.pressed.connect(func():
 			AudioManager.play("ui_click")
@@ -412,12 +464,9 @@ func _build_tab_settings() -> Control:
 		)
 		_settings_nav_buttons.append(btn)
 		nav.add_child(btn)
-	var nav_spacer := Control.new()
-	nav_spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	nav.add_child(nav_spacer)
 	var save_btn := Button.new()
 	save_btn.text = "حفظ الإعدادات"
-	save_btn.custom_minimum_size = Vector2(0, 42)
+	save_btn.custom_minimum_size = Vector2(138, 42)
 	UITheme.style_button(save_btn, UITheme.EMERALD)
 	save_btn.pressed.connect(func():
 		GameState.save_settings()
@@ -723,8 +772,22 @@ func _refresh_loadout() -> void:
 		var act := (s_i == GameState.selected_skin)
 		UITheme.style_button(_skin_btns[s_i], UITheme.GOLD_DARK if act else UITheme.SLATE, UITheme.GOLD if act else Color(1, 1, 1, 0.15), 12, 2 if act else 1)
 
+func _on_lan_mode_selected(mode_id: int) -> void:
+	if NetworkManager.in_lobby:
+		return
+	GameState.game_mode = clampi(mode_id, 0, 4)
+	GameState.save_settings()
+	_refresh_all()
+
+func _refresh_lan_mode_controls() -> void:
+	if _lan_mode_select != null:
+		_lan_mode_select.disabled = NetworkManager.in_lobby
+	if _btn_host_start != null and not NetworkManager.is_hosting:
+		_btn_host_start.disabled = true
+
 func _on_net_status(msg: String, _ok: bool) -> void:
 	_status_lbl.text = msg
+	_refresh_lan_mode_controls()
 
 func _on_rooms_updated(rooms: Array) -> void:
 	for ch in _rooms_box.get_children():
