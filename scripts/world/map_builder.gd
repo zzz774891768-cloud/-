@@ -1496,7 +1496,7 @@ func _on_authoritative_world_state(bots: Array, vehicles: Array, civilians: Arra
 		if vehicle == null:
 			continue
 		# لا نستبدل تحويل المركبة المتوقع محلياً لدى السائق، لكن نطبّق دائماً الصحة والتدمير المعتمدين من المضيف.
-		var local_driver := vehicle.seats.size() > 0 and vehicle.seats[0] == _player
+		var local_driver: bool = vehicle.seats.size() > 0 and vehicle.seats[0] == _player
 		vehicle.apply_network_state(raw_vehicle, not local_driver)
 
 	var seen_civilians: Dictionary = {}

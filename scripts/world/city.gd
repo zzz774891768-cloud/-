@@ -128,7 +128,7 @@ func _spawn_multiplayer_city_loot() -> void:
 	for i in range(counts[lv]):
 		if i % 3 != 0:
 			continue
-		var kind := ["cash", "ammo", "medkit", "armor"][int(i / 3.0) % 4]
+		var kind: String = str(["cash", "ammo", "medkit", "armor"][int(i / 3.0) % 4])
 		var building_kind := int(MIX[i % MIX.size()])
 		var floors := 2
 		if building_kind == EnterableBuilding.Kind.MOSQUE:
