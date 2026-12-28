@@ -18,9 +18,13 @@ var _frame := 0
 
 func _ready() -> void:
 	add_to_group("civilian_manager")
-	population = [8, 14, 20][clampi(GameState.graphics_quality, 0, 2)]
-	if PerfOptimizer.is_low_end():
-		population = 4
+	if GameState.is_multiplayer:
+		# المضيف فقط ينشئ ويحرك المدنيين؛ العملاء يستقبلون نفس الكيانات من لقطات المضيف.
+		population = 8 if multiplayer.is_server() else 0
+	else:
+		population = [8, 14, 20][clampi(GameState.graphics_quality, 0, 2)]
+		if PerfOptimizer.is_low_end():
+			population = 4
 	if GameState.game_mode == GameState.GameMode.ZOMBIE or not GameState.civilians_enabled:
 		population = 0
 	elif GameState.time_of_day == 2:
@@ -29,6 +33,7 @@ func _ready() -> void:
 	for i in range(population):
 		var c := Civilian.new()
 		c.type = Civilian.TYPES[i % Civilian.TYPES.size()]
+		c.set_meta("net_id", i)
 		add_child(c)
 		people.append(c)
 		_relocate(c, 4.0)
@@ -77,6 +82,8 @@ func _on_noise(pos: Vector3, radius: float, _team: String) -> void:
 			c.panic(pos)
 
 func _physics_process(delta: float) -> void:
+	if GameState.is_multiplayer and not multiplayer.is_server():
+		return
 	if player == null:
 		return
 	var vehicles: Array = get_tree().get_nodes_in_group("vehicles")

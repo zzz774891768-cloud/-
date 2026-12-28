@@ -39,6 +39,9 @@ var _ram_cooldown: float = 0.0
 var _smooth_steer: float = 0.0
 var _brake_hold: float = 0.0
 var _light_timer: float = 0.0
+var _net_hp: int = 240
+var _net_destroyed: bool = false
+var _net_state_received: bool = false
 
 func _ready() -> void:
 	add_to_group("vehicles")
@@ -164,9 +167,29 @@ func _local_occupant() -> Node:
 	return null
 
 func _physics_process(delta: float) -> void:
-	if GameState.is_multiplayer and seats.size() > 0 and is_instance_valid(seats[0]) and seats[0] is RemotePlayer:
-		_follow_network(delta)
+	# سلطة القيادة: جهاز السائق المحلي وحده يحاكي مركبته؛ المضيف والعملاء الآخرون
+	# يتبعون الحالة التي يستقبلها المضيف. لا نعطّل فيزياء العميل الذي يقود محلياً.
+	var driver: Node = seats[0] if seats.size() > 0 else null
+	var local_driver := driver is PlayerController
+	var remote_driver := driver is RemotePlayer
+	if GameState.is_multiplayer and remote_driver:
+		if _net_state_received or net_position != Vector3.INF:
+			_follow_network(delta)
+			_update_network_vehicle_visuals()
 		return
+	if GameState.is_multiplayer and not multiplayer.is_server() and not local_driver:
+		if _net_state_received:
+			_follow_network(delta)
+			_update_network_vehicle_visuals()
+		else:
+			_update_headlights(delta)
+		return
+	if GameState.is_multiplayer and multiplayer.is_server() and remote_driver:
+		_follow_network(delta)
+		_update_network_vehicle_visuals()
+		return
+	if GameState.is_multiplayer and local_driver:
+		_net_state_received = false
 	net_position = Vector3.INF
 	_update_headlights(delta)
 	if is_destroyed:
@@ -183,7 +206,7 @@ func _physics_process(delta: float) -> void:
 	else:
 		velocity.y = -0.2
 
-	var driver = seats[0] if seats.size() > 0 else null
+	driver = seats[0] if seats.size() > 0 else null
 	var throttle := 0.0
 	var steer := 0.0
 	if driver != null and is_instance_valid(driver) and driver.has_method("get_vehicle_input"):
@@ -386,13 +409,71 @@ func repair_and_refuel(hp_add: int, fuel_add: float) -> void:
 	AudioManager.play_3d("repair", global_position, 0.0)
 
 func take_damage(amount: int, attacker: Node = null) -> void:
-	if is_destroyed:
+	if is_destroyed or amount <= 0:
+		return
+	if GameState.is_multiplayer and not multiplayer.is_server():
+		var stable_id := int(get_meta("net_id", -1))
+		if stable_id >= 0:
+			NetworkManager.request_vehicle_damage(stable_id, clampi(amount, 1, 180))
+		return
+	apply_authoritative_damage(amount, attacker)
+
+func apply_authoritative_damage(amount: int, attacker: Node = null) -> void:
+	if is_destroyed or amount <= 0:
 		return
 	hp = maxi(0, hp - maxi(0, amount))
 	if hp <= int(max_hp * 0.45) and damaged_smoke:
 		damaged_smoke.visible = true
 	if hp <= 0:
 		_explode(attacker)
+
+func apply_network_state(snapshot: Dictionary, apply_transform: bool = true) -> void:
+	if apply_transform:
+		var p: Variant = snapshot.get("pos", global_position)
+		if typeof(p) != TYPE_VECTOR3:
+			return
+		net_position = p
+		net_yaw = float(snapshot.get("yaw", rotation.y))
+		net_speed = clampf(float(snapshot.get("speed", 0.0)), -max_speed * 1.5, max_speed * 1.5)
+	hp = clampi(int(snapshot.get("hp", hp)), 0, max_hp)
+	var destroyed_now := bool(snapshot.get("destroyed", false))
+	if destroyed_now and not is_destroyed:
+		is_destroyed = true
+		_respawn_timer = 18.0
+		if GameState.is_multiplayer and not multiplayer.is_server():
+			AudioManager.play_3d("explosion", global_position, 5.5)
+			_spawn_explosion_fx(global_position + Vector3(0.0, 1.0, 0.0))
+		velocity = Vector3.ZERO
+		current_speed = 0.0
+		collision_layer = 0
+		collision_mask = 0
+		if _mesh_root:
+			_mesh_root.visible = false
+		if damaged_smoke:
+			damaged_smoke.visible = false
+	elif not destroyed_now and is_destroyed:
+		is_destroyed = false
+		_respawn_timer = 0.0
+		collision_layer = 4
+		collision_mask = 1 | 2 | 4
+		if _mesh_root:
+			_mesh_root.visible = true
+	if not destroyed_now and hp <= int(max_hp * 0.45) and damaged_smoke:
+		damaged_smoke.visible = true
+	elif damaged_smoke and hp > int(max_hp * 0.45):
+		damaged_smoke.visible = false
+	_net_state_received = true
+
+func _update_network_vehicle_visuals() -> void:
+	if is_destroyed:
+		return
+	if engine_player and current_speed > 0.5 and GameState.sfx_enabled:
+		if not engine_player.playing:
+			engine_player.play()
+		engine_player.pitch_scale = lerpf(0.78, 1.55, clampf(absf(current_speed) / maxf(1.0, max_speed), 0.0, 1.0))
+	else:
+		if engine_player and engine_player.playing:
+			engine_player.stop()
 
 func _explode(attacker: Node = null) -> void:
 	is_destroyed = true
@@ -401,6 +482,9 @@ func _explode(attacker: Node = null) -> void:
 	collision_mask = 0
 	velocity = Vector3.ZERO
 	current_speed = 0.0
+	net_position = global_position
+	net_yaw = rotation.y
+	net_speed = 0.0
 	AudioManager.play_3d("explosion", global_position, 6.0)
 	if engine_player:
 		engine_player.stop()
@@ -416,6 +500,8 @@ func _explode(attacker: Node = null) -> void:
 		var occ = seats[i]
 		seats[i] = null
 		if occ != null and is_instance_valid(occ):
+			if GameState.is_multiplayer and occ is RemotePlayer:
+				NetworkManager.broadcast_peer_seat_state(int(occ.peer_id), -1, -1)
 			if occ.has_method("force_eject_from_vehicle"):
 				occ.force_eject_from_vehicle(to_global(Vector3(2.8, 0.8, 0.0)))
 
@@ -461,6 +547,10 @@ func _respawn_vehicle() -> void:
 	turbo_active = false
 	current_speed = 0.0
 	is_destroyed = false
+	_net_state_received = false
+	net_position = global_position
+	net_yaw = rotation.y
+	net_speed = 0.0
 	if _mesh_root:
 		_mesh_root.visible = true
 	if damaged_smoke:

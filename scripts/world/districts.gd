@@ -13,7 +13,7 @@ signal build_completed
 func _ready() -> void:
 	_batch = StaticBatch.new(self)
 	# تفاصيل الديكور ليست ضرورية للتصادم أو مسار اللعب على الأجهزة الضعيفة.
-	if not PerfOptimizer.is_low_end():
+	if not PerfOptimizer.is_low_end() and not GameState.is_multiplayer:
 		_detail = StaticBatch.new(self)
 	await get_tree().process_frame
 	await _build_old_town()
@@ -44,7 +44,7 @@ func _place(model: String, pos: Vector3, yaw: float, scale_by: float, solid: Str
 	add_child(holder)
 	holder.add_child(inst)
 	ModelUtils.set_view_range(inst, far)
-	if solid == "box" or (solid == "mesh" and PerfOptimizer.is_low_end()):
+	if solid == "box" or (solid == "mesh" and (PerfOptimizer.is_low_end() or GameState.is_multiplayer)):
 		# على الهاتف الضعيف نستبدل تصادم المجسم المعقد بصندوق تقريبي خفيف.
 		var body := StaticBody3D.new()
 		var col := CollisionShape3D.new()

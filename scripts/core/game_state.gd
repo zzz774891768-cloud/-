@@ -47,6 +47,8 @@ var show_fps: bool = false
 var vehicle_steering_mode: int = 0 # 0=أزرار ◀ ▶, 1=السكان الدائري
 var vehicle_camera_mode: int = 0 # 0=خارجي (كاميرا خلفية), 1=داخلي (قمرة القيادة)
 var is_multiplayer: bool = false
+var multiplayer_city_levels: Dictionary = {} # مستويات المدن المعتمدة من المضيف لهذه الجلسة فقط
+var multiplayer_world_seed: int = 0 # بذرة توليد العالم المشتركة لهذه المباراة فقط
 var selected_weapon_idx: int = 0
 
 # Live match state
@@ -57,6 +59,7 @@ var target_score: int = 30
 var match_duration: int = 300
 var time_left: int = 300
 var match_active: bool = false
+var last_winner: String = ""
 var zombies_killed: int = 0
 var zombie_wave: int = 1
 var zombie_alive: int = 0
@@ -158,6 +161,7 @@ func reset_match() -> void:
 	owned_weapons.append(4) # pistol is always owned at start
 	time_left = match_duration
 	match_active = true
+	last_winner = ""
 	scores_changed.emit(blue_score, red_score)
 	team_scores_changed.emit(team_scores.duplicate())
 	match_time_changed.emit(time_left)
@@ -194,10 +198,56 @@ func end_match(winner: String) -> void:
 	if not match_active:
 		return
 	match_active = false
+	last_winner = winner
 	if winner == player_team or (game_mode == GameMode.ZOMBIE and winner == "survival"):
 		total_wins += 1
 	save_settings()
 	match_ended.emit(winner)
+
+func apply_authoritative_network_state(state: Dictionary) -> void:
+	# لا تُقبل الحالة إلا داخل جلسة LAN؛ العميل لا يحسب النقاط أو الوقت محلياً.
+	if not is_multiplayer or state.is_empty():
+		return
+	if state.has("scores") and state["scores"] is Dictionary:
+		var incoming: Dictionary = state["scores"]
+		var clean_scores := {"blue": 0, "red": 0, "green": 0, "yellow": 0}
+		for team_name in clean_scores.keys():
+			clean_scores[team_name] = clampi(int(incoming.get(team_name, 0)), 0, 1000000)
+		team_scores = clean_scores
+		blue_score = int(team_scores.get("blue", 0))
+		red_score = int(team_scores.get("red", 0))
+		scores_changed.emit(blue_score, red_score)
+		team_scores_changed.emit(team_scores.duplicate(true))
+	if state.has("time_left"):
+		var new_time := clampi(int(state["time_left"]), 0, 86400)
+		if new_time != time_left:
+			time_left = new_time
+			match_time_changed.emit(time_left)
+	if state.has("bomb_state"):
+		var incoming_bomb_state := str(state["bomb_state"])
+		if incoming_bomb_state in ["idle", "armed", "planted", "defused", "exploded"]:
+			bomb_state = incoming_bomb_state
+	if state.has("bomb_team"):
+		var incoming_bomb_team := str(state["bomb_team"])
+		bomb_team = incoming_bomb_team if incoming_bomb_team == "" or get_active_teams().has(incoming_bomb_team) else ""
+	if state.has("bomb_time_left"):
+		bomb_time_left = clampf(float(state["bomb_time_left"]), 0.0, 600.0)
+	if state.has("zombies_killed"):
+		zombies_killed = clampi(int(state["zombies_killed"]), 0, 1000000)
+	if state.has("zombie_wave"):
+		zombie_wave = clampi(int(state["zombie_wave"]), 1, 10000)
+	if state.has("zombie_alive"):
+		zombie_alive = clampi(int(state["zombie_alive"]), 0, 1000)
+	if state.has("active"):
+		var host_active := bool(state["active"])
+		if host_active:
+			last_winner = ""
+			match_active = true
+		elif match_active:
+			var winner := str(state.get("winner", ""))
+			if winner.is_empty():
+				winner = "survival" if game_mode == GameMode.ZOMBIE else get_leading_team()
+			end_match(winner)
 
 func reset_stats() -> void:
 	total_kills = 0

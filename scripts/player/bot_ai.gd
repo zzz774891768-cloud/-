@@ -10,6 +10,14 @@ signal zombie_defeated(bot: BotAI)
 
 var hp: int = 85
 var is_dead: bool = false
+var net_id: int = -1
+var network_variant_override: int = -1
+var _network_remote: bool = false
+var _net_target_pos: Vector3 = Vector3.ZERO
+var _net_target_yaw: float = 0.0
+var _net_target_hp: int = 85
+var _net_target_dead: bool = false
+var _net_dead_started: bool = false
 var _respawn_timer: float = 0.0
 var _fire_timer: float = 0.7
 var _patrol_target: Vector3 = Vector3.ZERO
@@ -91,7 +99,7 @@ func _ready() -> void:
 	if is_zombie:
 		add_to_group("zombies")
 		team = "zombie"
-	_apply_class()
+	_apply_class(network_variant_override)
 	hp = max_hp
 	spawn_pos = global_position
 	collision_layer = 2
@@ -107,14 +115,90 @@ func _ready() -> void:
 	_pick_new_patrol()
 	GameState.noise_emitted.connect(_on_noise_heard)
 
-func _apply_class() -> void:
-	_variant = BotClass.next_zombie() if is_zombie else BotClass.next_soldier()
+func set_network_remote(value: bool) -> void:
+	_network_remote = value
+	set_physics_process(not value)
+	set_process(value)
+
+func get_network_snapshot() -> Dictionary:
+	var moving := _move_vel.length() > 0.45
+	return {
+		"id": net_id,
+		"pos": global_position,
+		"yaw": rotation.y,
+		"hp": hp,
+		"max_hp": max_hp,
+		"team": team,
+		"name": display_name,
+		"dead": is_dead,
+		"zombie": is_zombie,
+		"class_idx": _variant,
+		"moving": moving,
+		"crouching": is_crouching,
+		"seated_vehicle": int(_seated_vehicle.get_meta("net_id", -1)) if _seated_vehicle != null and is_instance_valid(_seated_vehicle) else -1
+	}
+
+func apply_network_snapshot(snapshot: Dictionary) -> void:
+	var p: Variant = snapshot.get("pos", global_position)
+	if typeof(p) != TYPE_VECTOR3:
+		return
+	_net_target_pos = p
+	_net_target_yaw = float(snapshot.get("yaw", rotation.y))
+	max_hp = clampi(int(snapshot.get("max_hp", max_hp)), 1, 500)
+	_net_target_hp = clampi(int(snapshot.get("hp", hp)), 0, max_hp)
+	_net_target_dead = bool(snapshot.get("dead", false))
+	team = str(snapshot.get("team", team))
+	display_name = str(snapshot.get("name", display_name))
+	if _net_target_dead and not is_dead:
+		is_dead = true
+		hp = 0
+		collision_layer = 0
+		if _anim_player:
+			_play_anim("Death")
+	elif not _net_target_dead and is_dead:
+		is_dead = false
+		hp = maxi(1, _net_target_hp)
+		collision_layer = 2
+		if _model_root:
+			_model_root.rotation.x = 0.0
+		_play_anim("Idle_Gun")
+	hp = _net_target_hp
+	if bool(snapshot.get("zombie", is_zombie)) != is_zombie:
+		is_zombie = bool(snapshot.get("zombie", is_zombie))
+	if bool(snapshot.get("crouching", false)) != is_crouching:
+		is_crouching = bool(snapshot.get("crouching", false))
+	if _hp_label:
+		_update_hp_label()
+
+func _process(delta: float) -> void:
+	if not _network_remote:
+		return
+	var share := clampf(13.0 * delta, 0.0, 1.0)
+	var distance := global_position.distance_to(_net_target_pos)
+	global_position = _net_target_pos if distance > 18.0 else global_position.lerp(_net_target_pos, share)
+	rotation.y = lerp_angle(rotation.y, _net_target_yaw, share)
+	if is_dead:
+		return
+	var moving := distance > 0.12
+	if moving:
+		_play_anim("Run" if distance > 0.75 else "Walk")
+	else:
+		_play_anim("Idle_Gun")
+
+func _apply_class(forced_variant: int = -1) -> void:
+	var class_count: int = BotClass.ZOMBIES.size() if is_zombie else BotClass.SOLDIERS.size()
+	_variant = clampi(forced_variant, 0, class_count - 1) if forced_variant >= 0 else (BotClass.next_zombie() if is_zombie else BotClass.next_soldier())
 	var c: Dictionary = BotClass.ZOMBIES[_variant] if is_zombie else BotClass.SOLDIERS[_variant]
 	var base_hp: int = 100 + (GameState.zombie_wave - 1) * 18 if is_zombie else 85
 	max_hp = int(base_hp * float(c["hp"]))
 	speed_mult = c["speed"]
 	damage_mult = c["damage"]
-	_base_scale = float(c["scale"]) * randf_range(0.96, 1.04)
+	if GameState.is_multiplayer and net_id >= 0:
+		var appearance_rng := RandomNumberGenerator.new()
+		appearance_rng.seed = int(GameState.multiplayer_world_seed) + net_id * 104729 + 0xB07
+		_base_scale = float(c["scale"]) * appearance_rng.randf_range(0.96, 1.04)
+	else:
+		_base_scale = float(c["scale"]) * randf_range(0.96, 1.04)
 	head_height = 1.34 * _base_scale
 	if is_zombie and _variant == 3:
 		head_height = 0.6
@@ -398,6 +482,8 @@ func _update_lod(delta: float) -> void:
 		_anim_player.active = d < 110.0
 
 func _physics_process(delta: float) -> void:
+	if GameState.is_multiplayer and not multiplayer.is_server():
+		return
 	if _knock_timer > 0.0:
 		_move_vel = Vector2.ZERO
 		_knock_timer -= delta
@@ -1030,13 +1116,21 @@ func _bot_shoot(target: Node3D) -> void:
 	_gun_recoil = 0.08
 	# أثر الرصاصة الخائبة يمر بجانب الهدف
 	var miss := Vector3.ZERO if hit else Vector3(randf_range(-1.4, 1.4), randf_range(-0.3, 0.9), randf_range(-1.4, 1.4))
-	_spawn_bot_tracer(global_position + Vector3(0, 1.32, 0), target.global_position + Vector3(0, 1.15, 0) + miss)
+	var shot_origin := global_position + Vector3(0, 1.32, 0)
+	var shot_end := target.global_position + Vector3(0, 1.15, 0) + miss
+	_spawn_bot_tracer(shot_origin, shot_end)
+	if GameState.is_multiplayer and multiplayer.is_server() and net_id >= 0:
+		NetworkManager.broadcast_bot_shot(net_id, shot_origin, shot_end)
 
 func take_damage(amount: int, attacker: Node = null) -> void:
 	take_damage_check(amount, attacker)
 
 func take_damage_check(amount: int, attacker: Node = null) -> bool:
 	if is_dead:
+		return false
+	if GameState.is_multiplayer and not multiplayer.is_server():
+		if net_id >= 0:
+			NetworkManager.request_bot_damage(net_id, clampi(amount, 1, 180))
 		return false
 	hp -= amount
 	_update_hp_label()

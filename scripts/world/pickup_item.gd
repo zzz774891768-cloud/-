@@ -7,9 +7,12 @@ var _visual: Node3D = null
 var _ring: MeshInstance3D = null
 var _active: bool = true
 var _respawn_timer: float = 0.0
+var net_id: int = -1
 
 func _ready() -> void:
 	add_to_group("pickups")
+	if not NetworkManager.pickup_state_received.is_connected(_on_network_pickup_state):
+		NetworkManager.pickup_state_received.connect(_on_network_pickup_state)
 	collision_layer = 8
 	collision_mask = 2
 	var col := CollisionShape3D.new()
@@ -178,6 +181,11 @@ func _build_supply_visual(supply_kind: String) -> void:
 	_visual.add_child(body)
 
 func _process(delta: float) -> void:
+	if GameState.is_multiplayer and not multiplayer.is_server():
+		if _visual and _active:
+			_visual.rotate_y(1.8 * delta)
+			_visual.position.y = 0.35 + sin(float(Time.get_ticks_msec()) * 0.004) * 0.1
+		return
 	if _visual and _active:
 		_visual.rotate_y(1.8 * delta)
 		_visual.position.y = 0.35 + sin(float(Time.get_ticks_msec()) * 0.004) * 0.1
@@ -190,11 +198,57 @@ func _process(delta: float) -> void:
 				_visual.visible = true
 			if _ring:
 				_ring.visible = true
+			if GameState.is_multiplayer and multiplayer.is_server() and net_id >= 0:
+				NetworkManager.broadcast_pickup_state(net_id, true, kind, -1, 0.0)
 
-func _on_body_entered(body: Node3D) -> void:
+func is_network_active() -> bool:
+	return _active
+
+func _hide_pickup(respawn_remaining: float) -> void:
+	_active = false
+	_respawn_timer = maxf(0.0, respawn_remaining)
+	monitoring = false
+	if _visual:
+		_visual.visible = false
+	if _ring:
+		_ring.visible = false
+
+func authorize_network_pickup(recipient_peer_id: int) -> void:
 	if not _active:
 		return
-	if not body.has_method("apply_pickup"):
+	_hide_pickup(respawn_delay)
+	NetworkManager.broadcast_pickup_state(net_id, false, kind, recipient_peer_id, respawn_delay)
+
+func _on_network_pickup_state(item_id: int, active: bool, item_kind: String, recipient_peer_id: int, respawn_remaining: float) -> void:
+	if item_id != net_id:
+		return
+	if active:
+		_active = true
+		_respawn_timer = 0.0
+		monitoring = true
+		if _visual:
+			_visual.visible = true
+		if _ring:
+			_ring.visible = true
+		return
+	_hide_pickup(respawn_remaining)
+	if recipient_peer_id == NetworkManager.get_my_peer_id():
+		var local_player := get_tree().get_first_node_in_group("players") as PlayerController
+		if local_player != null and is_instance_valid(local_player):
+			local_player.apply_pickup(item_kind)
+			AudioManager.play("pickup", -1.0)
+
+func _on_body_entered(body: Node3D) -> void:
+	if not _active or not body is PlayerController:
+		return
+	if GameState.is_multiplayer:
+		if multiplayer.is_server():
+			if body.apply_pickup(kind):
+				_hide_pickup(respawn_delay)
+				NetworkManager.broadcast_pickup_state(net_id, false, kind, -1, respawn_delay)
+				AudioManager.play("pickup", -1.0)
+		else:
+			NetworkManager.request_pickup(net_id)
 		return
 	if body.apply_pickup(kind):
 		_active = false

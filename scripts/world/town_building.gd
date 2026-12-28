@@ -77,7 +77,7 @@ func _box(pos: Vector3, size: Vector3, color: Color, solid: bool, rot: Vector3 =
 	_b.box(_x, pos, size, color, solid, null, 0.0, rot)
 
 func _construct(parent: Node3D, floors: int) -> void:
-	var access_limit: int = 1 if PerfOptimizer.is_low_end() else MAX_ACCESS
+	var access_limit: int = 1 if (PerfOptimizer.is_low_end() or GameState.is_multiplayer) else MAX_ACCESS
 	var access := mini(floors, access_limit)
 	var wall: Color = _s["wall"]
 	var trim: Color = _s["trim"]

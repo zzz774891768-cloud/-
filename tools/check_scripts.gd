@@ -7,6 +7,7 @@ var _count: int = 0
 
 func _ready() -> void:
 	_scan("res://scripts")
+	_scan("res://tools")
 	if _failed.is_empty():
 		print("CHECK OK: %d scripts" % _count)
 		get_tree().quit(0)

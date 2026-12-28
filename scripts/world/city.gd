@@ -39,6 +39,8 @@ func _ready() -> void:
 	sign_label.pixel_size = 0.014
 	add_child(sign_label)
 	rebuild()
+	if GameState.is_multiplayer:
+		_spawn_multiplayer_city_loot()
 	var market := Market.new()
 	market.position = Vector3(11.0, 0.0, -10.0)
 	add_child(market)
@@ -115,6 +117,34 @@ func _process(delta: float) -> void:
 	# على الهواتف القديمة نباعد إنشاء المباني لأن كل مبنى يضيف شبكة ورسومات وتصادمات.
 	_build_timer = 0.14 if PerfOptimizer.is_low_end() else 0.025
 
+
+func _spawn_multiplayer_city_loot() -> void:
+	# الغنائم لا تعتمد على قرب كاميرا المضيف من المدينة؛ يجب أن تكون كائنات الالتقاط موجودة
+	# على المضيف والعملاء حتى يستطيع أي لاعب التقاطها من أي مدينة.
+	var lv := Progress.city_level(city_id)
+	var counts := [12, 18, 24, 32]
+	var slots := _slots()
+	var city_slot := int({"north": 0, "east": 1, "west": 2}.get(city_id, 3))
+	for i in range(counts[lv]):
+		if i % 3 != 0:
+			continue
+		var kind := ["cash", "ammo", "medkit", "armor"][int(i / 3.0) % 4]
+		var building_kind := int(MIX[i % MIX.size()])
+		var floors := 2
+		if building_kind == EnterableBuilding.Kind.MOSQUE:
+			floors = 1
+		elif building_kind <= EnterableBuilding.Kind.HOUSE_C and (i % 2 == 1 or (lv >= 2 and i % 3 == 0)):
+			floors = 3
+		var slot: Vector2 = slots[i]
+		var side_x := 2.0 if slot.y < 0.0 else -2.0
+		var loot := PickupItem.new()
+		loot.kind = kind
+		loot.respawn_delay = 60.0
+		loot.net_id = 200000 + city_slot * 100 + i
+		loot.set_meta("net_id", loot.net_id)
+		loot.position = Vector3(slot.x + side_x, 0.02 + (floors - 1) * EnterableBuilding.FLOOR_H + 0.6, slot.y)
+		add_child(loot)
+
 # مواقع كل المباني حتى قبل إنشائها (للخريطة)
 func footprints() -> Array[Vector3]:
 	var out: Array[Vector3] = []
@@ -148,7 +178,7 @@ func _building(i: int, s: Vector2, lv: int) -> void:
 	# الباب يواجه الطريق الأوسط
 	b.rotation.y = 0.0 if s.y < 0 else PI
 	_growth.add_child(b)
-	if i % 3 == 0:
+	if i % 3 == 0 and not GameState.is_multiplayer:
 		var loot := PickupItem.new()
 		loot.kind = ["cash", "ammo", "medkit", "armor"][int(i / 3.0) % 4]
 		loot.respawn_delay = 60.0

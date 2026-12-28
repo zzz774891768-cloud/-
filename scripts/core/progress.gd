@@ -25,7 +25,9 @@ static func level(key: String) -> int:
 	return int(_data().get_value("upgrades", key, 0))
 
 static func city_level(id: String) -> int:
-	return int(_data().get_value("cities", id, 0))
+	if GameState.is_multiplayer and GameState.multiplayer_city_levels.has(id):
+		return clampi(int(GameState.multiplayer_city_levels[id]), 0, 3)
+	return clampi(int(_data().get_value("cities", id, 0)), 0, 3)
 
 static func reset() -> void:
 	_data().clear()

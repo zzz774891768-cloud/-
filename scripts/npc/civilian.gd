@@ -34,6 +34,12 @@ var _body: Node3D
 var _anim: AnimationPlayer
 var _clips: Dictionary = {}
 var _clip := ""
+var _network_remote: bool = false
+var _net_target_pos: Vector3 = Vector3.ZERO
+var _net_target_yaw: float = 0.0
+var _net_target_down: bool = false
+var _net_target_body_x: float = 0.0
+var _net_target_body_y: float = 0.0
 
 const MODEL_DIR := "res://assets/models/people/"
 const LOOKS := {
@@ -54,13 +60,66 @@ const HAIRS := [Color(0.07, 0.05, 0.04), Color(0.14, 0.09, 0.06), Color(0.24, 0.
 
 static var _scenes: Dictionary = {}
 static var _mats: Dictionary = {}
+var _appearance_rng: RandomNumberGenerator = RandomNumberGenerator.new()
+
+func get_network_snapshot() -> Dictionary:
+	var movement := "idle"
+	if down_time > 0.0:
+		movement = "idle"
+	elif flee_time > 0.0:
+		movement = "run"
+	elif idle_time <= 0.0:
+		movement = "walk"
+	return {
+		"id": int(get_meta("net_id", -1)),
+		"type": type,
+		"pos": global_position,
+		"yaw": rotation.y,
+		"movement": movement,
+		"down": down_time > 0.0,
+		"body_x": _body.rotation.x if _body != null else 0.0,
+		"body_y": _body.position.y if _body != null else 0.0
+	}
+
+func apply_network_snapshot(snapshot: Dictionary) -> void:
+	var pos_value: Variant = snapshot.get("pos", global_position)
+	if typeof(pos_value) != TYPE_VECTOR3:
+		return
+	_network_remote = true
+	_net_target_pos = pos_value
+	_net_target_yaw = float(snapshot.get("yaw", rotation.y))
+	_net_target_down = bool(snapshot.get("down", false))
+	_net_target_body_x = clampf(float(snapshot.get("body_x", 0.0)), -1.7, 1.7)
+	_net_target_body_y = clampf(float(snapshot.get("body_y", 0.0)), -0.2, 0.5)
+	var movement := str(snapshot.get("movement", "idle"))
+	if movement in ["walk", "run", "idle"]:
+		_animate(movement, 1.0)
+
+func apply_network_state(pos: Vector3, yaw: float, movement: String = "idle") -> void:
+	apply_network_snapshot({"pos": pos, "yaw": yaw, "movement": movement})
+
+func _process(delta: float) -> void:
+	if not _network_remote:
+		return
+	var share := clampf(10.0 * delta, 0.0, 1.0)
+	var distance := global_position.distance_to(_net_target_pos)
+	global_position = _net_target_pos if distance > 9.0 else global_position.lerp(_net_target_pos, share)
+	rotation.y = lerp_angle(rotation.y, _net_target_yaw, share)
+	if _body != null:
+		_body.rotation.x = lerpf(_body.rotation.x, _net_target_body_x, share)
+		_body.position.y = lerpf(_body.position.y, _net_target_body_y, share)
 
 func _ready() -> void:
 	add_to_group("civilians")
+	if GameState.is_multiplayer and has_meta("net_id"):
+		var stable_id := int(get_meta("net_id"))
+		_appearance_rng.seed = int(GameState.multiplayer_world_seed) + stable_id * 7919 + 0xC17
+	else:
+		_appearance_rng.randomize()
 	_body = Node3D.new()
 	add_child(_body)
 	var looks: Array = LOOKS[type]
-	_build_model(str(looks[randi() % looks.size()]))
+	_build_model(str(looks[_appearance_rng.randi_range(0, looks.size() - 1)]))
 	speed = randf_range(0.9, 1.5) * (0.65 if type == "elder" else 1.0)
 
 func _build_model(model: String) -> void:
@@ -70,7 +129,7 @@ func _build_model(model: String) -> void:
 	if scene == null:
 		return
 	var inst := scene.instantiate() as Node3D
-	var height := randf_range(1.60, 1.70) if type == "abaya" else randf_range(1.70, 1.84)
+	var height := _appearance_rng.randf_range(1.60, 1.70) if type == "abaya" else _appearance_rng.randf_range(1.70, 1.84)
 	ModelUtils.fit_to_height(inst, height, true)
 	inst.rotation_degrees.y = 180.0
 	_body.add_child(inst)
@@ -89,26 +148,30 @@ func _build_model(model: String) -> void:
 	_animate("idle", 1.0)
 
 ## [upper colour, lower colour]
-static func _outfit(t: String) -> Array:
+static func _outfit(t: String, rng: RandomNumberGenerator) -> Array:
 	match t:
 		"thobe":
-			var c: Color = [Color(0.93, 0.92, 0.88), Color(0.80, 0.76, 0.66), Color(0.58, 0.63, 0.70), Color(0.45, 0.35, 0.27)].pick_random()
+			var palette := [Color(0.93, 0.92, 0.88), Color(0.80, 0.76, 0.66), Color(0.58, 0.63, 0.70), Color(0.45, 0.35, 0.27)]
+			var c: Color = palette[rng.randi_range(0, palette.size() - 1)]
 			return [c, c]
 		"abaya":
-			var c: Color = [Color(0.06, 0.06, 0.08), Color(0.11, 0.09, 0.16), Color(0.07, 0.11, 0.15), Color(0.15, 0.09, 0.09)].pick_random()
+			var palette := [Color(0.06, 0.06, 0.08), Color(0.11, 0.09, 0.16), Color(0.07, 0.11, 0.15), Color(0.15, 0.09, 0.09)]
+			var c: Color = palette[rng.randi_range(0, palette.size() - 1)]
 			return [c, c]
 		"elder": return [Color(0.78, 0.74, 0.62), Color(0.46, 0.42, 0.34)]
 		"police": return [Color(0.10, 0.19, 0.38), Color(0.10, 0.19, 0.38)]
 		_:
-			var top: Color = [Color(0.72, 0.22, 0.18), Color(0.16, 0.42, 0.62), Color(0.82, 0.64, 0.18), Color(0.22, 0.48, 0.30), Color(0.86, 0.86, 0.82), Color(0.36, 0.20, 0.42), Color(0.16, 0.18, 0.22), Color(0.52, 0.34, 0.22)].pick_random()
-			var low: Color = [Color(0.14, 0.20, 0.34), Color(0.16, 0.16, 0.18), Color(0.40, 0.34, 0.24), Color(0.28, 0.30, 0.22)].pick_random()
+			var upper_palette := [Color(0.72, 0.22, 0.18), Color(0.16, 0.42, 0.62), Color(0.82, 0.64, 0.18), Color(0.22, 0.48, 0.30), Color(0.86, 0.86, 0.82), Color(0.36, 0.20, 0.42), Color(0.16, 0.18, 0.22), Color(0.52, 0.34, 0.22)]
+			var lower_palette := [Color(0.14, 0.20, 0.34), Color(0.16, 0.16, 0.18), Color(0.40, 0.34, 0.24), Color(0.28, 0.30, 0.22)]
+			var top: Color = upper_palette[rng.randi_range(0, upper_palette.size() - 1)]
+			var low: Color = lower_palette[rng.randi_range(0, lower_palette.size() - 1)]
 			return [top, low]
 
 func _recolor(root: Node3D, model: String) -> void:
 	var parts: Array = CLOTHES[model]
-	var cols := _outfit(type)
-	var skin: Color = SKINS.pick_random()
-	var hair: Color = Color(0.72, 0.72, 0.70) if type == "elder" else HAIRS.pick_random()
+	var cols := _outfit(type, _appearance_rng)
+	var skin: Color = SKINS[_appearance_rng.randi_range(0, SKINS.size() - 1)]
+	var hair: Color = Color(0.72, 0.72, 0.70) if type == "elder" else HAIRS[_appearance_rng.randi_range(0, HAIRS.size() - 1)]
 	for n in root.find_children("*", "MeshInstance3D", true, false):
 		var mi := n as MeshInstance3D
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

@@ -47,6 +47,9 @@ func _ready() -> void:
 	NetworkManager.start_scanning()
 	_select_tab(0)
 	_refresh_all()
+	if _status_lbl != null and not NetworkManager.get_last_status_message().is_empty():
+		_status_lbl.text = NetworkManager.get_last_status_message()
+		_status_lbl.add_theme_color_override("font_color", Color(0.48, 0.92, 0.62) if NetworkManager.last_status_ok else Color(1.0, 0.48, 0.42))
 	var title := TitleScreen.new()
 	title.menu = self
 	add_child(title)
@@ -177,7 +180,7 @@ func _build_menu() -> void:
 	stack.custom_minimum_size.y = maxf(460.0, tab_min_height + 20.0)
 
 	# Subtle footer credit
-	var credit := UITheme.make_label("تطوير عبدالرحمن الراشدي  |  الإصدار v8.0.7", 12, UITheme.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+	var credit := UITheme.make_label("تطوير عبدالرحمن الراشدي  |  الإصدار v8.0.12", 12, UITheme.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER)
 	root_v.add_child(credit)
 
 func _build_tab_play() -> Control:
@@ -425,7 +428,14 @@ func _build_tab_lan() -> Control:
 	v.add_child(ip_row)
 
 	_status_lbl = UITheme.make_label("جاري البحث تلقائياً عن الغرف القريبة على نفس الواي فاي...", 15, UITheme.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+	_status_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(_status_lbl)
+	var diagnostics_button := Button.new()
+	diagnostics_button.text = "عرض سجل تشخيص الشبكة"
+	diagnostics_button.custom_minimum_size = Vector2(0, 44)
+	UITheme.style_button(diagnostics_button, UITheme.SLATE)
+	diagnostics_button.pressed.connect(_show_network_diagnostics)
+	v.add_child(diagnostics_button)
 
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -741,7 +751,40 @@ func _select_tab(idx: int) -> void:
 
 func _start_singleplayer() -> void:
 	AudioManager.play("ui_click")
-	# افصل أي جلسة LAN قديمة حتى لا يتسرّب وضع الشبكة إلى المباراة الفردية.
+	# لا تسمح لزر اللعب العام باستغلال فترة الاتصال وفتح مباراة منفصلة.
+	if NetworkManager.is_connection_pending():
+		NetworkManager.report_status("طلب الانضمام لم يكتمل بعد. انتظر نتيجة اتصال ENet والتحقق من إصدار اللعبة.", false)
+		return
+	if NetworkManager.is_match_session():
+		NetworkManager.report_status("جلسة المباراة الجماعية بدأت بالفعل؛ انتظر اكتمال الانتقال إلى عالم المباراة.", false)
+		return
+	# إذا كان اللاعب داخل غرفة LAN، فزر البدء يخص المضيف فقط.
+	if NetworkManager.in_lobby:
+		if NetworkManager.is_hosting:
+			GameState.save_settings()
+			NetworkManager.start_host_match()
+		else:
+			NetworkManager.report_status("أنت داخل غرفة جماعية. انتظر المضيف ليبدأ المعركة للجميع.", false)
+		return
+	# بعد فشل اتصال سابق لا نبدأ مباراة فردية بصمت؛ يتطلب ذلك اختياراً صريحاً.
+	if NetworkManager.offline_confirmation_required:
+		var confirmation := ConfirmationDialog.new()
+		confirmation.title = "انقطاع اتصال اللعب الجماعي"
+		confirmation.dialog_text = "تعذر استمرار اتصال LAN. بدء المعركة الآن سيُنشئ مباراة فردية مستقلة ولن يكون صديقك داخلها. هل تريد المتابعة؟"
+		confirmation.ok_button_text = "نعم، ابدأ فردياً"
+		confirmation.cancel_button_text = "إلغاء والعودة للشبكة"
+		confirmation.confirmed.connect(func():
+			NetworkManager.clear_offline_confirmation()
+			confirmation.queue_free()
+			_launch_singleplayer()
+		)
+		confirmation.canceled.connect(confirmation.queue_free)
+		add_child(confirmation)
+		confirmation.popup_centered(Vector2i(560, 240))
+		return
+	_launch_singleplayer()
+
+func _launch_singleplayer() -> void:
 	NetworkManager.leave_room()
 	GameState.is_multiplayer = false
 	GameState.save_settings()
@@ -788,27 +831,55 @@ func _on_lan_mode_selected(mode_id: int) -> void:
 	_refresh_all()
 
 func _refresh_lan_mode_controls() -> void:
+	var session_locked := NetworkManager.in_lobby or NetworkManager.is_connection_pending() or NetworkManager.is_hosting or NetworkManager.is_match_session()
 	if _lan_mode_select != null:
-		_lan_mode_select.disabled = NetworkManager.in_lobby
-	if _btn_host_start != null and not NetworkManager.is_hosting:
-		_btn_host_start.disabled = true
+		_lan_mode_select.disabled = session_locked
+	if _btn_host_start != null:
+		_btn_host_start.disabled = not NetworkManager.is_hosting or not NetworkManager.in_lobby or NetworkManager.has_pending_connections()
 
-func _on_net_status(msg: String, _ok: bool) -> void:
-	_status_lbl.text = msg
+func _on_net_status(msg: String, ok: bool) -> void:
+	if _status_lbl != null:
+		_status_lbl.text = msg
+		_status_lbl.add_theme_color_override("font_color", Color(0.48, 0.92, 0.62) if ok else Color(1.0, 0.48, 0.42))
 	_refresh_lan_mode_controls()
 
 func _on_rooms_updated(rooms: Array) -> void:
 	for ch in _rooms_box.get_children():
 		ch.queue_free()
-	for r in rooms:
-		var ip := str(r["ip"])
-		var label := "غرفة %s (%s • %d فرق) — %s" % [str(r["name"]), GameState.get_mode_name(int(r["mode"])), int(r.get("team_count", 2)), ip]
+	for room_value in rooms:
+		var room: Dictionary = room_value
+		var ip := str(room.get("ip", ""))
+		var compatible := bool(room.get("compatible", false))
+		var version_label := str(room.get("version", "غير معروف"))
+		var suffix := "متوافقة" if compatible else "نسخة غير متوافقة: %s" % version_label
+		var label := "غرفة %s (%s • %d فرق) — %s — %s" % [str(room.get("name", "مضيف")), GameState.get_mode_name(int(room.get("mode", 0))), int(room.get("team_count", 2)), ip, suffix]
 		var btn := Button.new()
 		btn.text = label
 		btn.custom_minimum_size = Vector2(0, 60)
-		UITheme.style_button(btn, UITheme.EMERALD)
+		btn.disabled = not compatible or NetworkManager.is_connection_pending() or NetworkManager.in_lobby or NetworkManager.is_hosting
+		UITheme.style_button(btn, UITheme.EMERALD if compatible else UITheme.SLATE)
 		btn.pressed.connect(func(): NetworkManager.join_room(ip))
 		_rooms_box.add_child(btn)
+
+func _show_network_diagnostics() -> void:
+	var dialog := AcceptDialog.new()
+	dialog.title = "سجل تشخيص شبكة LAN"
+	dialog.ok_button_text = "إغلاق"
+	dialog.size = Vector2i(760, 520)
+	var log_view := TextEdit.new()
+	log_view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	log_view.offset_left = 14
+	log_view.offset_top = 14
+	log_view.offset_right = -14
+	log_view.offset_bottom = -54
+	log_view.editable = false
+	log_view.selecting_enabled = true
+	log_view.text = NetworkManager.get_diagnostics_text()
+	if log_view.text.is_empty():
+		log_view.text = "لا توجد أحداث شبكة مسجلة بعد."
+	dialog.add_child(log_view)
+	add_child(dialog)
+	dialog.popup_centered(Vector2i(760, 520))
 
 func _on_lobby_updated(players: Array) -> void:
 	if _lobby_box == null:

@@ -5,9 +5,25 @@ var peer_id: int = 0
 var display_name: String = "لاعب"
 var team: String = "red"
 var hp: int = 100
+var armor: int = 0
 var is_dead: bool = false
+var is_hidden: bool = false
+var in_cover_zone: bool = false
+var _cover_sources: Dictionary = {}
+var _stealth_refresh_timer: float = 0.0
 var _target_pos: Vector3 = Vector3.ZERO
+var _target_velocity: Vector3 = Vector3.ZERO
 var _target_yaw: float = 0.0
+var _target_pitch: float = 0.0
+var is_crouching: bool = false
+var is_sprinting: bool = false
+var is_firing: bool = false
+var is_reloading: bool = false
+var weapon_idx: int = 0
+var grounded: bool = true
+var seated_vehicle_id: int = -1
+var seat_index: int = -1
+var _current_animation: String = ""
 var _anim_player: AnimationPlayer = null
 var _label: Label3D = null
 var _team_dot_mat: StandardMaterial3D = null
@@ -84,13 +100,33 @@ func _find_anim_player(node: Node) -> AnimationPlayer:
 			return found
 	return null
 
-func apply_network_state(pos: Vector3, yaw: float, new_hp: int, new_team: String, new_name: String) -> void:
-	_target_pos = pos
-	_target_yaw = yaw
-	hp = new_hp
-	is_dead = (hp <= 0)
-	team = new_team
-	display_name = new_name
+func apply_network_snapshot(snapshot: Dictionary) -> void:
+	var pos_value: Variant = snapshot.get("pos", global_position)
+	if typeof(pos_value) != TYPE_VECTOR3:
+		return
+	_target_pos = pos_value
+	var vel_value: Variant = snapshot.get("velocity", Vector3.ZERO)
+	_target_velocity = vel_value if typeof(vel_value) == TYPE_VECTOR3 else Vector3.ZERO
+	# تُستخدم السرعة أيضاً لحساب التخفي والحركة، رغم أن الشخصية البعيدة لا تقود الفيزياء.
+	velocity = _target_velocity
+	_target_yaw = float(snapshot.get("yaw", rotation.y))
+	_target_pitch = float(snapshot.get("pitch", 0.0))
+	hp = int(snapshot.get("hp", hp))
+	armor = int(snapshot.get("armor", armor))
+	is_dead = bool(snapshot.get("dead", hp <= 0))
+	team = str(snapshot.get("team", team))
+	display_name = str(snapshot.get("name", display_name))
+	is_crouching = bool(snapshot.get("crouching", false))
+	is_sprinting = bool(snapshot.get("sprinting", false))
+	is_firing = bool(snapshot.get("firing", false))
+	is_reloading = bool(snapshot.get("reloading", false))
+	weapon_idx = int(snapshot.get("weapon", weapon_idx))
+	grounded = bool(snapshot.get("grounded", true))
+	seated_vehicle_id = int(snapshot.get("vehicle_id", -1))
+	seat_index = int(snapshot.get("seat", -1))
+	var snapshot_seated := bool(snapshot.get("seated", false))
+	if snapshot_seated != seated:
+		set_seated(snapshot_seated)
 	var col := GameState.get_team_color(team)
 	if _team_dot_mat:
 		_team_dot_mat.albedo_color = col
@@ -98,6 +134,47 @@ func apply_network_state(pos: Vector3, yaw: float, new_hp: int, new_team: String
 	if _label:
 		_label.text = "%s (%s)" % [display_name, GameState.get_team_name(team)]
 		_label.modulate = col
+	if _shape:
+		_shape.disabled = seated or is_dead
+	_update_remote_animation()
+
+func _find_animation(fragment: String) -> String:
+	if _anim_player == null:
+		return ""
+	for anim_name in _anim_player.get_animation_list():
+		if String(anim_name).to_lower().contains(fragment.to_lower()):
+			return String(anim_name)
+	return ""
+
+func _update_remote_animation() -> void:
+	if _anim_player == null:
+		return
+	var desired := "idle_gun"
+	if is_dead:
+		desired = "death"
+	elif is_reloading:
+		desired = "reload"
+	elif is_firing:
+		desired = "shoot"
+	elif not grounded:
+		desired = "jump"
+	elif is_crouching:
+		desired = "crouch"
+	elif _target_velocity.length() > 6.0 or is_sprinting:
+		desired = "run"
+	elif _target_velocity.length() > 0.35:
+		desired = "walk"
+	var clip := _find_animation(desired)
+	if clip.is_empty() and desired != "idle_gun":
+		clip = _find_animation("idle_gun")
+	if clip.is_empty():
+		clip = _find_animation("idle")
+	if not clip.is_empty() and clip != _current_animation:
+		_current_animation = clip
+		_anim_player.play(clip)
+
+func apply_network_state(pos: Vector3, yaw: float, new_hp: int, new_team: String, new_name: String) -> void:
+	apply_network_snapshot({"pos": pos, "yaw": yaw, "hp": new_hp, "team": new_team, "name": new_name, "dead": new_hp <= 0})
 
 # داخل المركبة: تضعه المركبة في مقعده ولا يمشي وحده
 func set_seated(value: bool) -> void:
@@ -105,16 +182,50 @@ func set_seated(value: bool) -> void:
 		return
 	seated = value
 	if _shape:
-		_shape.disabled = value
+		_shape.disabled = value or is_dead
 	if _model:
 		_model.position.y += -0.55 if value else 0.55
+	_update_remote_animation()
+
+func set_cover_zone(inside: bool, source_id: int = -1) -> void:
+	# Keep overlapping smoke/cover volumes independent; leaving one must not
+	# reveal a player who is still inside another one.
+	if inside:
+		_cover_sources[source_id] = true
+	else:
+		_cover_sources.erase(source_id)
+	in_cover_zone = not _cover_sources.is_empty()
+	_update_remote_stealth()
+
+func _update_remote_stealth() -> void:
+	if seated or is_dead or is_firing:
+		is_hidden = false
+		return
+	var is_indoors := false
+	if is_crouching and is_inside_tree() and get_world_3d() != null:
+		var query := PhysicsRayQueryParameters3D.create(global_position + Vector3(0.0, 1.4, 0.0), global_position + Vector3(0.0, 5.2, 0.0))
+		query.collision_mask = 1
+		query.exclude = [self]
+		is_indoors = not get_world_3d().direct_space_state.intersect_ray(query).is_empty()
+	var moving_fast := Vector2(velocity.x, velocity.z).length() > 6.0
+	is_hidden = in_cover_zone or (is_crouching and is_indoors) or (is_crouching and not moving_fast and GameState.time_of_day == 2)
+
+func _physics_process(delta: float) -> void:
+	# حساب التمويه قد يستخدم direct_space_state؛ نفّذه في callback الفيزياء فقط.
+	_stealth_refresh_timer -= delta
+	if _stealth_refresh_timer <= 0.0:
+		_stealth_refresh_timer = 0.18
+		_update_remote_stealth()
 
 func _process(delta: float) -> void:
-	if seated:
-		rotation.y = lerp_angle(rotation.y, _target_yaw, clampf(14.0 * delta, 0.0, 1.0))
-		return
-	global_position = global_position.lerp(_target_pos, clampf(14.0 * delta, 0.0, 1.0))
-	rotation.y = lerp_angle(rotation.y, _target_yaw, clampf(14.0 * delta, 0.0, 1.0))
+	var share := clampf(12.0 * delta, 0.0, 1.0)
+	if not seated and not is_dead:
+		var extrapolation := _target_velocity * minf(delta, 0.08) * 0.35
+		var destination := _target_pos + extrapolation
+		global_position = global_position.lerp(destination, share)
+	rotation.y = lerp_angle(rotation.y, _target_yaw, share)
+	if _model:
+		_model.rotation.x = lerpf(_model.rotation.x, clampf(_target_pitch * 0.45, -0.45, 0.45), share)
 
 func take_damage(amount: int, attacker: Node = null) -> void:
 	take_damage_check(amount, attacker)

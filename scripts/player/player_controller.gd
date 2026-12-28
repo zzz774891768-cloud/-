@@ -273,6 +273,11 @@ func equip_weapon(idx: int) -> void:
 					current_weapon_node = inst
 	_update_sniper_scope()
 	_emit_stats()
+	# Push weapon selection immediately so the host's weapon/range validation
+	# does not reject the first shot after a quick weapon switch.
+	if GameState.is_multiplayer and GameState.match_active:
+		_net_sync_timer = 0.066
+		_broadcast_network_state_tick(0.066)
 
 func _build_modern_pistol() -> Node3D:
 	var root := Node3D.new()
@@ -523,19 +528,32 @@ func use_repair_kit() -> void:
 		streak_achieved.emit("اقترب من مركبة لإصلاحها!")
 		return
 	repair_kits -= 1
-	target_v.repair_and_refuel(120, 60.0)
+	if GameState.is_multiplayer and not multiplayer.is_server():
+		NetworkManager.request_vehicle_repair(int(target_v.get_meta("net_id", -1)), 120, 60.0)
+	else:
+		target_v.repair_and_refuel(120, 60.0)
 	GameState.vibrate(35)
 	streak_achieved.emit("تم إصلاح المركبة والتزود بالوقود!")
 	_emit_stats()
+
+func _emit_player_world_noise(radius: float) -> void:
+	GameState.emit_noise(global_position, radius, team)
+	if GameState.is_multiplayer:
+		NetworkManager.broadcast_player_noise(global_position, radius)
 
 func throw_smoke_grenade() -> void:
 	if is_dead or smoke_grenades <= 0 or get_tree().current_scene == null:
 		return
 	smoke_grenades -= 1
-	AudioManager.play("smoke_hiss", -1.0)
-	GameState.emit_noise(global_position, 14.0, team)
+	_emit_player_world_noise(14.0)
 	var pos := global_position + (-global_transform.basis.z * 5.0)
 	pos.y = maxf(0.8, pos.y)
+	if GameState.is_multiplayer:
+		NetworkManager.request_network_smoke(pos)
+		streak_achieved.emit("تم إطلاق قنبلة دخان!")
+		_emit_stats()
+		return
+	AudioManager.play("smoke_hiss", -1.0)
 	var cloud := Node3D.new()
 	cloud.position = pos
 	var smat := StandardMaterial3D.new()
@@ -640,11 +658,18 @@ func throw_grenade() -> void:
 		return
 	grenades -= 1
 	_grenade_cooldown = 1.0
-	GameState.emit_noise(global_position, 22.0, team)
+	_emit_player_world_noise(22.0)
 	_drain_energy(10.0, 0.7)
 	AudioManager.play("ui_click", -3.0, 0.7)
 	GameState.vibrate(30)
 	_emit_stats()
+
+	var fwd := -camera.global_transform.basis.z.normalized()
+	var grenade_origin := camera.global_position + fwd * 0.9 + Vector3(0, 0.1, 0)
+	var grenade_velocity := fwd * 17.5 + Vector3(0, 5.2, 0)
+	if GameState.is_multiplayer:
+		NetworkManager.request_network_grenade(grenade_origin, grenade_velocity)
+		return
 
 	var g := RigidBody3D.new()
 	g.collision_layer = 8
@@ -665,9 +690,8 @@ func throw_grenade() -> void:
 				g.add_child(inst)
 
 	get_tree().current_scene.add_child(g)
-	var fwd := -camera.global_transform.basis.z.normalized()
-	g.global_position = camera.global_position + fwd * 0.9 + Vector3(0, 0.1, 0)
-	g.linear_velocity = fwd * 17.5 + Vector3(0, 5.2, 0)
+	g.global_position = grenade_origin
+	g.linear_velocity = grenade_velocity
 	g.angular_velocity = Vector3(randf_range(-8, 8), randf_range(-8, 8), randf_range(-8, 8))
 
 	get_tree().create_timer(2.0).timeout.connect(func():
@@ -761,6 +785,7 @@ func _check_crosshair_enemy() -> bool:
 
 func _physics_process(delta: float) -> void:
 	if is_dead:
+		_broadcast_network_state_tick(delta)
 		_respawn_timer -= delta
 		if _respawn_timer <= 0.0:
 			respawn()
@@ -1010,11 +1035,7 @@ func _physics_process(delta: float) -> void:
 		if _stats_skips >= 8 or _stats_signature() != _stats_last:
 			_emit_stats()
 
-	if GameState.is_multiplayer:
-		_net_sync_timer += delta
-		if _net_sync_timer >= 0.066:
-			_net_sync_timer = 0.0
-			NetworkManager.broadcast_player_state(global_position, rotation.y, hp, team, display_name)
+	_broadcast_network_state_tick(delta)
 
 	_context_timer -= delta
 	if _context_timer <= 0.0:
@@ -1022,6 +1043,35 @@ func _physics_process(delta: float) -> void:
 		_update_context_interactions()
 		_update_nearby_civilian()
 	_auto_open_door()
+
+func _broadcast_network_state_tick(delta: float) -> void:
+	if not GameState.is_multiplayer:
+		return
+	_net_sync_timer += delta
+	if _net_sync_timer < 0.066:
+		return
+	_net_sync_timer = 0.0
+	var vehicle_id := int(current_vehicle.get_meta("net_id", -1)) if current_vehicle != null and is_instance_valid(current_vehicle) else -1
+	NetworkManager.broadcast_player_snapshot({
+		"pos": global_position,
+		"velocity": velocity,
+		"yaw": rotation.y,
+		"pitch": head.rotation.x if head != null else 0.0,
+		"hp": hp,
+		"armor": armor,
+		"team": team,
+		"name": display_name,
+		"crouching": is_crouching,
+		"sprinting": is_sprinting,
+		"grounded": is_on_floor(),
+		"firing": is_firing,
+		"reloading": _reloading,
+		"weapon": weapon_idx,
+		"dead": is_dead,
+		"seated": current_vehicle != null,
+		"vehicle_id": vehicle_id,
+		"seat": current_seat
+	})
 
 func _handle_player_collision_physics(delta: float) -> void:
 	var col_count: int = get_slide_collision_count()
@@ -1140,7 +1190,12 @@ func _update_context_interactions() -> void:
 	context_changed.emit(prompt, _nearby_vehicle != null, _nearby_door != null, _near_bomb, false, -1)
 
 func interact_bomb() -> void:
-	if _near_bomb and get_tree().current_scene and get_tree().current_scene.has_method("trigger_bomb_interact"):
+	if not _near_bomb:
+		return
+	if GameState.is_multiplayer:
+		NetworkManager.request_bomb_interaction(team)
+		return
+	if get_tree().current_scene and get_tree().current_scene.has_method("trigger_bomb_interact"):
 		get_tree().current_scene.trigger_bomb_interact(team)
 
 func interact_vehicle() -> void:
@@ -1266,7 +1321,7 @@ func _try_fire() -> void:
 		return
 	mag_ammo[weapon_idx] -= 1
 	CrashTrace.mark("إطلاق: " + str(w["name_ar"]))
-	GameState.emit_noise(global_position, 34.0 if str(w["name_ar"]).contains("قناص") else 28.0, team)
+	_emit_player_world_noise(34.0 if str(w["name_ar"]).contains("قناص") else 28.0)
 	_fire_cooldown = float(w["fire_rate"])
 	AudioManager.play(str(w["sfx_shot"]), -5.5, randf_range(0.96, 1.05))
 	GameState.vibrate(16)
@@ -1416,7 +1471,10 @@ func _die_raw(k_name: String, k_team: String) -> void:
 	if _body_col:
 		_body_col.disabled = false
 	GameState.add_kill(k_team, k_name, display_name)
+	if GameState.is_multiplayer:
+		NetworkManager.broadcast_kill(k_team, k_name, display_name)
 	player_died.emit()
+	_broadcast_network_state_tick(0.07)
 
 func respawn() -> void:
 	is_dead = false

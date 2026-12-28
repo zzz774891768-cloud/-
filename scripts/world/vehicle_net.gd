@@ -50,7 +50,8 @@ func _process(delta: float) -> void:
 	if mine != _sent or _seat_timer <= 0.0:
 		_sent = mine
 		_seat_timer = 0.7
-		NetworkManager.send_seat(mine.x, mine.y)
+		if mine.x >= 0 or mine.y < 0:
+			NetworkManager.send_seat(mine.x, mine.y)
 		for peer in _seats.keys():
 			_apply_remote(peer)
 	_drive_timer -= delta
@@ -60,6 +61,19 @@ func _process(delta: float) -> void:
 		NetworkManager.send_drive(mine.x, car.global_position, car.rotation.y, car.current_speed)
 
 func _on_seat(peer: int, vehicle_id: int, seat: int) -> void:
+	# تحديث مقعد اللاعب المحلي الصادر من المضيف مهم خصوصاً عند تدمير المركبة أو إخلائها.
+	# لا نعيد تطبيق تأكيدات المقاعد الإيجابية لأن الإدخال المحلي سبق أن حجز المقعد على هذا الجهاز.
+	if peer == NetworkManager.get_my_peer_id():
+		if vehicle_id < 0 or seat < 0:
+			if player != null and is_instance_valid(player) and player.current_vehicle != null:
+				var local_car: VehicleController = player.current_vehicle
+				var exit_position := local_car.exit_seat(player) if is_instance_valid(local_car) else player.global_position
+				player.force_eject_from_vehicle(exit_position)
+				player.current_vehicle = null
+				player.current_seat = -1
+				player.vehicle_reverse_mode = false
+			_sent = Vector2i(-1, -1)
+		return
 	_seats[peer] = Vector2i(vehicle_id, seat)
 	_apply_remote(peer)
 

@@ -5,7 +5,7 @@ signal transition_failed(path: String, error_code: int)
 signal transition_finished(path: String)
 
 const SCENE_SWITCH_TIMEOUT_MS := 20000
-const WORLD_INIT_TIMEOUT_MS := 180000
+const WORLD_INIT_TIMEOUT_MS := 240000
 
 var _root: ColorRect
 var _tip: Label
@@ -13,6 +13,7 @@ var _return_button: Button
 var _busy := false
 var _task_generation: int = 0
 var last_load_ms: int = 0
+var _transition_tween: Tween = null
 
 func _ready() -> void:
 	layer = 100
@@ -83,6 +84,21 @@ func set_loading_status(status: String) -> void:
 		_tip.text = status
 		_return_button.visible = false
 
+func show_failure(message: String) -> void:
+	# ألغِ أي عملية تحميل أقدم حتى لا تخفي شاشة الخطأ بعد اكتمال await سابق.
+	_task_generation += 1
+	_busy = false
+	if _transition_tween != null and _transition_tween.is_running():
+		_transition_tween.kill()
+	_transition_tween = null
+	if _root == null or _tip == null:
+		push_error(message)
+		return
+	_tip.text = message
+	_return_button.visible = true
+	_root.visible = true
+	_root.modulate.a = 1.0
+
 func wait_until_hidden() -> bool:
 	while _busy and _root != null and _root.visible:
 		await get_tree().process_frame
@@ -95,6 +111,8 @@ func go(path: String) -> void:
 		push_error("مسار المشهد غير موجود: %s" % path)
 		transition_failed.emit(path, ERR_FILE_NOT_FOUND)
 		return
+	_task_generation += 1
+	var task_id := _task_generation
 	_busy = true
 	CrashTrace.mark("تحميل: " + path.get_file())
 	_tip.text = "فتح المشهد وتجهيز الموارد…"
@@ -104,42 +122,52 @@ func go(path: String) -> void:
 	var tree := get_tree()
 	for i in range(2):
 		await tree.process_frame
+		if task_id != _task_generation:
+			return
 	tree.paused = false
 	var started: int = Time.get_ticks_msec()
 	var change_error: Error = tree.change_scene_to_file(path)
 	if change_error != OK:
 		push_error("فشل الانتقال إلى %s: %s" % [path, error_string(change_error)])
-		_tip.text = "تعذر فتح الصفحة المطلوبة: %s" % error_string(change_error)
 		transition_failed.emit(path, change_error)
-		_return_button.visible = true
-		_busy = false
+		show_failure("تعذر فتح الصفحة المطلوبة: %s" % error_string(change_error))
 		return
-	# لا نعتمد على انتظار إشارة منفردة بلا مهلة؛ نتحقق من المشهد الحالي حتى لا تبقى طبقة التحميل عالقة.
 	var scene_switch_started: int = Time.get_ticks_msec()
 	while tree.current_scene == null or tree.current_scene.scene_file_path != path:
+		if task_id != _task_generation:
+			return
 		if Time.get_ticks_msec() - scene_switch_started >= SCENE_SWITCH_TIMEOUT_MS:
-			_tip.text = "لم يكتمل الانتقال إلى المشهد خلال 20 ثانية. تحقق من ملفات المشهد ثم أعد المحاولة."
-			_return_button.visible = true
-			_busy = false
+			var timeout_reason := "لم يكتمل الانتقال إلى المشهد خلال 20 ثانية. تحقق من ملفات المشهد ثم أعد المحاولة."
+			transition_failed.emit(path, ERR_TIMEOUT)
+			show_failure(timeout_reason)
 			return
 		await tree.process_frame
+		if task_id != _task_generation:
+			return
 	if path.contains("game_world"):
 		var current_scene := tree.current_scene
 		if current_scene != null and current_scene.has_method("is_world_initialized"):
 			var wait_started: int = Time.get_ticks_msec()
 			while is_instance_valid(current_scene) and tree.current_scene == current_scene and not bool(current_scene.call("is_world_initialized")):
+				if task_id != _task_generation:
+					return
 				if current_scene.has_method("get_loading_status"):
 					_tip.text = str(current_scene.call("get_loading_status"))
 				if Time.get_ticks_msec() - wait_started >= WORLD_INIT_TIMEOUT_MS:
-					_tip.text = "تجاوز تجهيز العالم ثلاث دقائق. قد يكون هناك مورد أو مرحلة بناء متوقفة. عُد إلى القائمة ثم أعد المحاولة."
-					_return_button.visible = true
-					_busy = false
+					var world_timeout := "تجاوز تجهيز العالم أربع دقائق. قد يكون أحد الموارد أو مراحل البناء متوقفاً. لم تبدأ المباراة الجماعية."
+					transition_failed.emit(path, ERR_TIMEOUT)
+					show_failure(world_timeout)
 					return
 				await tree.process_frame
+				if task_id != _task_generation:
+					return
 		last_load_ms = Time.get_ticks_msec() - started
-	var tw := create_tween()
-	tw.tween_property(_root, "modulate:a", 0.0, 0.30)
-	await tw.finished
+	_transition_tween = create_tween()
+	_transition_tween.tween_property(_root, "modulate:a", 0.0, 0.30)
+	await _transition_tween.finished
+	if task_id != _task_generation:
+		return
+	_transition_tween = null
 	_root.visible = false
 	_root.modulate.a = 1.0
 	_busy = false
@@ -147,6 +175,9 @@ func go(path: String) -> void:
 
 func _return_to_menu() -> void:
 	_task_generation += 1
+	if _transition_tween != null and _transition_tween.is_running():
+		_transition_tween.kill()
+	_transition_tween = null
 	if is_instance_valid(NetworkManager):
 		NetworkManager.leave_room()
 	var tree := get_tree()
