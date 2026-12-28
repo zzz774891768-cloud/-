@@ -11,12 +11,12 @@ var _committing: bool = false
 func _ready() -> void:
 	layer = 120
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	layout_direction = Control.LAYOUT_DIRECTION_RTL
 	var viewport_size: Vector2 = get_viewport().get_visible_rect().size
 	var panel_width: float = clampf(viewport_size.x - 28.0, 250.0, 560.0)
 	var panel_height: float = clampf(viewport_size.y - 36.0, 300.0, 560.0)
 
 	var root := Control.new()
+	root.layout_direction = Control.LAYOUT_DIRECTION_RTL
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(root)
