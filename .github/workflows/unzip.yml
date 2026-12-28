@@ -39,6 +39,29 @@ jobs:
             echo "No ZIP file found to extract; building existing project files."
           fi
 
+      - name: Fix export_presets.cfg for non-Gradle Godot 4.3 export
+        run: |
+          python3 - << 'EOF'
+          import os, re
+          path = "export_presets.cfg"
+          if not os.path.exists(path):
+              print("export_presets.cfg not found, skipping.")
+              raise SystemExit(0)
+          with open(path, "r", encoding="utf-8") as f:
+              text = f.read()
+          if re.search(r'^gradle_build/use_gradle_build\s*=\s*false\b', text, re.M):
+              text_new = re.sub(r'^(gradle_build/min_sdk)\s*=\s*.*$', r'\1=""', text, flags=re.M)
+              text_new = re.sub(r'^(gradle_build/target_sdk)\s*=\s*.*$', r'\1=""', text_new, flags=re.M)
+              if text_new != text:
+                  with open(path, "w", encoding="utf-8") as f:
+                      f.write(text_new)
+                  print("Patched gradle_build/min_sdk and target_sdk to empty strings for non-Gradle build.")
+              else:
+                  print("export_presets.cfg already compatible.")
+          else:
+              print("Gradle build is enabled or not set to false; leaving min_sdk/target_sdk untouched.")
+          EOF
+
       - name: Setup Java 17
         uses: actions/setup-java@v4
         with:
@@ -101,11 +124,22 @@ jobs:
           /tmp/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64 --headless --path . --import || \
           /tmp/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64 --headless --path . --editor --quit
 
+      - name: Check GDScript errors
+        if: hashFiles('tools/check.tscn') != ''
+        run: |
+          set -o pipefail
+          timeout 300 /tmp/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64 --headless --path . res://tools/check.tscn 2>&1 | tee build/check.log
+          if grep -E "SCRIPT ERROR:|Parse Error:|CHECK FAILED" build/check.log; then
+            echo "Found GDScript error above!"
+            exit 1
+          fi
+
       - name: Smoke test game_world scene
         run: |
+          set -o pipefail
           /tmp/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64 --headless --path . --quit-after 5 res://scenes/game_world.tscn 2>&1 | tee /tmp/godot_check.log
           if grep -E "SCRIPT ERROR:|Parse Error:|Failed to load script" /tmp/godot_check.log; then
-            echo "❌ Found real GDScript error above!"
+            echo "Found real GDScript error above!"
             exit 1
           fi
 
