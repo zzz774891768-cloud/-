@@ -42,6 +42,15 @@ var _light_timer: float = 0.0
 var _net_hp: int = 240
 var _net_destroyed: bool = false
 var _net_state_received: bool = false
+# تعليق المركبة على المطبات والحفر وغبارها
+var susp_y: float = 0.0
+var _susp_vel: float = 0.0
+var _susp_pitch: float = 0.0
+var _front_h: float = 0.0
+var _rear_h: float = 0.0
+var _dust: CPUParticles3D = null
+var _offroad: bool = false
+var _surface_timer: float = 0.0
 
 func _ready() -> void:
 	add_to_group("vehicles")
@@ -96,6 +105,11 @@ func _build_visual_and_collision() -> void:
 		fallback.mesh = fm
 		fallback.position = col.position
 		_mesh_root.add_child(fallback)
+
+	_dust = VehicleDust.trail()
+	if vehicle_id == "motorcycle":
+		_dust.position = Vector3(0, 0.25, -1.1)
+	add_child(_dust)
 
 	damaged_smoke = MeshInstance3D.new()
 	var sm := SphereMesh.new()
@@ -152,11 +166,12 @@ func _follow_network(delta: float) -> void:
 		rotation.y = lerp_angle(rotation.y, net_yaw, share)
 		current_speed = net_speed
 	velocity = Vector3.ZERO
+	_apply_surface(delta, null)
 	var turned: float = wrapf(rotation.y - old_yaw, -PI, PI)
 	for i in range(seats.size()):
 		var occupant = seats[i]
 		if occupant != null and is_instance_valid(occupant):
-			occupant.global_position = to_global(seat_offsets[i])
+			occupant.global_position = to_global(seat_offsets[i]) + Vector3(0, susp_y, 0)
 			if occupant == _local_occupant() and absf(turned) > 0.0001:
 				(occupant as Node3D).rotate_y(turned)
 
@@ -263,11 +278,9 @@ func _physics_process(delta: float) -> void:
 	# Tire grip changes with the active weather. Rain and sand reduce lateral grip;
 	# momentum is preserved briefly to create believable controlled drifting.
 	var grip := 10.5
-	if GameState.weather == 1:
-		grip *= 0.76
-	elif GameState.weather == 3:
-		grip *= 0.62
-	elif GameState.weather == 2:
+	var surface_kind := "sand" if _offroad else ("wet" if GameState.weather in [1, 3] else "asphalt")
+	grip *= VehicleSpecs.surface_grip(vehicle_id, surface_kind)
+	if GameState.weather == 2:
 		grip *= 0.88
 
 	var yaw_delta := 0.0
@@ -286,6 +299,7 @@ func _physics_process(delta: float) -> void:
 	velocity.x = fwd.x * current_speed + right.x * lateral_speed
 	velocity.z = fwd.z * current_speed + right.z * lateral_speed
 	move_and_slide()
+	_apply_surface(delta, driver)
 
 	_run_over(driver)
 
@@ -336,9 +350,64 @@ func _physics_process(delta: float) -> void:
 	for i in range(seats.size()):
 		var occ = seats[i]
 		if occ != null and is_instance_valid(occ):
-			occ.global_position = to_global(seat_offsets[i])
+			occ.global_position = to_global(seat_offsets[i]) + Vector3(0, susp_y, 0)
 			if absf(yaw_delta) > 0.0001 and occ is Node3D:
 				(occ as Node3D).rotate_y(yaw_delta)
+
+# المطب يرفع المقدمة ثم المؤخرة، والحفرة تُنزلهما، والرمل يثير الغبار ويثقل السير
+func _apply_surface(delta: float, driver) -> void:
+	if _mesh_root == null:
+		return
+	var speed := absf(current_speed)
+	var axle := 0.8 if vehicle_id == "motorcycle" else 1.45
+	var fwd := global_transform.basis.z
+	var grounded := global_position.y < 0.6
+	var front := global_position + fwd * axle
+	var rear := global_position - fwd * axle
+	var hf: float = RoadBuilder.surface_offset(front.x, front.z) if grounded else 0.0
+	var hr: float = RoadBuilder.surface_offset(rear.x, rear.z) if grounded else 0.0
+	# لحظة اصطدام العجلة
+	var hit := 0.0
+	if speed > 2.0:
+		if absf(hf) > 0.025 and absf(_front_h) <= 0.025:
+			hit = 1.0
+		elif absf(hr) > 0.025 and absf(_rear_h) <= 0.025:
+			hit = 0.7
+	_front_h = hf
+	_rear_h = hr
+	if hit > 0.0:
+		_susp_vel += hit * clampf(speed * 0.09, 0.2, 1.7)
+		if driver != null and is_instance_valid(driver):
+			if driver.has_method("add_camera_shake"):
+				driver.add_camera_shake(clampf(speed * 0.006, 0.015, 0.12) * hit)
+			if speed > 9.0:
+				# المطب بسرعة عالية يكبح المركبة فعلاً
+				current_speed *= 0.8 if hit >= 1.0 else 0.9
+				AudioManager.play_3d("footstep", global_position, 6.0, 0.45)
+				if driver is PlayerController:
+					GameState.vibrate(45)
+	_surface_timer -= delta
+	if _surface_timer <= 0.0:
+		_surface_timer = 0.2
+		_offroad = grounded and not RoadBuilder.on_road(global_position.x, global_position.z)
+	if _offroad and speed > 3.0:
+		_susp_vel += randf_range(-0.11, 0.11) * clampf(speed / 14.0, 0.0, 1.0)
+		var limit := max_speed * 0.8
+		if speed > limit and not turbo_active and driver != null:
+			current_speed = move_toward(current_speed, signf(current_speed) * limit, 9.0 * delta)
+	# نابض مخمّد
+	var target := (hf + hr) * 0.5 * 1.5
+	_susp_vel += ((target - susp_y) * 140.0 - _susp_vel * 11.0) * delta
+	susp_y = clampf(susp_y + _susp_vel * delta, -0.2, 0.35)
+	_susp_pitch = lerpf(_susp_pitch, -atan((hf - hr) * 1.6 / (axle * 2.0)), minf(1.0, delta * 14.0))
+	_mesh_root.position.y = susp_y
+	_mesh_root.rotation.x = _susp_pitch - clampf(_susp_vel * 0.03, -0.05, 0.05)
+	if _dust != null:
+		var kick := speed > (3.0 if _offroad else 9.0) and grounded and not is_destroyed
+		_dust.emitting = kick
+		if kick:
+			_dust.color = Color(0.62, 0.48, 0.30, 0.8 if _offroad else 0.3)
+			_dust.position.z = -absf(_dust.position.z) if current_speed >= 0.0 else absf(_dust.position.z)
 
 func get_first_free_seat() -> int:
 	for i in range(seats.size()):
@@ -445,6 +514,7 @@ func apply_network_state(snapshot: Dictionary, apply_transform: bool = true) -> 
 			_spawn_explosion_fx(global_position + Vector3(0.0, 1.0, 0.0))
 		velocity = Vector3.ZERO
 		current_speed = 0.0
+		_dust.emitting = false
 		collision_layer = 0
 		collision_mask = 0
 		if _mesh_root:
@@ -485,6 +555,7 @@ func _explode(attacker: Node = null) -> void:
 	net_position = global_position
 	net_yaw = rotation.y
 	net_speed = 0.0
+	_dust.emitting = false
 	AudioManager.play_3d("explosion", global_position, 6.0)
 	if engine_player:
 		engine_player.stop()
@@ -589,6 +660,8 @@ func get_camera_world_transform(mode: int) -> Transform3D:
 		var cam_z: float = 1.05 if vehicle_id != "motorcycle" else 0.35
 		var eye := to_global(Vector3(0.0, cam_h, cam_z))
 		var look_at_pt := eye + fwd * 14.0 + Vector3(0.0, -0.42, 0.0)
+		eye.y += susp_y
+		look_at_pt.y += susp_y * 0.4
 		return Transform3D(Basis.looking_at((look_at_pt - eye).normalized(), up), eye)
 	# Exterior chase camera with raycast clearance
 	var pivot := global_position + Vector3(0.0, 2.25, 0.0)
@@ -604,6 +677,7 @@ func get_camera_world_transform(mode: int) -> Transform3D:
 		var back_dir := (pivot - hp).normalized()
 		final_pos = hp + back_dir * 0.45
 	var target := global_position + fwd * 6.0 + Vector3(0.0, 1.15, 0.0)
+	final_pos.y += susp_y * 0.55
 	return Transform3D(Basis.looking_at((target - final_pos).normalized(), up), final_pos)
 
 func _apply_body_tint(node: Node, tint: Color) -> void:

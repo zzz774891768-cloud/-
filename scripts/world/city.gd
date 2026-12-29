@@ -2,7 +2,7 @@ class_name City
 extends Node3D
 ## مدينة تنمو على 4 مستويات: 8 ثم 12 ثم 18 ثم 24 مبنى.
 
-const HALL_OFFSET := Vector3(11.5, 0, 11.5)
+const HALL_OFFSET := Vector3(12.5, 0, 11.5)
 const LandmarkKit := preload("res://scripts/world/landmarks.gd")
 # توزيع الأنواع: الأقرب للمركز محلات ومسجد، ثم بيوت ومدرسة
 const MIX := [3, 0, 5, 1, 4, 6, 2, 0, 1, 7, 2, 0, 5, 1, 3, 2]
@@ -28,6 +28,8 @@ func _ready() -> void:
 	add_child(marker)
 	# بوابة المدينة على الطريق المؤدي إلى المركز
 	var dir := -position.normalized()
+	# البوابة على أحد شارعَي المدينة لا بشكل مائل
+	dir = Vector3(signf(dir.x), 0, 0) if absf(dir.x) > absf(dir.z) else Vector3(0, 0, signf(dir.z))
 	var side := Vector3(-dir.z, 0, dir.x).abs()
 	var at := dir * 116.0
 	for s in [-1.0, 1.0]:

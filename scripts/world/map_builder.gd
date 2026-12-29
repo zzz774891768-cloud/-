@@ -154,7 +154,10 @@ func _init_materials() -> void:
 		_mat_roof = StandardMaterial3D.new()
 		_mat_roof.albedo_color = Color(0.38, 0.40, 0.44)
 	else:
-		_mat_sand = _tex_mat("res://assets/textures/desert_sand.png", Vector3(24, 24, 1), Color(1, 1, 1))
+		_mat_sand = _tex_mat("res://assets/textures/desert_ground.png", Vector3.ONE / 14.0, Color(1, 1, 1))
+		_mat_sand.uv1_triplanar = true
+		_mat_sand.uv1_world_triplanar = true
+		_mat_sand.roughness = 1.0
 		_mat_wall = _tex_mat("res://assets/textures/plaster_wall.png", Vector3(2, 1.5, 1), Color(1, 1, 1))
 		_mat_roof = StandardMaterial3D.new()
 		_mat_roof.albedo_color = Color(0.66, 0.56, 0.42)
@@ -857,7 +860,10 @@ func _place_glb_fitted(parent: Node3D, path: String, pos: Vector3, rot_deg: Vect
 	parent.add_child(inst)
 	if add_solid_col:
 		var col_sz := Vector3(maxf(aabb.size.x * 0.85, 0.6), maxf(aabb.size.y * 0.9, 1.0), maxf(aabb.size.z * 0.85, 0.6))
-		_add_collider_only(pos + Vector3(0, col_sz.y * 0.5, 0), col_sz)
+		var body := _add_collider_only(pos + Vector3(0, col_sz.y * 0.5, 0), col_sz)
+		# التصادم يتبع البيت نفسه، وإلا تكدّس أثاث كل البيوت غير مرئي وسط التقاطع
+		if parent != self:
+			body.reparent(parent, false)
 	return inst
 
 func _build_scenic_town_and_cover() -> void:
@@ -867,7 +873,7 @@ func _build_scenic_town_and_cover() -> void:
 	for spec in [
 		["apartments", Vector3(-116, 0, -106), 90.0], ["house_dome", Vector3(116, 0, -106), -90.0],
 		["town_house", Vector3(-116, 0, 106), 90.0], ["old_hotel", Vector3(116, 0, 106), -90.0],
-		["villa", Vector3(0, 0, -124), 0.0],
+		["villa", Vector3(-27, 0, -122), 0.0],
 	]:
 		var xf := Transform3D(Basis(Vector3.UP, deg_to_rad(spec[2])), spec[1])
 		TownBuilding.build(landmarks, self, xf, spec[0], landmark_detail)
@@ -884,32 +890,32 @@ func _build_scenic_town_and_cover() -> void:
 		{"pos": Vector3(11, 0, -11), "rot": Vector3(0, -45, 0)},
 		{"pos": Vector3(-11, 0, 11), "rot": Vector3(0, -45, 0)},
 		{"pos": Vector3(11, 0, 11), "rot": Vector3(0, 45, 0)},
-		{"pos": Vector3(0, 0, -15), "rot": Vector3(0, 0, 0)},
+		{"pos": Vector3(-15, 0, -20), "rot": Vector3(0, 90, 0)},
 	]
 	for cw in cover_walls:
 		_place_glb_fitted(self, "res://assets/models/buildings/wall.glb", cw["pos"], cw["rot"], 1.55, true, true)
 		await get_tree().process_frame
 	var barrels := [
 		Vector3(-8, 0, -8), Vector3(8, 0, -8), Vector3(-8, 0, 8), Vector3(8, 0, 8),
-		Vector3(-12, 0, 0), Vector3(12, 0, 0)
+		Vector3(-12, 0, 8.5), Vector3(12, 0, -8.5)
 	]
 	for bp in barrels:
 		_place_glb_fitted(self, "res://assets/models/props/barrel.glb", bp, Vector3.ZERO, 1.15, true, false)
 		_add_collider_only(bp + Vector3(0, 0.57, 0), Vector3(0.85, 1.15, 0.85))
 		await get_tree().process_frame
 	var palms := [
-		Vector3(-30, 0, -6), Vector3(30, 0, -6), Vector3(-30, 0, 6), Vector3(30, 0, 6),
+		Vector3(-30, 0, -10), Vector3(30, 0, -10), Vector3(-30, 0, 10), Vector3(30, 0, 10),
 		Vector3(-14, 0, -42), Vector3(14, 0, -42), Vector3(-14, 0, 42), Vector3(14, 0, 42),
-		Vector3(-55, 0, 0), Vector3(55, 0, 0), Vector3(-92, 0, -92), Vector3(92, 0, -92),
-		Vector3(-92, 0, 92), Vector3(92, 0, 92), Vector3(-132, 0, 0), Vector3(132, 0, 0),
-		Vector3(0, 0, -132), Vector3(0, 0, 132),
+		Vector3(-55, 0, 10), Vector3(55, 0, -10), Vector3(-92, 0, -92), Vector3(92, 0, -92),
+		Vector3(-92, 0, 92), Vector3(92, 0, 92), Vector3(-132, 0, 10), Vector3(132, 0, -10),
+		Vector3(10, 0, -132), Vector3(-10, 0, 132),
 	]
 	for pp in palms:
 		_spawn_clean_palm(pp, randf_range(0.90, 1.20))
 		_add_collider_only(pp + Vector3(0, 2.5, 0), Vector3(0.65, 5.0, 0.65))
 		await get_tree().process_frame
 	var rocks := [
-		Vector3(-134, 0, -134), Vector3(134, 0, -134), Vector3(-134, 0, 134), Vector3(134, 0, 134),
+		Vector3(-129, 0, -129), Vector3(129, 0, -129), Vector3(-129, 0, 129), Vector3(129, 0, 129),
 		Vector3(-88, 0, -18), Vector3(88, 0, 18), Vector3(-18, 0, 88), Vector3(18, 0, -88),
 	]
 	for rp in rocks:
@@ -996,10 +1002,10 @@ func _spawn_vehicles() -> void:
 		{"net_id": 8, "id": "pickup", "name": "بيك أب تجاري", "model": "res://assets/models/vehicles/pickup_truck.glb", "tint": Color(0.70, 0.24, 0.20), "pos": Vector3(182.6, 0.1, -202.0), "rot": 0.0, "target_h": 1.85, "speed": 22.0, "hp": 260, "seats": [Vector3(-0.48, 0.72, 0.25), Vector3(0.48, 0.72, 0.25), Vector3(-0.48, 0.78, -1.15), Vector3(0.48, 0.78, -1.15)]},
 		{"net_id": 9, "id": "suv", "name": "دفع رباعي فضي", "model": "res://assets/models/vehicles/suv.glb", "tint": Color(0.76, 0.78, 0.80), "pos": Vector3(182.6, 0.1, -142.0), "rot": 180.0, "target_h": 1.72, "speed": 21.0, "hp": 290, "seats": [Vector3(-0.48, 0.68, 0.2), Vector3(0.48, 0.68, 0.2), Vector3(-0.48, 0.68, -0.95), Vector3(0.48, 0.68, -0.95)]},
 		# سيارات خط السفر ومحطات البنزين
-		{"net_id": 10, "id": "pickup", "name": "بيك أب محطة صنعاء الشرقية", "model": "res://assets/models/vehicles/pickup_truck.glb", "tint": Color(0.84, 0.78, 0.62), "pos": Vector3(250.0, 0.1, 26.0), "rot": 90.0, "target_h": 1.85, "speed": 24.0, "hp": 260, "seats": [Vector3(-0.48, 0.72, 0.25), Vector3(0.48, 0.72, 0.25), Vector3(-0.48, 0.78, -1.15), Vector3(0.48, 0.78, -1.15)]},
+		{"net_id": 10, "id": "pickup", "name": "بيك أب محطة صنعاء الشرقية", "model": "res://assets/models/vehicles/pickup_truck.glb", "tint": Color(0.84, 0.78, 0.62), "pos": Vector3(410.0, 0.1, 18.0), "rot": 90.0, "target_h": 1.85, "speed": 24.0, "hp": 260, "seats": [Vector3(-0.48, 0.72, 0.25), Vector3(0.48, 0.72, 0.25), Vector3(-0.48, 0.78, -1.15), Vector3(0.48, 0.78, -1.15)]},
 		{"net_id": 11, "id": "buggy", "name": "عربة خط ذمار", "model": "res://assets/models/vehicles/buggy.glb", "tint": Color(0.22, 0.56, 0.82), "pos": Vector3(16.0, 0.1, 360.0), "rot": 0.0, "target_h": 1.40, "speed": 30.0, "hp": 200, "seats": [Vector3(-0.35, 0.58, 0.0), Vector3(0.35, 0.58, 0.0)]},
-		{"net_id": 12, "id": "suv", "name": "دفع رباعي خط عمران", "model": "res://assets/models/vehicles/suv.glb", "tint": Color(0.20, 0.42, 0.34), "pos": Vector3(16.0, 0.1, -360.0), "rot": 180.0, "target_h": 1.72, "speed": 24.0, "hp": 300, "seats": [Vector3(-0.48, 0.68, 0.2), Vector3(0.48, 0.68, 0.2), Vector3(-0.48, 0.68, -0.95), Vector3(0.48, 0.68, -0.95)]},
-		{"net_id": 13, "id": "motorcycle", "name": "دراجة خط الحديدة", "model": "res://assets/models/vehicles/motorcycle.glb", "tint": Color(0.92, 0.56, 0.12), "pos": Vector3(-330.0, 0.1, -26.0), "rot": -90.0, "target_h": 1.35, "speed": 32.0, "hp": 140, "seats": [Vector3(0.0, 0.78, 0.0), Vector3(0.0, 0.80, -0.52)]},
+		{"net_id": 12, "id": "suv", "name": "دفع رباعي خط عمران", "model": "res://assets/models/vehicles/suv.glb", "tint": Color(0.20, 0.42, 0.34), "pos": Vector3(16.0, 0.1, -420.0), "rot": 180.0, "target_h": 1.72, "speed": 24.0, "hp": 300, "seats": [Vector3(-0.48, 0.68, 0.2), Vector3(0.48, 0.68, 0.2), Vector3(-0.48, 0.68, -0.95), Vector3(0.48, 0.68, -0.95)]},
+		{"net_id": 13, "id": "motorcycle", "name": "دراجة خط الحديدة", "model": "res://assets/models/vehicles/motorcycle.glb", "tint": Color(0.92, 0.56, 0.12), "pos": Vector3(-410.0, 0.1, -18.0), "rot": -90.0, "target_h": 1.35, "speed": 32.0, "hp": 140, "seats": [Vector3(0.0, 0.78, 0.0), Vector3(0.0, 0.80, -0.52)]},
 		{"net_id": 14, "id": "pickup", "name": "بيك أب خط عدن", "model": "res://assets/models/vehicles/pickup_truck.glb", "tint": Color(0.28, 0.54, 0.74), "pos": Vector3(16.0, 0.1, 1480.0), "rot": 0.0, "target_h": 1.85, "speed": 26.0, "hp": 260, "seats": [Vector3(-0.48, 0.72, 0.25), Vector3(0.48, 0.72, 0.25), Vector3(-0.48, 0.78, -1.15), Vector3(0.48, 0.78, -1.15)]},
 		{"net_id": 15, "id": "suv", "name": "دفع رباعي خط حضرموت", "model": "res://assets/models/vehicles/suv.glb", "tint": Color(0.86, 0.82, 0.70), "pos": Vector3(1150.0, 0.1, 38.0), "rot": 90.0, "target_h": 1.72, "speed": 24.0, "hp": 300, "seats": [Vector3(-0.48, 0.68, 0.2), Vector3(0.48, 0.68, 0.2), Vector3(-0.48, 0.68, -0.95), Vector3(0.48, 0.68, -0.95)]},
 		# سيارات القرى اليمنية (net_id 16..23)
@@ -1020,9 +1026,9 @@ func _spawn_vehicles() -> void:
 		{"net_id": 29, "id": "pickup", "name": "شاص بيحان", "model": "res://assets/models/vehicles/pickup_truck.glb", "tint": Color(0.84, 0.68, 0.44), "pos": Vector3(840.0, 0.1, 560.0), "rot": 0.0, "target_h": 1.85, "speed": 25.0, "hp": 260, "seats": [Vector3(-0.48, 0.72, 0.25), Vector3(0.48, 0.72, 0.25), Vector3(-0.48, 0.78, -1.15), Vector3(0.48, 0.78, -1.15)]},
 		{"net_id": 30, "id": "suv", "name": "دفع رباعي شبام حضرموت", "model": "res://assets/models/vehicles/suv.glb", "tint": Color(0.90, 0.86, 0.78), "pos": Vector3(1220.0, 0.1, 290.0), "rot": 180.0, "target_h": 1.72, "speed": 24.0, "hp": 300, "seats": [Vector3(-0.48, 0.68, 0.2), Vector3(0.48, 0.68, 0.2), Vector3(-0.48, 0.68, -0.95), Vector3(0.48, 0.68, -0.95)]},
 		{"net_id": 31, "id": "motorcycle", "name": "دراجة لحج", "model": "res://assets/models/vehicles/motorcycle.glb", "tint": Color(0.24, 0.62, 0.44), "pos": Vector3(-140.0, 0.1, 1580.0), "rot": 0.0, "target_h": 1.35, "speed": 32.0, "hp": 140, "seats": [Vector3(0.0, 0.78, 0.0), Vector3(0.0, 0.80, -0.52)]},
-		{"net_id": 32, "id": "buggy", "name": "عربة خط حجة", "model": "res://assets/models/vehicles/buggy.glb", "tint": Color(0.84, 0.50, 0.16), "pos": Vector3(-560.0, 0.1, -626.0), "rot": 0.0, "target_h": 1.40, "speed": 30.0, "hp": 200, "seats": [Vector3(-0.35, 0.58, 0.0), Vector3(0.35, 0.58, 0.0)]},
+		{"net_id": 32, "id": "buggy", "name": "عربة خط حجة", "model": "res://assets/models/vehicles/buggy.glb", "tint": Color(0.84, 0.50, 0.16), "pos": Vector3(-560.0, 0.1, -668.0), "rot": 0.0, "target_h": 1.40, "speed": 30.0, "hp": 200, "seats": [Vector3(-0.35, 0.58, 0.0), Vector3(0.35, 0.58, 0.0)]},
 		{"net_id": 33, "id": "pickup", "name": "بيك أب محطة إب", "model": "res://assets/models/vehicles/pickup_truck.glb", "tint": Color(0.36, 0.62, 0.40), "pos": Vector3(26.0, 0.1, 1034.0), "rot": 180.0, "target_h": 1.85, "speed": 24.0, "hp": 260, "seats": [Vector3(-0.48, 0.72, 0.25), Vector3(0.48, 0.72, 0.25), Vector3(-0.48, 0.78, -1.15), Vector3(0.48, 0.78, -1.15)]},
-		{"net_id": 34, "id": "suv", "name": "دفع رباعي خط شبوة", "model": "res://assets/models/vehicles/suv.glb", "tint": Color(0.80, 0.64, 0.40), "pos": Vector3(980.0, 0.1, 754.0), "rot": -90.0, "target_h": 1.72, "speed": 25.0, "hp": 300, "seats": [Vector3(-0.48, 0.68, 0.2), Vector3(0.48, 0.68, 0.2), Vector3(-0.48, 0.68, -0.95), Vector3(0.48, 0.68, -0.95)]},
+		{"net_id": 34, "id": "suv", "name": "دفع رباعي خط شبوة", "model": "res://assets/models/vehicles/suv.glb", "tint": Color(0.80, 0.64, 0.40), "pos": Vector3(980.0, 0.1, 670.0), "rot": -90.0, "target_h": 1.72, "speed": 25.0, "hp": 300, "seats": [Vector3(-0.48, 0.68, 0.2), Vector3(0.48, 0.68, 0.2), Vector3(-0.48, 0.68, -0.95), Vector3(0.48, 0.68, -0.95)]},
 		{"net_id": 35, "id": "motorcycle", "name": "دراجة خط الحديدة الساحلي", "model": "res://assets/models/vehicles/motorcycle.glb", "tint": Color(0.20, 0.58, 0.80), "pos": Vector3(-1240.0, 0.1, 40.0), "rot": 90.0, "target_h": 1.35, "speed": 32.0, "hp": 140, "seats": [Vector3(0.0, 0.78, 0.0), Vector3(0.0, 0.80, -0.52)]},
 	]
 	for sp in specs:
@@ -1127,10 +1133,10 @@ func _spawn_new_world_props() -> void:
 		["res://assets/models/apoc/water_tower.glb", Vector3(-48, 0, -48), Vector3.ZERO, 12.5, true, true],
 		["res://assets/models/apoc/container_green.glb", Vector3(-24, 0, -34), Vector3.ZERO, 3.2, true, true],
 		["res://assets/models/apoc/container_green.glb", Vector3(44, 0, 26), Vector3(0, 90, 0), 3.2, true, true],
-		["res://assets/models/apoc/plastic_barrier.glb", Vector3(-7.5, 0, -14), Vector3.ZERO, 1.2, true, true],
-		["res://assets/models/apoc/plastic_barrier.glb", Vector3(7.5, 0, 14), Vector3(0, 180, 0), 1.2, true, true],
-		["res://assets/models/apoc/traffic_barrier.glb", Vector3(-6.5, 0, 24), Vector3(0, 15, 0), 1.25, true, true],
-		["res://assets/models/apoc/traffic_barrier.glb", Vector3(6.5, 0, -24), Vector3(0, -15, 0), 1.25, true, true],
+		["res://assets/models/apoc/plastic_barrier.glb", Vector3(-9.2, 0, -14), Vector3.ZERO, 1.2, true, true],
+		["res://assets/models/apoc/plastic_barrier.glb", Vector3(9.2, 0, 14), Vector3(0, 180, 0), 1.2, true, true],
+		["res://assets/models/apoc/traffic_barrier.glb", Vector3(-9.2, 0, 24), Vector3(0, 15, 0), 1.25, true, true],
+		["res://assets/models/apoc/traffic_barrier.glb", Vector3(9.2, 0, -24), Vector3(0, -15, 0), 1.25, true, true],
 		["res://assets/models/survival/fence_fortified.glb", Vector3(-22, 0, 8), Vector3(0, 90, 0), 2.1, true, true],
 		["res://assets/models/survival/fence_fortified.glb", Vector3(22, 0, 32), Vector3.ZERO, 2.1, true, true],
 		["res://assets/models/survival/chest.glb", Vector3(-16, 0, -18), Vector3(0, 25, 0), 0.9, true, true],

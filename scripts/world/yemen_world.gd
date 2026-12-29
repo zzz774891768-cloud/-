@@ -164,17 +164,17 @@ const VILLAGES := [
 
 ## 14 محطة وقود على امتداد خطوط السفر الـ 500 كم
 const GAS_STATIONS := [
-	{"name": "محطة صنعاء الشرقية", "world_km": Vector2(18.0, 0.0), "pos": Vector3(260, 0, 26)},
-	{"name": "محطة صنعاء الغربية", "world_km": Vector2(-24.0, 0.0), "pos": Vector3(-340, 0, -26)},
-	{"name": "محطة خط عمران", "world_km": Vector2(0.0, -26.0), "pos": Vector3(26, 0, -360)},
+	{"name": "محطة صنعاء الشرقية", "world_km": Vector2(18.0, 0.0), "pos": Vector3(420, 0, 26)},
+	{"name": "محطة صنعاء الغربية", "world_km": Vector2(-24.0, 0.0), "pos": Vector3(-420, 0, -26)},
+	{"name": "محطة خط عمران", "world_km": Vector2(0.0, -26.0), "pos": Vector3(26, 0, -420)},
 	{"name": "محطة خط حجة", "world_km": Vector2(-56.0, -68.0), "pos": Vector3(-560, 0, -640)},
 	{"name": "محطة خط صعدة", "world_km": Vector2(0.0, -140.0), "pos": Vector3(-26, 0, -1180)},
 	{"name": "محطة خط ذمار", "world_km": Vector2(0.0, 48.0), "pos": Vector3(26, 0, 360)},
 	{"name": "محطة خط إب", "world_km": Vector2(0.0, 138.0), "pos": Vector3(26, 0, 1020)},
-	{"name": "محطة خط إب - تعز", "world_km": Vector2(-46.0, 176.0), "pos": Vector3(-380, 0, 1280)},
+	{"name": "محطة خط إب - تعز", "world_km": Vector2(-46.0, 176.0), "pos": Vector3(-380, 0, 1254)},
 	{"name": "محطة خط عدن", "world_km": Vector2(0.0, 204.0), "pos": Vector3(26, 0, 1540)},
 	{"name": "محطة خط مأرب", "world_km": Vector2(96.0, -16.0), "pos": Vector3(620, 0, -26)},
-	{"name": "محطة خط شبوة", "world_km": Vector2(148.0, 112.0), "pos": Vector3(980, 0, 740)},
+	{"name": "محطة خط شبوة", "world_km": Vector2(148.0, 112.0), "pos": Vector3(980, 0, 654)},
 	{"name": "محطة خط مأرب - حضرموت", "world_km": Vector2(188.0, 26.0), "pos": Vector3(1240, 0, 38)},
 	{"name": "محطة خط باجل", "world_km": Vector2(-118.0, 18.0), "pos": Vector3(-860, 0, -26)},
 	{"name": "محطة خط الحديدة الساحلي", "world_km": Vector2(-162.0, 20.0), "pos": Vector3(-1240, 0, 26)},

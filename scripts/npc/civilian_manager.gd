@@ -55,8 +55,11 @@ func _relocate(c: Civilian, min_dist: float) -> void:
 			var b: Vector3 = w["pos"] + Vector3(randf_range(-r, r), 0, randf_range(-r, r))
 			c.place(a, b, randf())
 			return
+	var close: Array = roads.filter(func(r): return p2.distance_to(Geometry2D.get_closest_point_to_segment(p2, r["a"], r["b"])) < SPAWN_MAX)
+	if close.is_empty():
+		close = roads
 	for attempt in range(30):
-		var road: Dictionary = roads[randi() % roads.size()]
+		var road: Dictionary = close[randi() % close.size()]
 		var a: Vector2 = road["a"]
 		var b: Vector2 = road["b"]
 		if a.distance_to(b) < 8.0:

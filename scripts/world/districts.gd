@@ -214,10 +214,12 @@ func _build_gas_station(at: Vector3) -> void:
 	_batch.box(xf_gs, Vector3(8.5, 3.2, -5.0), Vector3(0.32, 6.4, 0.32), Color(0.26, 0.28, 0.32), true)
 	_batch.box(xf_gs, Vector3(8.5, 5.8, -5.0), Vector3(2.2, 1.8, 0.30), Color(0.76, 0.16, 0.12), false)
 	await get_tree().process_frame
-	_building("shop_a", at + Vector3(0, 0, 14), 180.0)
+	# المحل خلف المضخات بعيداً عن الطريق
+	var back := -1.0 if (at.z < 0.0 and at.z > -100.0) or at.z == 654.0 or at.z == 1254.0 else 1.0
+	_building("shop_a", at + Vector3(0, 0, 14.0 * back), 180.0 if back > 0.0 else 0.0)
 	await get_tree().process_frame
 	for x in [-6.0, -4.2]:
-		_place("drinks_cooler", at + Vector3(x, 0, 8.6), 180.0, 1.0, "box", 70.0)
+		_place("drinks_cooler", at + Vector3(x, 0, 8.6 * back), 180.0 if back > 0.0 else 0.0, 1.0, "box", 70.0)
 		await get_tree().process_frame
 
 func _block(pos: Vector3, size: Vector3, mat: Material, solid: bool) -> void:
