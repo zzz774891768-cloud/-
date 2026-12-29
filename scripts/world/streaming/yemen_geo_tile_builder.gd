@@ -15,9 +15,11 @@ static func build_tile(parent: Node3D, data: Dictionary, tile_id: String, tile_s
 		_build_terrain(root, heights, sample_count, tile_size)
 	else:
 		_build_flat_fallback(root, tile_size)
+	_build_land_areas(root, data.get("land_areas", []), heights, sample_count, tile_size)
 	_build_roads(root, data.get("roads", []), heights, sample_count, tile_size)
 	_build_buildings(root, data.get("buildings", []), heights, sample_count, tile_size)
 	_build_pois(root, data.get("pois", []), heights, sample_count, tile_size)
+	_build_district_centers(root, data.get("district_centers", []), heights, sample_count, tile_size)
 	_build_admin_boundaries(root, data.get("boundaries", []), heights, sample_count, tile_size)
 	_build_geographic_traffic(root, data.get("roads", []), heights, sample_count, tile_size, tile_id)
 	_build_geographic_people(root, data.get("roads", []), data.get("pois", []), heights, sample_count, tile_size, tile_id)
@@ -101,6 +103,61 @@ static func _build_flat_fallback(parent: Node3D, tile_size: float) -> void:
 	collision.shape = shape
 	body.add_child(collision)
 	parent.add_child(body)
+
+static func _build_land_areas(parent: Node3D, areas_value: Variant, heights: PackedFloat32Array, count: int, tile_size: float) -> void:
+	if not areas_value is Array or areas_value.is_empty():
+		return
+	var tool := SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var area_limit := 120 if PerfOptimizer.is_low_end() else 500
+	var built := 0
+	for area_value in areas_value:
+		if built >= area_limit or not area_value is Dictionary:
+			break
+		var area: Dictionary = area_value
+		var raw_points: Variant = area.get("points", [])
+		if not raw_points is Array or raw_points.size() < 3:
+			continue
+		var points := PackedVector2Array()
+		for raw in raw_points:
+			points.append(_point2(raw))
+		var triangles := Geometry2D.triangulate_polygon(points)
+		if triangles.size() < 3:
+			continue
+		tool.set_color(_land_area_color(str(area.get("landuse", ""))))
+		for index in range(0, triangles.size(), 3):
+			var a := points[triangles[index]]
+			var b := points[triangles[index + 1]]
+			var c := points[triangles[index + 2]]
+			tool.add_vertex(Vector3(a.x, _height_at(a.x, a.y, heights, count, tile_size) + 0.07, -a.y))
+			tool.add_vertex(Vector3(b.x, _height_at(b.x, b.y, heights, count, tile_size) + 0.07, -b.y))
+			tool.add_vertex(Vector3(c.x, _height_at(c.x, c.y, heights, count, tile_size) + 0.07, -c.y))
+		built += 1
+	if built == 0:
+		return
+	tool.generate_normals()
+	var mesh := tool.commit()
+	if mesh == null or mesh.get_surface_count() == 0:
+		return
+	var material := StandardMaterial3D.new()
+	material.vertex_color_use_as_albedo = true
+	material.roughness = 1.0
+	material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var instance := MeshInstance3D.new()
+	instance.name = "OSM_Agricultural_And_Natural_Land"
+	instance.mesh = mesh
+	instance.material_override = material
+	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(instance)
+
+static func _land_area_color(landuse: String) -> Color:
+	match landuse:
+		"farmland", "farmyard": return Color(0.36, 0.39, 0.22)
+		"orchard", "vineyard", "plant_nursery": return Color(0.25, 0.39, 0.20)
+		"meadow", "grass": return Color(0.43, 0.46, 0.27)
+		"forest": return Color(0.20, 0.31, 0.18)
+		"scrub": return Color(0.47, 0.43, 0.28)
+	return Color(0.39, 0.40, 0.27)
 
 static func _build_roads(parent: Node3D, roads: Variant, heights: PackedFloat32Array, count: int, tile_size: float) -> void:
 	if not roads is Array or roads.is_empty():
@@ -302,7 +359,7 @@ static func _build_pois(parent: Node3D, pois: Variant, heights: PackedFloat32Arr
 		var poi: Dictionary = poi_value
 		var name := str(poi.get("name", ""))
 		var category := str(poi.get("category", ""))
-		var important := category.contains("place:") or category.contains("amenity:mosque") or category.contains("amenity:school") or category.contains("amenity:hospital") or category.contains("historic:") or category.contains("tourism:")
+		var important := category.contains("place:") or category.contains("amenity:mosque") or category.contains("amenity:school") or category.contains("amenity:hospital") or category.contains("healthcare:") or category.contains("education:") or category.contains("historic:") or category.contains("tourism:") or category.contains("landuse:farmland") or category.contains("landuse:orchard") or category.contains("landuse:vineyard")
 		if not important and name.is_empty():
 			continue
 		var x := float(poi.get("x", 0.0))
@@ -321,15 +378,86 @@ static func _build_pois(parent: Node3D, pois: Variant, heights: PackedFloat32Arr
 		mat.roughness = 0.65
 		marker.material_override = mat
 		parent.add_child(marker)
-		if not name.is_empty() and important:
+		if important:
 			var label := Label3D.new()
-			label.text = name
+			label.text = name if not name.is_empty() else _poi_arabic_name(category)
 			label.font_size = 36
 			label.pixel_size = 0.008
 			label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 			label.position = Vector3(x, elevation + 1.6, -north)
+			label.outline_size = 6
 			parent.add_child(label)
 		built += 1
+
+static func _poi_arabic_name(category: String) -> String:
+	if category.contains("amenity:school") or category.contains("education:"):
+		return "مدرسة / مرفق تعليمي"
+	if category.contains("amenity:hospital") or category.contains("healthcare:"):
+		return "مرفق صحي"
+	if category.contains("amenity:mosque") or category.contains("place_of_worship"):
+		return "مسجد"
+	if category.contains("bus_station") or category.contains("public_transport:"):
+		return "محطة نقل"
+	if category.contains("landuse:farmland") or category.contains("landuse:farmyard"):
+		return "أرض زراعية"
+	if category.contains("landuse:orchard") or category.contains("landuse:vineyard") or category.contains("landuse:plant_nursery"):
+		return "بستان / مزرعة أشجار"
+	if category.contains("shop:") or category.contains("amenity:marketplace"):
+		return "سوق / متجر"
+	if category.contains("place:"):
+		return "تجمع سكاني مسجل"
+	return "معلم مسجل في OpenStreetMap"
+
+static func _build_district_centers(parent: Node3D, centers: Variant, heights: PackedFloat32Array, count: int, tile_size: float) -> void:
+	if not centers is Array or centers.is_empty():
+		return
+	var shown := 0
+	for value in centers:
+		if shown >= 8 or not value is Dictionary:
+			break
+		var center: Dictionary = value
+		var x := float(center.get("x", 0.0))
+		var north := float(center.get("y", 0.0))
+		var elevation := _height_at(x, north, heights, count, tile_size)
+		var sign_root := Node3D.new()
+		sign_root.name = "AdminCenterSign_" + str(center.get("id", shown))
+		sign_root.position = Vector3(x, elevation, -north)
+		parent.add_child(sign_root)
+		var post := MeshInstance3D.new()
+		var post_mesh := CylinderMesh.new()
+		post_mesh.top_radius = 0.07
+		post_mesh.bottom_radius = 0.10
+		post_mesh.height = 3.0
+		post.mesh = post_mesh
+		post.position.y = 1.5
+		var post_material := StandardMaterial3D.new()
+		post_material.albedo_color = Color(0.25, 0.24, 0.21)
+		post.material_override = post_material
+		post.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		sign_root.add_child(post)
+		var board := MeshInstance3D.new()
+		var board_mesh := BoxMesh.new()
+		board_mesh.size = Vector3(3.5, 1.0, 0.16)
+		board.mesh = board_mesh
+		board.position.y = 3.25
+		var board_material := StandardMaterial3D.new()
+		board_material.albedo_color = Color(0.055, 0.17, 0.20)
+		board_material.metallic = 0.12
+		board_material.roughness = 0.72
+		board.material_override = board_material
+		board.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		sign_root.add_child(board)
+		var label := Label3D.new()
+		label.text = "%s\nمديرية %s" % [str(center.get("governorate", "اليمن")), str(center.get("name", ""))]
+		label.font_size = 38
+		label.pixel_size = 0.009
+		label.outline_size = 7
+		label.modulate = Color(1.0, 0.91, 0.62)
+		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		label.position = Vector3(x, elevation + 3.05, -north)
+		label.no_depth_test = true
+		parent.add_child(label)
+		shown += 1
 
 static func _build_admin_boundaries(parent: Node3D, boundaries: Variant, heights: PackedFloat32Array, count: int, tile_size: float) -> void:
 	if not boundaries is Array or boundaries.is_empty():
@@ -370,7 +498,7 @@ static func _build_geographic_traffic(parent: Node3D, roads: Variant, heights: P
 		return
 	var rng := RandomNumberGenerator.new()
 	rng.seed = abs(hash("traffic:" + tile_id))
-	var car_limit := 1 if PerfOptimizer.is_low_end() else 4
+	var car_limit := 2 if PerfOptimizer.is_low_end() else 5
 	var spawned := 0
 	var eligible: Array = []
 	for road_value in roads:
@@ -409,6 +537,7 @@ static func _build_geographic_traffic(parent: Node3D, roads: Variant, heights: P
 			continue
 		car.route = route
 		car.route_is_local = true
+		car.add_to_group("traffic")
 		car.color_index = rng.randi_range(0, 4)
 		var models := ["res://assets/models/vehicles/pickup_truck.glb", "res://assets/models/vehicles/suv.glb", "res://assets/models/vehicles/motorcycle.glb"]
 		car.vehicle_model = models[rng.randi_range(0, models.size() - 1)]
@@ -448,7 +577,7 @@ static func _build_geographic_people(parent: Node3D, roads_value: Variant, pois_
 	var pois: Array = pois_value
 	var rng := RandomNumberGenerator.new()
 	rng.seed = abs(hash("people:" + tile_id))
-	var people_limit := 2 if PerfOptimizer.is_low_end() else 7
+	var people_limit := 3 if PerfOptimizer.is_low_end() else 9
 	var spawned := 0
 	for poi_value in pois:
 		if spawned >= people_limit or not poi_value is Dictionary:
@@ -456,7 +585,8 @@ static func _build_geographic_people(parent: Node3D, roads_value: Variant, pois_
 		var poi: Dictionary = poi_value
 		var category := str(poi.get("category", ""))
 		# لا نولد مشاة داخل المدارس أو المساجد أو المستشفيات؛ هذه مناطق حساسة.
-		var civilian_spot := category.contains("shop:") or category.contains("marketplace") or category.contains("restaurant") or category.contains("fuel") or category.contains("cafe") or category.contains("bus_station")
+		var farm_spot := category.contains("landuse:farmland") or category.contains("landuse:orchard") or category.contains("landuse:farmyard") or category.contains("landuse:plant_nursery") or category.contains("landuse:vineyard")
+		var civilian_spot := farm_spot or category.contains("shop:") or category.contains("marketplace") or category.contains("restaurant") or category.contains("fuel") or category.contains("cafe") or category.contains("bus_station")
 		if not civilian_spot:
 			continue
 		var point := Vector2(float(poi.get("x", 0.0)), float(poi.get("y", 0.0)))
@@ -478,8 +608,11 @@ static func _build_geographic_people(parent: Node3D, roads_value: Variant, pois_
 		var civilian := CIVILIAN_SCRIPT.new() as Civilian
 		if civilian == null:
 			continue
-		var choices := ["vendor", "thobe", "worker", "elder", "abaya"]
-		civilian.type = choices[rng.randi_range(0, choices.size() - 1)]
+		if farm_spot:
+			civilian.type = "farmer"
+		else:
+			var choices := ["vendor", "thobe", "worker", "elder", "abaya"]
+			civilian.type = choices[rng.randi_range(0, choices.size() - 1)]
 		civilian.geographic_mode = true
 		parent.add_child(civilian)
 		civilian.place(a, b, rng.randf())
@@ -490,8 +623,10 @@ static func _poi_color(category: String) -> Color:
 		return Color(0.15, 0.65, 0.39)
 	if category.contains("school"):
 		return Color(0.92, 0.70, 0.18)
-	if category.contains("hospital") or category.contains("clinic"):
+	if category.contains("hospital") or category.contains("clinic") or category.contains("healthcare:"):
 		return Color(0.84, 0.23, 0.22)
+	if category.contains("landuse:farmland") or category.contains("landuse:orchard") or category.contains("landuse:vineyard"):
+		return Color(0.31, 0.55, 0.22)
 	return Color(0.20, 0.62, 0.85)
 
 static func _style_color(style: String, seed_text: String) -> Color:

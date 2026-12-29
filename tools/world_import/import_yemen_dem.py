@@ -35,6 +35,7 @@ def main() -> int:
     parser.add_argument("--output", default="data/world/terrain")
     parser.add_argument("--tile-size", type=float, default=10000.0)
     parser.add_argument("--samples", type=int, default=334, help="عينات ارتفاع لكل ضلع؛ 334 على قطاع 10 كم تعطي قرابة 30 مترًا")
+    parser.add_argument("--bbox", default="", help="قص هندسة حدود ADM2 إلى غرب,جنوب,شرق,شمال WGS84")
     args = parser.parse_args()
     source_path = Path(args.input)
     tiles_path = Path(args.tiles)
@@ -57,6 +58,20 @@ def main() -> int:
             tile_keys.add((math.floor(osm_ix * 1000.0 / args.tile_size), math.floor(osm_iz * 1000.0 / args.tile_size)))
         except ValueError:
             continue
+    clip_local = None
+    if args.bbox:
+        try:
+            bbox_values = tuple(float(value.strip()) for value in args.bbox.split(","))
+            if len(bbox_values) != 4:
+                raise ValueError("expected four values")
+            west, south, east, north = bbox_values
+            if not (-180 <= west < east <= 180 and -90 <= south < north <= 90):
+                raise ValueError("coordinates out of range")
+            to_local_for_clip = Transformer.from_crs("EPSG:4326", LOCAL_CRS, always_xy=True)
+            clip_local = transform_geometry(lambda x, y, z=None: to_local_for_clip.transform(x, y), box(west, south, east, north))
+        except Exception as exc:
+            print(f"Invalid --bbox: {exc}", file=sys.stderr)
+            return 2
     if args.admin_geojson:
         admin_path = Path(args.admin_geojson)
         if not admin_path.is_file():
@@ -72,6 +87,10 @@ def main() -> int:
                 if not geom.is_valid:
                     geom = geom.buffer(0)
                 projected = transform_geometry(lambda x, y, z=None: to_local.transform(x, y), geom)
+                if clip_local is not None:
+                    projected = projected.intersection(clip_local)
+                if projected.is_empty:
+                    continue
                 land_geometries.append(projected)
                 minx, miny, maxx, maxy = projected.bounds
                 ix0 = math.floor(minx / args.tile_size)
@@ -154,11 +173,27 @@ def main() -> int:
             records.append({"tile": key, "width": args.samples, "depth": args.samples, "step_m": round(step, 4), "valid_ratio": round(valid_ratio, 4), "height_min_m": round(float(dst.min()), 1), "height_max_m": round(float(dst.max()), 1), "format": "uint16_decimeter_offset_minus_500m"})
             if index % 100 == 0:
                 print(f"Processed {index}/{len(tile_keys_sorted)} terrain tiles")
+    source_manifest_path = source_path.with_suffix(source_path.suffix + ".manifest.json")
+    source_metadata = {}
+    if source_manifest_path.is_file():
+        try:
+            source_metadata = json.loads(source_manifest_path.read_text(encoding="utf-8"))
+        except Exception as exc:
+            print(f"Warning: DEM source manifest could not be read: {exc}", file=sys.stderr)
+    source_tiles = source_metadata.get("tiles", []) if isinstance(source_metadata, dict) else []
+    source_resolutions: dict[str, int] = {}
+    if isinstance(source_tiles, list):
+        for tile in source_tiles:
+            if isinstance(tile, dict):
+                resolution = str(tile.get("resolution", "unknown"))
+                source_resolutions[resolution] = source_resolutions.get(resolution, 0) + 1
     manifest = {
         "schema_version": 1,
-        "dataset": "Copernicus DEM GLO-30",
-        "license": "Copernicus data license",
-        "source_url": "https://spacedata.copernicus.eu/collections/copernicus-digital-elevation-model",
+        "dataset": str(source_metadata.get("dataset", "Copernicus DEM regional mosaic")),
+        "license": str(source_metadata.get("license", "Copernicus DEM data license; verify source terms")),
+        "source_url": str(source_metadata.get("source_buckets", {}).get("GLO30", "https://spacedata.copernicus.eu/collections/copernicus-digital-elevation-model")),
+        "source_tiles_by_resolution": source_resolutions,
+        "source_missing_tiles": source_metadata.get("missing_tiles", []),
         "projection": "AEQD_Sanaa_15.3694_44.1910_R6371008.8",
         "tile_size_m": args.tile_size,
         "samples_per_side": args.samples,

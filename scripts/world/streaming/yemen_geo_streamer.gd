@@ -7,6 +7,7 @@ signal tile_status_changed(message: String)
 
 const TILE_BUILDER := preload("res://scripts/world/streaming/yemen_geo_tile_builder.gd")
 const PROJECTION := preload("res://scripts/world/streaming/yemen_geo_projection.gd")
+const DISTRICTS := preload("res://scripts/world/district_catalog.gd")
 const DATA_ROOT := "res://data/world"
 const TILE_SIZE_M := 1000.0
 const TERRAIN_TILE_SIZE_M := 10000.0
@@ -125,7 +126,15 @@ func _update_streaming(force: bool) -> void:
 
 func _tile_file_exists(tile: Vector2i) -> bool:
 	var key := PROJECTION.tile_key(tile)
-	return FileAccess.file_exists(DATA_ROOT + "/tiles/" + key + ".json") or FileAccess.file_exists(DATA_ROOT + "/terrain/" + _terrain_key_for_tile(tile) + ".bin") or FileAccess.file_exists(DATA_ROOT + "/boundaries/" + key + ".json")
+	if FileAccess.file_exists(DATA_ROOT + "/tiles/" + key + ".json") or FileAccess.file_exists(DATA_ROOT + "/terrain/" + _terrain_key_for_tile(tile) + ".bin") or FileAccess.file_exists(DATA_ROOT + "/boundaries/" + key + ".json"):
+		return true
+	# يضمن ظهور علامة المركز الإداري حتى إن كانت بلاطة المركز فقيرة ببيانات OSM.
+	var tile_origin := Vector2(float(tile.x) * TILE_SIZE_M, float(tile.y) * TILE_SIZE_M)
+	for district in DISTRICTS.get_all():
+		var center_xy := PROJECTION.lat_lon_to_xy(float(district.get("lat", 0.0)), float(district.get("lon", 0.0)))
+		if center_xy.x >= tile_origin.x and center_xy.x < tile_origin.x + TILE_SIZE_M and center_xy.y >= tile_origin.y and center_xy.y < tile_origin.y + TILE_SIZE_M:
+			return true
+	return false
 
 func _load_one_queued_tile() -> void:
 	if _load_queue.is_empty():
@@ -133,7 +142,7 @@ func _load_one_queued_tile() -> void:
 			_has_reported_initial = true
 			initial_tiles_ready.emit()
 		return
-	var tile := _load_queue.pop_front()
+	var tile: Vector2i = _load_queue.pop_front()
 	if _loaded.has(tile):
 		return
 	var key := PROJECTION.tile_key(tile)
@@ -147,7 +156,8 @@ func _load_one_queued_tile() -> void:
 	_loaded[tile] = tile_node
 	var roads: Array = data.get("roads", [])
 	var buildings: Array = data.get("buildings", [])
-	var feature_count := roads.size() + buildings.size()
+	var land_areas: Array = data.get("land_areas", [])
+	var feature_count := roads.size() + buildings.size() + land_areas.size()
 	_feature_counts[tile] = feature_count
 	_loaded_features += feature_count
 	tile_status_changed.emit("قطاعات محمّلة: %d  |  عناصر طرق ومبانٍ نشطة: %d" % [_loaded.size(), _loaded_features])
@@ -160,7 +170,7 @@ func _load_one_queued_tile() -> void:
 func _read_tile_json(tile: Vector2i) -> Dictionary:
 	var key := PROJECTION.tile_key(tile)
 	var path := DATA_ROOT + "/tiles/" + key + ".json"
-	var result: Dictionary = {"roads": [], "buildings": [], "pois": [], "boundaries": []}
+	var result: Dictionary = {"roads": [], "buildings": [], "land_areas": [], "pois": [], "boundaries": []}
 	if FileAccess.file_exists(path):
 		var file := FileAccess.open(path, FileAccess.READ)
 		if file != null:
@@ -176,6 +186,20 @@ func _read_tile_json(tile: Vector2i) -> Dictionary:
 			var boundary_data: Variant = JSON.parse_string(boundary_file.get_as_text())
 			if boundary_data is Dictionary and int(boundary_data.get("schema_version", 0)) == 1:
 				result["boundaries"] = boundary_data.get("boundaries", [])
+	var tile_min_x := float(tile.x) * TILE_SIZE_M
+	var tile_min_y := float(tile.y) * TILE_SIZE_M
+	var centers: Array[Dictionary] = []
+	for district in DISTRICTS.get_all():
+		var center_xy := PROJECTION.lat_lon_to_xy(float(district.get("lat", 0.0)), float(district.get("lon", 0.0)))
+		if center_xy.x >= tile_min_x and center_xy.x < tile_min_x + TILE_SIZE_M and center_xy.y >= tile_min_y and center_xy.y < tile_min_y + TILE_SIZE_M:
+			centers.append({
+				"id": str(district.get("id", "")),
+				"name": str(district.get("name_ar", "")),
+				"governorate": DISTRICTS.governorate_name(str(district.get("governorate_id", ""))),
+				"x": center_xy.x - tile_min_x,
+				"y": center_xy.y - tile_min_y
+			})
+	result["district_centers"] = centers
 	return result
 
 func _terrain_key_for_tile(tile: Vector2i) -> String:

@@ -10,6 +10,7 @@ func _ready() -> void:
 	_scan("res://tools")
 	_scan("res://data/places")
 	_check_place_catalog()
+	_check_place_registry()
 	_check_sector_coordinates()
 	_check_district_catalog()
 	_check_osm_settlement_index()
@@ -48,6 +49,24 @@ func _check_place_catalog() -> void:
 		if place_id.is_empty() or seen.has(place_id) or str(place.get("name", "")).is_empty():
 			_failed.append("PlaceCatalog: معرّف مكرر أو اسم فارغ: " + place_id)
 		seen[place_id] = true
+
+
+func _check_place_registry() -> void:
+	var registry_script = load("res://data/places/yemen_registry.gd")
+	if registry_script == null:
+		_failed.append("YemenRegistry: تعذر تحميل واجهة التوافق")
+		return
+	var provinces: Array = registry_script.get_all()
+	if provinces.size() != 22:
+		_failed.append("YemenRegistry: expected get_data() for 22 places, got %d" % provinces.size())
+		return
+	var ids: Dictionary = {}
+	for province in provinces:
+		var province_id := str(province.get("id", ""))
+		if province_id.is_empty() or ids.has(province_id):
+			_failed.append("YemenRegistry: empty or duplicate place id: " + province_id)
+			return
+		ids[province_id] = true
 
 func _check_sector_coordinates() -> void:
 	var sector_script = load("res://scripts/world/streaming/world_sector_coordinates.gd")

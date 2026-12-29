@@ -32,14 +32,24 @@ func _ready() -> void:
 		_show_import_notice()
 	else:
 		_ocean_surface.visible = _streamer.has_terrain_data()
-		var old_sanaa_xy := PROJECTION.lat_lon_to_xy(15.355, 44.215)
-		if _streamer.has_sector_data_at_world_xy(old_sanaa_xy):
-			_streamer.teleport_to_world_xy(old_sanaa_xy, 20.0)
-			_status_label.text = "تحميل قطاع صنعاء القديمة والطرق والمباني القريبة…"
-		else:
+		var start_candidates: Array[Dictionary] = [
+			{"lat": 14.798, "lon": 42.955, "name": "مدينة الحديدة"},
+			{"lat": 15.21467, "lon": 43.06974, "name": "بلدة الضحي"},
+			{"lat": 15.041, "lon": 43.183, "name": "باجل"},
+			{"lat": 14.691, "lon": 43.617, "name": "الجبين — ريمة"}
+		]
+		var started := false
+		for candidate in start_candidates:
+			var start_xy := PROJECTION.lat_lon_to_xy(float(candidate["lat"]), float(candidate["lon"]))
+			if _streamer.has_sector_data_at_world_xy(start_xy):
+				_streamer.teleport_to_world_xy(start_xy, 18.0)
+				_status_label.text = "البدء من %s — تُحمّل شبكة الطرق والمباني والقرى المتاحة في المصدر." % str(candidate["name"])
+				started = true
+				break
+		if not started:
 			_ocean_surface.visible = false
 			_add_empty_world_platform()
-			_show_coverage_notice("ملفات العالم موجودة، لكن لا توجد بلاطات جغرافية مستوردة حول صنعاء القديمة. لم أنقلك إلى منطقة بلا أرض حتى لا تسقط الشخصية.")
+			_show_coverage_notice("ملفات العالم موجودة، لكن لا توجد بيانات مستوردة حول الحديدة أو الضحي أو باجل أو الجبين. لم أنقلك إلى منطقة بلا بيانات جغرافية.")
 
 func _process(delta: float) -> void:
 	_update_timer -= delta
@@ -53,7 +63,10 @@ func _process(delta: float) -> void:
 		return
 	var world_xy := _streamer.get_current_world_xy()
 	var ll := PROJECTION.xy_to_lat_lon(world_xy.x, world_xy.y)
-	_coords_label.text = "الإحداثيات: %.5f° N  %.5f° E   |   القطاعات: %d" % [ll.x, ll.y, _streamer.get_loaded_tile_count()]
+	var nearest := DISTRICTS.find_nearest_to_coordinates(ll.x, ll.y)
+	var nearest_name := str(nearest.get("name_ar", "غير محدد"))
+	var governorate_name := DISTRICTS.governorate_name(str(nearest.get("governorate_id", "")))
+	_coords_label.text = "%.4f, %.4f | أقرب مركز مسجل: %s — %s | قطاعات %d" % [ll.x, ll.y, nearest_name, governorate_name, _streamer.get_loaded_tile_count()]
 
 func _build_environment() -> void:
 	var environment := Environment.new()
@@ -171,24 +184,37 @@ func _build_ui() -> void:
 	attribution.offset_bottom = -70.0
 	root.add_child(attribution)
 
+	var quick_scroll := ScrollContainer.new()
+	quick_scroll.anchor_left = 0.0
+	quick_scroll.anchor_right = 1.0
+	quick_scroll.anchor_top = 1.0
+	quick_scroll.anchor_bottom = 1.0
+	quick_scroll.offset_left = 12.0
+	quick_scroll.offset_right = -12.0
+	quick_scroll.offset_top = -64.0
+	quick_scroll.offset_bottom = -12.0
+	quick_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	quick_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	root.add_child(quick_scroll)
 	var quick := HBoxContainer.new()
-	quick.anchor_left = 0.0
-	quick.anchor_top = 1.0
-	quick.anchor_bottom = 1.0
-	quick.offset_left = 12.0
-	quick.offset_top = -64.0
-	quick.offset_bottom = -12.0
 	quick.add_theme_constant_override("separation", 7)
-	root.add_child(quick)
-	var old_sanaa := _button("صنعاء القديمة", UITheme.BLUE)
-	old_sanaa.pressed.connect(func(): _teleport_to_place("YE1301"))
-	quick.add_child(old_sanaa)
+	quick_scroll.add_child(quick)
+	var hodeidah := _button("الحديدة", UITheme.BLUE)
+	hodeidah.custom_minimum_size.x = 112.0
+	hodeidah.pressed.connect(func(): _teleport_to_coordinates(14.798, 42.955, "مدينة الحديدة"))
+	quick.add_child(hodeidah)
+	var ad_dahi := _button("الضحي", UITheme.BLUE)
+	ad_dahi.custom_minimum_size.x = 112.0
+	ad_dahi.pressed.connect(func(): _teleport_to_coordinates(15.21467, 43.06974, "بلدة الضحي"))
+	quick.add_child(ad_dahi)
+	var bajil := _button("باجل", UITheme.BLUE)
+	bajil.custom_minimum_size.x = 112.0
+	bajil.pressed.connect(func(): _teleport_to_coordinates(15.041, 43.183, "باجل"))
+	quick.add_child(bajil)
 	var raymah := _button("الجبين — ريمة", UITheme.BLUE)
+	raymah.custom_minimum_size.x = 130.0
 	raymah.pressed.connect(func(): _teleport_to_place("YE3103"))
 	quick.add_child(raymah)
-	var shibam := _button("شبام حضرموت", UITheme.BLUE)
-	shibam.pressed.connect(func(): _teleport_to_place("YE1908"))
-	quick.add_child(shibam)
 
 	var move_panel := PanelContainer.new()
 	move_panel.anchor_left = 0.0
@@ -311,6 +337,13 @@ func _on_initial_tiles_ready() -> void:
 			_empty_data_panel = null
 
 func _search_location(query: String) -> void:
+	var normalized := query.strip_edges().to_lower()
+	if normalized in ["الحديدة", "مدينة الحديدة", "hodeidah", "hudaydah", "al hudaydah"]:
+		_teleport_to_coordinates(14.798, 42.955, "مدينة الحديدة")
+		return
+	if normalized in ["الضحي", "الضحى", "بلدة الضحي", "ad dahi", "ad-dahi", "al dahi"]:
+		_teleport_to_coordinates(15.21467, 43.06974, "بلدة الضحي")
+		return
 	var district := DISTRICTS.find_by_name(query)
 	if not district.is_empty():
 		_teleport_to_coordinates(float(district.get("lat", 15.3694)), float(district.get("lon", 44.1910)), str(district.get("name_ar", query)))
@@ -324,7 +357,7 @@ func _search_location(query: String) -> void:
 		_teleport_to_coordinates(float(governorate.get("lat", 15.3694)), float(governorate.get("lon", 44.1910)), str(governorate.get("name_ar", query)))
 		return
 	if _status_label != null:
-		_status_label.text = "لم أجد الاسم في فهرس المحافظات والمديريات. جرّب الاسم الرسمي المسجل."
+		_status_label.text = "لم أجد الاسم في سجل المديريات أو أسماء المستوطنات المستوردة من OSM. جرّب اسمًا آخر أو تهجئة عربية/إنجليزية."
 
 func _teleport_to_place(district_id: String) -> void:
 	var district := DISTRICTS.find_by_id(district_id)
@@ -340,4 +373,4 @@ func _teleport_to_coordinates(lat: float, lon: float, display_name: String) -> v
 		return
 	_streamer.teleport_to_world_xy(xy, 8.0)
 	if _status_label != null:
-		_status_label.text = "الوجهة: %s — جارٍ تحميل القطاعات المحيطة. نقطة المديرّية مرجعية وليست موقع منزل أو شارع." % display_name
+		_status_label.text = "الوجهة: %s — جارٍ تحميل القطاعات والطرق المسجلة. علامة المركز الإداري مرجعية وليست حدودًا رسمية أو عنوان منزل." % display_name

@@ -4,6 +4,29 @@ extends RefCounted
 
 const DATA_PATH := "res://data/geo/yemen_districts.json"
 const GOVERNORATES_PATH := "res://data/geo/yemen_governorates.json"
+const SEARCH_ALIASES := {
+	"YE1809": ["الضحي", "الضحى", "مديرية الضحي", "مديرية الضحى", "ad dahi", "ad-dahi", "al dahi"],
+	"YE1810": ["باجل", "مديرية باجل", "bajil"],
+	"YE1823": ["الحالي", "مديرية الحالي"],
+	"YE1821": ["الحوك", "مديرية الحوك"],
+	"YE1822": ["الميناء", "مديرية الميناء"],
+	"YE3103": ["الجبين", "الجبين ريمة", "al jabin", "al-jabin"],
+	"YE3101": ["بلاد الطعام", "bilad at taam"],
+	"YE3102": ["السلفية", "as salafiyah"],
+	"YE3104": ["مزهر", "mazhar"],
+	"YE3105": ["كسمة", "كسمه", "kusmah"],
+	"YE3106": ["الجعفرية", "الجعفريه", "al jafariyah"]
+}
+const GOVERNORATE_NAMES := {
+	"YE11": "إب", "YE12": "أبين", "YE13": "أمانة العاصمة",
+	"YE14": "البيضاء", "YE15": "تعز", "YE16": "الجوف",
+	"YE17": "حجة", "YE18": "الحديدة", "YE19": "حضرموت",
+	"YE20": "ذمار", "YE21": "شبوة", "YE22": "صعدة",
+	"YE23": "صنعاء", "YE24": "عدن", "YE25": "لحج",
+	"YE26": "مأرب", "YE27": "المحويت", "YE28": "المهرة",
+	"YE29": "عمران", "YE30": "الضالع", "YE31": "ريمة",
+	"YE32": "سقطرى"
+}
 static var _cached: Array[Dictionary] = []
 static var _loaded := false
 static var _governorates: Array[Dictionary] = []
@@ -42,14 +65,44 @@ static func get_all() -> Array[Dictionary]:
 		push_warning("عدد المديريات المحمّلة يختلف عن العدد المسجل في الملف.")
 	return _cached
 
+static func _normalize_name(value: String) -> String:
+	var normalized := value.strip_edges().to_lower()
+	for pair in [["أ", "ا"], ["إ", "ا"], ["آ", "ا"], ["ى", "ي"], ["ة", "ه"], ["ـ", ""]]:
+		normalized = normalized.replace(str(pair[0]), str(pair[1]))
+	while normalized.contains("  "):
+		normalized = normalized.replace("  ", " ")
+	return normalized
+
 static func find_by_name(query: String) -> Dictionary:
-	var needle := query.strip_edges()
+	var needle := _normalize_name(query)
 	if needle.is_empty():
 		return {}
+
 	for item in get_all():
-		if str(item.get("name_ar", "")).contains(needle):
-			return item
+		var district_id := str(item.get("id", ""))
+		var names := [str(item.get("name_ar", "")), str(item.get("name_en", ""))]
+		for alias in SEARCH_ALIASES.get(district_id, []):
+			names.append(str(alias))
+		for candidate in names:
+			var normalized_candidate := _normalize_name(candidate)
+			if normalized_candidate == needle or (needle.length() >= 4 and normalized_candidate.contains(needle)):
+				return item
 	return {}
+
+static func find_nearest_to_coordinates(latitude: float, longitude: float) -> Dictionary:
+	var best: Dictionary = {}
+	var best_distance := 1.0e30
+	var lat_scale := cos(deg_to_rad(latitude))
+	for item in get_all():
+		var district_lat := float(item.get("lat", 0.0))
+		var district_lon := float(item.get("lon", 0.0))
+		var dx := (district_lon - longitude) * lat_scale
+		var dy := district_lat - latitude
+		var distance := dx * dx + dy * dy
+		if distance < best_distance:
+			best_distance = distance
+			best = item
+	return best.duplicate(true)
 
 
 static func get_governorates() -> Array[Dictionary]:
@@ -101,14 +154,4 @@ static func map_position(item: Dictionary) -> Vector2:
 	return Vector2((lon - 48.1) * 107.0, (15.3 - lat) * 111.0)
 
 static func governorate_name(code: String) -> String:
-	const NAMES := {
-		"YE11": "إب", "YE12": "أبين", "YE13": "أمانة العاصمة",
-		"YE14": "البيضاء", "YE15": "تعز", "YE16": "الجوف",
-		"YE17": "حجة", "YE18": "الحديدة", "YE19": "حضرموت",
-		"YE20": "ذمار", "YE21": "شبوة", "YE22": "صعدة",
-		"YE23": "صنعاء", "YE24": "عدن", "YE25": "لحج",
-		"YE26": "مأرب", "YE27": "المحويت", "YE28": "المهرة",
-		"YE29": "عمران", "YE30": "الضالع", "YE31": "ريمة",
-		"YE32": "سقطرى"
-	}
-	return str(NAMES.get(code, "محافظة غير محددة"))
+	return str(GOVERNORATE_NAMES.get(code, "محافظة غير محددة"))

@@ -1,4 +1,4 @@
-# مراجع جغرافية وبصرية — لعبة الراشدي 8.0.32
+# مراجع جغرافية وبصرية — لعبة الراشدي 8.0.33
 
 هذه المراجع استُخدمت للتحقق الأولي من أسماء الأماكن ومراكزها وسمات العمارة والطبيعة. الصور ومقاطع الفيديو ليست ملفات مضمّنة في اللعبة؛ لا يجوز استخراجها وإعادة توزيعها دون إذن أصحاب الحقوق.
 
@@ -65,3 +65,13 @@
 - [Copernicus DEM GLO-30](https://spacedata.copernicus.eu/collections/copernicus-digital-elevation-model): نموذج سطح رقمي بخلية اسمية 30م، وليس نموذج أرض عارية ولا مسحًا لكل منزل.
 - أداة DEM في هذا الإصدار تنتج قطاعات 10×10 كم بدقة 334 عينة/ضلع، وترميز uint16 بدقة 0.1م مع إزاحة -500م؛ لا تُعتبر بلاطات البيانات مثبتة حتى تُنزّل وتُعالج بنجاح.
 - مراجع YouTube المصححة: شبام حضرموت https://www.youtube.com/watch?v=CQjUBfYgeN4 ، صنعاء القديمة https://www.youtube.com/watch?v=3dYq39myLss ، ريمة https://www.youtube.com/watch?v=VGZX81Eg-CI ، قرى المحويت وحجة https://www.youtube.com/watch?v=P_ALETFPpzI .
+
+
+## مصادر البيانات المفعّلة في مسار بناء 8.0.33
+
+- [Geofabrik — Yemen OSM PBF](https://download.geofabrik.de/asia/yemen.html): يجلبه GitHub Actions عند كل بناء. بيانات الطرق والمباني ونقاط الأماكن تخضع لـOpenStreetMap ODbL 1.0، والتغطية تختلف بين المدن والريف.
+- [geoBoundaries — Yemen ADM2 API](https://www.geoboundaries.org/api/current/gbOpen/YEM/ADM2/): يستورد ملف حدود ADM2 بصيغة GeoJSON ويقصّه إلى نطاق الحديدة وريمة. سجل الطبقة يذكر مصدر CSO/OCHA وسنة الحدود 2021 وترخيص CC BY 3.0 IGO.
+- [Open Admin Data — Yemen Administrative Divisions](https://github.com/open-admin-data/yemen-administrative-divisions): 335 نقطة مركز مديرية و22 محافظة بترخيص CC-BY-4.0؛ النقطة لا تعني أنها مركز المدينة الفعلي أو أنها تحدد حدود المديرية.
+- [Mapcarta — Ad Dahi locality](https://mapcarta.com/): مرجع اسم/موقع البلدة المستند إلى OSM وGeoNames، ويجب عدم خلطه بنقطة مركز مديرية الضحى الإدارية.
+
+النطاق المختار يغطي نقاط المراكز الـ26 في الحديدة والـ6 في ريمة وفق سجل Open Admin Data. مستطيل القص ليس حدًا إداريًا رسميًا، بل نطاق استخراج أوسع بهامش لتضمين الطرق والقرى المحيطة. بيانات Copernicus DEM GLO-30 العامة تجلب أثناء بناء APK، مع GLO-90 كبديل للبلاطات غير المتاحة؛ وهي DSM وليست صورة أقمار صناعية ضوئية. صور الأقمار الصناعية التي شوهدت خلال المراجعة لم تُنسخ إلى أصول اللعبة لعدم وجود ترخيص إعادة توزيع مثبت.

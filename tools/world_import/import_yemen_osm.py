@@ -13,8 +13,9 @@ from typing import Any
 
 import osmium as osm
 from pyproj import CRS, Transformer
-from shapely.geometry import LineString, Polygon, box
+from shapely.geometry import LineString, Point, Polygon, box
 from shapely.geometry.base import BaseGeometry
+from shapely.ops import transform as shapely_transform
 
 ORIGIN_LAT = 15.3694
 ORIGIN_LON = 44.1910
@@ -32,7 +33,8 @@ HIGHWAY_WIDTHS = {
     "path": 1.7, "footway": 1.6, "pedestrian": 2.2, "steps": 1.4,
     "cycleway": 2.0, "bridleway": 1.8,
 }
-POI_KEYS = ("place", "amenity", "shop", "tourism", "historic", "leisure", "natural", "man_made", "public_transport")
+POI_KEYS = ("place", "amenity", "shop", "tourism", "historic", "leisure", "natural", "man_made", "public_transport", "landuse", "office", "craft", "industrial", "healthcare", "education", "emergency", "railway", "aeroway", "waterway", "power")
+DEFAULT_TARGET_BBOX = (42.20, 13.40, 44.25, 16.10)  # غرب/جنوب/شرق/شمال؛ يشمل مراكز الحديدة وريمة مع هامش
 
 
 def region_style(lat: float, lon: float) -> str:
@@ -124,11 +126,13 @@ def _polygon_parts(geom: BaseGeometry) -> list[Polygon]:
 class TileStore:
     """مخزن وسيط على SQLite لتجنب الاحتفاظ بكل مباني وطرق اليمن في RAM."""
 
-    def __init__(self, output: Path, tile_size: float):
+    def __init__(self, output: Path, tile_size: float, clip_geometry: BaseGeometry | None = None, region_bbox: tuple[float, float, float, float] | None = None):
         self.output = output
         self.output.mkdir(parents=True, exist_ok=True)
         self.tile_size = tile_size
-        self.counts = {"roads": 0, "buildings": 0, "pois": 0, "settlements": 0, "discarded": 0}
+        self.clip_geometry = clip_geometry
+        self.region_bbox = region_bbox
+        self.counts = {"roads": 0, "buildings": 0, "land_areas": 0, "pois": 0, "settlements": 0, "discarded": 0}
         self.settlements: dict[str, dict[str, Any]] = {}
         self.db_path = output / "_osm_import_staging.sqlite"
         # يبدأ الاستيراد من الصفر ولا يضم بقايا تشغيل انقطع سابقًا.
@@ -173,7 +177,13 @@ class TileStore:
                 yield ix, iz
 
     def add_geometry(self, kind: str, osm_id: str, geom: BaseGeometry, props: dict[str, Any]) -> None:
-        if geom.is_empty or not geom.is_valid:
+        if self.clip_geometry is not None:
+            try:
+                geom = geom.intersection(self.clip_geometry)
+            except Exception:
+                self.counts["discarded"] += 1
+                return
+        if geom.is_empty:
             self.counts["discarded"] += 1
             return
         for ix, iz in self._tile_range(*geom.bounds):
@@ -198,6 +208,8 @@ class TileStore:
 
     def add_poi(self, lon: float, lat: float, props: dict[str, Any]) -> None:
         x, y = PROJECT.transform(lon, lat)
+        if self.clip_geometry is not None and not self.clip_geometry.covers(Point(x, y)):
+            return
         ix, iz = math.floor(x / self.tile_size), math.floor(y / self.tile_size)
         item = dict(props)
         item.update({"x": round(x - ix * self.tile_size, 1), "y": round(y - iz * self.tile_size, 1)})
@@ -229,7 +241,7 @@ class TileStore:
             "SELECT tile_x, tile_z, kind, payload FROM features ORDER BY tile_x, tile_z, kind"
         )
         current_key: tuple[int, int] | None = None
-        payload: dict[str, list[dict[str, Any]]] = {"roads": [], "buildings": [], "pois": []}
+        payload: dict[str, list[dict[str, Any]]] = {"roads": [], "buildings": [], "land_areas": [], "pois": []}
 
         def flush_tile(key: tuple[int, int], tile_payload: dict[str, list[dict[str, Any]]]) -> None:
             data = {
@@ -241,6 +253,7 @@ class TileStore:
                 "source": "OpenStreetMap contributors; Geofabrik public Yemen extract",
                 "roads": tile_payload["roads"],
                 "buildings": tile_payload["buildings"],
+                "land_areas": tile_payload["land_areas"],
                 "pois": tile_payload["pois"],
             }
             path = tiles_dir / f"{key[0]}_{key[1]}.json"
@@ -253,7 +266,7 @@ class TileStore:
                     flush_tile(current_key, payload)
                     index_file.write(f"{current_key[0]}_{current_key[1]}\n")
                     tile_count += 1
-                    payload = {"roads": [], "buildings": [], "pois": []}
+                    payload = {"roads": [], "buildings": [], "land_areas": [], "pois": []}
                 current_key = key
                 payload[str(kind)].append(json.loads(raw_payload))
             if current_key is not None:
@@ -286,6 +299,7 @@ class TileStore:
             "tile_index_file": "tile_index.txt",
             "feature_counts": self.counts,
             "sources": [{"name": "OpenStreetMap contributors", "url": "https://www.openstreetmap.org/copyright", "license": "ODbL-1.0", "attribution": "© OpenStreetMap contributors"}],
+            "region_bbox_wgs84": list(self.region_bbox) if self.region_bbox else None,
             "limitations": [
                 "Coverage depends on volunteer mapping and is incomplete in some rural areas.",
                 "Building heights are estimated when OSM has no height or levels tag.",
@@ -329,6 +343,22 @@ class YemenHandler(osm.SimpleHandler):
                     "bridge": tags.get("bridge", "no") != "no",
                     "tunnel": tags.get("tunnel", "no") != "no",
                     "oneway": tags.get("oneway", "no"),
+                })
+            except Exception:
+                self.store.counts["discarded"] += 1
+        landuse = tags.get("landuse", "")
+        land_area_types = {"farmland", "orchard", "vineyard", "farmyard", "plant_nursery", "meadow", "grass", "forest", "scrub"}
+        if landuse in land_area_types and len(coords) >= 4 and coords[0] == coords[-1]:
+            try:
+                area_polygon = Polygon(coords)
+                if not area_polygon.is_valid:
+                    area_polygon = area_polygon.buffer(0)
+                self.store.add_geometry("land_areas", osm_id, area_polygon, {
+                    "landuse": landuse,
+                    "name": tags.get("name:ar", tags.get("name", "")),
+                    "crop": tags.get("crop", ""),
+                    "irrigation": tags.get("irrigation", ""),
+                    "style": region_style(way.nodes[0].location.lat, way.nodes[0].location.lon)
                 })
             except Exception:
                 self.store.counts["discarded"] += 1
@@ -382,6 +412,7 @@ def main() -> int:
     parser.add_argument("--input", required=True, help="ملف PBF من Geofabrik")
     parser.add_argument("--output", default="data/world")
     parser.add_argument("--tile-size", type=float, default=1000.0)
+    parser.add_argument("--bbox", default=",".join(str(v) for v in DEFAULT_TARGET_BBOX), help="نطاق غرب,جنوب,شرق,شمال بدرجات WGS84؛ الافتراضي يغطي الحديدة وريمة")
     args = parser.parse_args()
     source = Path(args.input)
     if not source.is_file():
@@ -390,8 +421,20 @@ def main() -> int:
     if abs(args.tile_size - 1000.0) > 0.001:
         print("tile-size must be 1000 metres to match the in-game streaming grid", file=sys.stderr)
         return 2
+    try:
+        bbox_values = tuple(float(part.strip()) for part in args.bbox.split(","))
+        if len(bbox_values) != 4:
+            raise ValueError("expected four values")
+        min_lon, min_lat, max_lon, max_lat = bbox_values
+        if not (-180.0 <= min_lon < max_lon <= 180.0 and -90.0 <= min_lat < max_lat <= 90.0):
+            raise ValueError("coordinates out of range")
+        bbox_wgs84 = box(min_lon, min_lat, max_lon, max_lat)
+        clip_geometry = shapely_transform(lambda x, y, z=None: PROJECT.transform(x, y), bbox_wgs84)
+    except Exception as exc:
+        print(f"Invalid --bbox (west,south,east,north): {exc}", file=sys.stderr)
+        return 2
     output = Path(args.output)
-    store = TileStore(output, args.tile_size)
+    store = TileStore(output, args.tile_size, clip_geometry, bbox_values)
     handler = YemenHandler(store)
     print(f"Importing {source} …")
     handler.apply_file(str(source), locations=True, idx="flex_mem")

@@ -10,7 +10,7 @@ from typing import Any
 
 from pyproj import CRS, Transformer
 from shapely.geometry import shape, box, Polygon, MultiPolygon, GeometryCollection, LineString, MultiLineString
-from shapely.ops import transform
+from shapely.ops import transform, transform as shapely_transform
 
 ORIGIN_LAT = 15.3694
 ORIGIN_LON = 44.1910
@@ -50,8 +50,10 @@ def main() -> int:
     parser.add_argument("--input", required=True, help="ملف GeoJSON لحدود المديريات (يفضّل OCHA COD-AB ADM2)")
     parser.add_argument("--output", default="data/world/boundaries")
     parser.add_argument("--tile-size", type=float, default=1000.0)
-    parser.add_argument("--source-label", default="OCHA Yemen COD-AB ADM2")
-    parser.add_argument("--source-url", default="https://data.humdata.org/dataset/cod-ab-yem")
+    parser.add_argument("--source-label", default="")
+    parser.add_argument("--source-url", default="")
+    parser.add_argument("--license", default="")
+    parser.add_argument("--bbox", default="42.20,13.40,44.25,16.10", help="غرب,جنوب,شرق,شمال بدرجات WGS84؛ يطابق نطاق الحديدة وريمة")
     args = parser.parse_args()
     source = Path(args.input)
     if not source.is_file():
@@ -63,11 +65,29 @@ def main() -> int:
     try:
         document = json.loads(source.read_text(encoding="utf-8"))
         features = document.get("features", [])
+        source_manifest_path = source.with_suffix(source.suffix + ".manifest.json")
+        source_metadata = json.loads(source_manifest_path.read_text(encoding="utf-8")) if source_manifest_path.is_file() else {}
+        source_label = args.source_label or str(source_metadata.get("dataset", "Yemen ADM2 GeoJSON source"))
+        source_url = args.source_url or str(source_metadata.get("download_url", source_metadata.get("api_url", "")))
+        source_license = args.license or str(source_metadata.get("license", "Not supplied by source metadata; verify before redistribution"))
     except Exception as exc:
-        print(f"Invalid GeoJSON: {exc}", file=sys.stderr)
+        print(f"Invalid GeoJSON or source manifest: {exc}", file=sys.stderr)
         return 2
     if not isinstance(features, list) or not features:
         print("GeoJSON has no features", file=sys.stderr)
+        return 2
+
+    try:
+        bbox_values = tuple(float(part.strip()) for part in args.bbox.split(","))
+        if len(bbox_values) != 4:
+            raise ValueError("expected four values")
+        min_lon, min_lat, max_lon, max_lat = bbox_values
+        if not (-180.0 <= min_lon < max_lon <= 180.0 and -90.0 <= min_lat < max_lat <= 90.0):
+            raise ValueError("coordinates out of range")
+        clip_wgs84 = box(min_lon, min_lat, max_lon, max_lat)
+        clip_projected = shapely_transform(lambda x, y, z=None: PROJECT.transform(x, y), clip_wgs84)
+    except Exception as exc:
+        print(f"Invalid --bbox (west,south,east,north): {exc}", file=sys.stderr)
         return 2
 
     output = Path(args.output)
@@ -90,12 +110,13 @@ def main() -> int:
             if not geom.is_valid:
                 geom = geom.buffer(0)
             projected = transform(lambda x, y, z=None: PROJECT.transform(x, y), geom)
+            projected = projected.intersection(clip_projected)
             if projected.is_empty:
                 dropped += 1
                 continue
-            admin_id = pick(props, ("ADM2_PCODE", "admin2Pcode", "district_id", "id", "P_CODE", "code"), str(feature.get("id", accepted)))
+            admin_id = pick(props, ("ADM2_PCODE", "admin2Pcode", "district_id", "shapeID", "id", "P_CODE", "code"), str(feature.get("id", accepted)))
             governorate = pick(props, ("ADM1_AR", "ADM1_EN", "admin1Name", "governorate", "ADM1_PCODE"), "")
-            district = pick(props, ("ADM2_AR", "ADM2_EN", "admin2Name", "district", "NAME_2", "name"), "")
+            district = pick(props, ("ADM2_AR", "ADM2_EN", "admin2Name", "district", "NAME_2", "shapeName", "name"), "")
             border = projected.boundary
             minx, miny, maxx, maxy = border.bounds
             ix0 = math.floor(minx / args.tile_size)
@@ -126,8 +147,12 @@ def main() -> int:
     manifest = {
         "schema_version": 1,
         "dataset": "Yemen administrative district boundaries",
-        "source_label": args.source_label,
-        "source_url": args.source_url,
+        "source_label": source_label,
+        "source_url": source_url,
+        "license": source_license,
+        "boundary_year": source_metadata.get("boundary_year"),
+        "boundary_source": source_metadata.get("boundary_source"),
+        "region_bbox_wgs84": list(bbox_values),
         "projection": "AEQD_Sanaa_15.3694_44.1910_R6371008.8",
         "tile_size_m": args.tile_size,
         "input_features": len(features),

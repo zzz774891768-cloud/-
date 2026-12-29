@@ -36,7 +36,7 @@ def _check_local_points(items: list, label: str, errors: list[str], minimum: int
 
 def validate(root: Path) -> tuple[list[str], dict[str, int]]:
     errors: list[str] = []
-    counts = {"osm_tiles": 0, "roads": 0, "buildings": 0, "pois": 0, "settlements": 0, "boundary_tiles": 0, "dem_tiles": 0}
+    counts = {"osm_tiles": 0, "roads": 0, "buildings": 0, "land_areas": 0, "pois": 0, "settlements": 0, "boundary_tiles": 0, "dem_tiles": 0}
     manifest_path = root / "world_manifest.json"
     if not manifest_path.is_file():
         return [f"Missing OSM manifest: {manifest_path}"], counts
@@ -63,7 +63,7 @@ def validate(root: Path) -> tuple[list[str], dict[str, int]]:
                 if int(data.get("schema_version", 0)) != 1:
                     errors.append(f"Unsupported OSM tile schema: {key}")
                     continue
-                for feature_key, minimum in (("roads", 2), ("buildings", 3)):
+                for feature_key, minimum in (("roads", 2), ("buildings", 3), ("land_areas", 3)):
                     values = data.get(feature_key, [])
                     if not isinstance(values, list):
                         errors.append(f"{key}.{feature_key} is not an array")

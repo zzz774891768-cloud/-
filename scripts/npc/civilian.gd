@@ -3,17 +3,18 @@ extends Node3D
 
 ## أحد الأهالي: مجسم بشري متحرك بألوان ملابس وبشرة مختلفة، بدون جسم فيزيائي.
 
-const TYPES := ["thobe", "elder", "abaya", "worker", "vendor", "police", "casual"]
+const TYPES := ["thobe", "elder", "abaya", "worker", "vendor", "farmer", "police", "casual"]
 const NAMES := {
 	"thobe": "رجل من أهل البلدة", "elder": "شيخ كبير", "abaya": "امرأة", "worker": "عامل",
-	"vendor": "بائع", "police": "شرطي", "casual": "شاب",
+	"vendor": "بائع", "farmer": "مزارع", "police": "شرطي", "casual": "شاب",
 }
 const LINES := {
 	"thobe": ["حيّاك الله يا بطل!", "الجو اليوم ممتاز للتجوال.", "زُر مدينة الواحة غرباً، فيها نخيل.", "انتبه من السيارات في الشارع."],
 	"elder": ["يا ولدي، لا تسرع في القيادة.", "أيام زمان كانت هذه كلها صحراء.", "الله يحفظك."],
 	"abaya": ["السلام عليكم.", "مدينة الشمال كبرت كثيراً.", "لو سمحت، انتبه للمارة."],
 	"worker": ["الشغل كثير في المدينة الصناعية.", "تحتاج بيت؟ كلّم عمال البناء.", "المدن تكبر كلما طوّرتها."],
-	"vendor": ["تفضل، فواكه طازجة!", "الرزق على الله.", "مدينة الشمال سوقها عامر."],
+	"vendor": ["تفضل، فواكه طازجة!", "الرزق على الله.", "السوق قريب من هنا."],
+	"farmer": ["هذا الموسم نزرع الذرة والدخن.", "الماء من الوادي، والأرض تحتاج عناية.", "أهلاً بك في ريف تهامة."],
 	"police": ["اضغط على الرادار لتفتح الخريطة.", "حافظ على النظام.", "المدن فيها حراس، لا تخف."],
 	"casual": ["تعال نلعب كورة!", "سيارتك سريعة!", "صعدت سطح المبنى؟ المنظر رهيب!"],
 }
@@ -45,7 +46,7 @@ var geographic_mode: bool = false
 const MODEL_DIR := "res://assets/models/people/"
 const LOOKS := {
 	"thobe": ["casual", "business_man"], "elder": ["farmer"], "abaya": ["woman", "woman_b", "woman_c"],
-	"worker": ["worker_man"], "vendor": ["farmer", "man_b"], "police": ["business_man"],
+	"worker": ["worker_man"], "vendor": ["farmer", "man_b"], "farmer": ["farmer"], "police": ["business_man"],
 	"casual": ["man", "man_b", "punk", "casual", "woman_b"],
 }
 # أسماء خامات الملابس في كل مجسم: [العلوي، السفلي]

@@ -14,7 +14,7 @@ static func lat_lon_to_xy(latitude_deg: float, longitude_deg: float) -> Vector2:
 	var delta_lon := wrapf(lon - lon0, -PI, PI)
 	var cos_c := sin(lat0) * sin(lat) + cos(lat0) * cos(lat) * cos(delta_lon)
 	var c := acos(clampf(cos_c, -1.0, 1.0))
-	var scale := 1.0 if absf(c) < 0.000001 else c / maxf(sinf(c), 0.000001)
+	var scale := 1.0 if absf(c) < 0.000001 else c / maxf(sin(c), 0.000001)
 	var east := EARTH_RADIUS_M * scale * cos(lat) * sin(delta_lon)
 	var north := EARTH_RADIUS_M * scale * (cos(lat0) * sin(lat) - sin(lat0) * cos(lat) * cos(delta_lon))
 	return Vector2(east, north)
