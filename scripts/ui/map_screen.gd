@@ -1,10 +1,11 @@
 class_name MapScreen
 extends CanvasLayer
-## خريطة اليمن الكبرى داخل اللعبة (4×4 كم):
+## خريطة القطاع المحلي داخل اللعبة (4.4×4.4 كم) مع فهرس مرجعي للمحافظات:
 ## اضغط على الرادار لفتحها، المس لتحديد وجهة، اسحب للتحريك، قرّب بإصبعين، واطّلع على عادات كل مدينة وقرية.
 
 const WORLD := 2200.0
 const TAP_SLOP := 16.0
+const ProvinceCatalog := preload("res://scripts/world/place_catalog.gd")
 
 var player: PlayerController
 var has_waypoint := false
@@ -65,7 +66,7 @@ func _ready() -> void:
 	var iv := VBoxContainer.new()
 	iv.add_theme_constant_override("separation", 4)
 	_info_panel.add_child(iv)
-	_info_title = UITheme.make_label("خريطة اليمن الكبرى (4×4 كم)", 18, UITheme.GOLD)
+	_info_title = UITheme.make_label("خريطة القطاع الحالي (4.4×4.4 كم)", 18, UITheme.GOLD)
 	iv.add_child(_info_title)
 	_info_body = UITheme.make_label("اضغط على أي مدينة أو قرية من القائمة لمعرفة عاداتها وتحديد وجهة السفر.", 14, UITheme.TEXT_MAIN)
 	_info_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -117,6 +118,29 @@ func _ready() -> void:
 		var vname := str(v["name"])
 		var vdesc := "%s — %s" % [str(v.get("region", "")), str(v.get("custom", ""))]
 		_button(side, vname, Color(0.18, 0.42, 0.28), func(): _focus_place(vname, vdesc, vpos))
+
+	side.add_child(UITheme.make_label("فهرس المحافظات اليمنية (مرجعي)", 15, UITheme.GOLD, HORIZONTAL_ALIGNMENT_CENTER))
+	side.add_child(UITheme.make_label("الأسماء والسمات لا تعني أن المحافظة محمّلة كمنطقة لعب بعد.", 12, UITheme.TEXT_MUTED))
+	for province in ProvinceCatalog.get_all_provinces():
+		_add_province_button(side, province)
+
+func _add_province_button(parent: Node, province: Dictionary) -> void:
+	var item := province.duplicate(true)
+	_button(parent, str(item.get("name", "محافظة")), Color(0.25, 0.31, 0.40), Callable(self, "_show_province").bind(item))
+
+func _show_province(province: Dictionary) -> void:
+	var settlements: Array = province.get("settlements", [])
+	var settlement_names := PackedStringArray()
+	for settlement in settlements:
+		settlement_names.append(str(settlement))
+	var lat_value = province.get("lat", null)
+	var lon_value = province.get("lon", null)
+	var coordinate_note := "إحداثية المركز غير مثبتة في هذا الفهرس."
+	if lat_value != null and lon_value != null:
+		coordinate_note = "إحداثية مرجعية: %.5f, %.5f" % [float(lat_value), float(lon_value)]
+	_info_title.text = str(province.get("name", "المحافظة")) + " — بيانات مرجعية"
+	_info_body.text = "المركز: %s\nالتضاريس: %s\nالطراز: %s\nالبلدات المسجلة: %s\n%s\nهذه البيانات لا تنقل اللاعب ولا تنشئ قطاعًا جغرافيًا بعد." % [str(province.get("capital", "غير محدد")), str(province.get("terrain", "غير محدد")), str(province.get("architecture", "غير محدد")), "، ".join(settlement_names), coordinate_note]
+	_canvas.queue_redraw()
 
 func _focus_place(title: String, body: String, target: Vector3) -> void:
 	set_waypoint(target)

@@ -308,7 +308,7 @@ func _build_backdrop_scaled() -> void:
 func _build_cities() -> void:
 	var specs := []
 	for yc in YemenWorld.CITIES:
-		specs.append([str(yc["id"]), str(yc["name"]), yc["pos"], yc["tint"]])
+		specs.append([str(yc["id"]), str(yc["name"]), yc["pos"], yc["tint"], str(yc.get("architecture", "central_stone"))])
 	for city_index in range(specs.size()):
 		var spec: Array = specs[city_index]
 		var city := City.new()
@@ -316,6 +316,7 @@ func _build_cities() -> void:
 		city.city_name = spec[1]
 		city.position = spec[2]
 		city.tint = spec[3]
+		city.architecture_style = str(spec[4]) if spec.size() > 4 else "central_stone"
 		add_child(city)
 		await get_tree().process_frame
 		var car := VehicleController.new()

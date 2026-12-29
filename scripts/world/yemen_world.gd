@@ -1,17 +1,17 @@
 class_name YemenWorld
 extends RefCounted
-## عالم اليمن الكبرى: أبعاد حقيقية 500×500 كم (WORLD_HALF_KM = 250.0 كم)
-## بنظام إحداثيات مزدوج (world_km للخريطة والمسافات الحقيقية بالكيلومتر، وpos داخل القطاع المحلي 4.4×4.4 كم)
-## لتفادي اهتزاز الكاميرا وتكسّر الفيزياء في بناء Godot 4.3 (32-bit float) على أجهزة أندرويد.
+## فهرس أطلس اسمي مع قطاع لعب محلي 4.4×4.4 كم. الإحداثيات الاسمية لا تعني أن كامل المساحة محمّلة وقابلة للقيادة.
+## إحداثيات القطاعات العامة الجديدة موجودة في WorldSectorCoordinates؛ لم تُرحّل Snapshot LAN إليها بعد.
 
 const WORLD_SIZE_KM := 500.0
 const WORLD_HALF_KM := 250.0
 const SECTOR_HALF_M := 2200.0
 
-## 12 مدينة يمنية كبرى (صنعاء هي المركز عند 0,0)
+## المدن المبنية حاليًا داخل القطاع المحلي. بقية مراكز المحافظات في data/places ولا تُنشأ كقطاعات لعب بعد.
 const CITIES := [
 	{
 		"id": "north",
+		"architecture": "central_stone",
 		"name": "عمران",
 		"region": "المرتفعات الشمالية",
 		"world_km": Vector2(0.0, -48.0),
@@ -24,6 +24,7 @@ const CITIES := [
 	},
 	{
 		"id": "hajjah",
+		"architecture": "mountain_stone",
 		"name": "حجة",
 		"region": "الشمال الغربي الجبلي",
 		"world_km": Vector2(-72.0, -88.0),
@@ -36,6 +37,7 @@ const CITIES := [
 	},
 	{
 		"id": "saada",
+		"architecture": "saada_mud",
 		"name": "صعدة",
 		"region": "أقصى الشمال",
 		"world_km": Vector2(0.0, -195.0),
@@ -48,6 +50,7 @@ const CITIES := [
 	},
 	{
 		"id": "dhamar",
+		"architecture": "central_stone",
 		"name": "ذمار",
 		"region": "الهضبة الوسطى",
 		"world_km": Vector2(0.0, 95.0),
@@ -60,6 +63,7 @@ const CITIES := [
 	},
 	{
 		"id": "ibb",
+		"architecture": "mountain_stone",
 		"name": "إب",
 		"region": "اللواء الأخضر",
 		"world_km": Vector2(0.0, 168.0),
@@ -72,6 +76,7 @@ const CITIES := [
 	},
 	{
 		"id": "taiz",
+		"architecture": "mountain_stone",
 		"name": "تعز",
 		"region": "المدينة الحالمة",
 		"world_km": Vector2(-82.0, 185.0),
@@ -84,6 +89,7 @@ const CITIES := [
 	},
 	{
 		"id": "aden",
+		"architecture": "coastal",
 		"name": "عدن",
 		"region": "الساحل الجنوبي",
 		"world_km": Vector2(0.0, 235.0),
@@ -96,6 +102,7 @@ const CITIES := [
 	},
 	{
 		"id": "east",
+		"architecture": "desert_mud",
 		"name": "مأرب",
 		"region": "الإقليم الشرقي",
 		"world_km": Vector2(148.0, -24.0),
@@ -108,6 +115,7 @@ const CITIES := [
 	},
 	{
 		"id": "shabwah",
+		"architecture": "desert_mud",
 		"name": "شبوة (عتق)",
 		"region": "الجنوب الشرقي",
 		"world_km": Vector2(168.0, 148.0),
@@ -120,6 +128,7 @@ const CITIES := [
 	},
 	{
 		"id": "hadramout",
+		"architecture": "hadhrami_tower",
 		"name": "حضرموت (المكلا)",
 		"region": "أقصى الشرق والساحل",
 		"world_km": Vector2(235.0, 62.0),
@@ -132,6 +141,7 @@ const CITIES := [
 	},
 	{
 		"id": "west",
+		"architecture": "tihama",
 		"name": "الحديدة",
 		"region": "ساحل تهامة الغربي",
 		"world_km": Vector2(-192.0, 22.0),
@@ -144,22 +154,22 @@ const CITIES := [
 	},
 ]
 
-## 14 قرية يمنية على امتداد خطوط السفر الـ 500 كم
+## قرى نموذجية مبنية داخل القطاع الحالي؛ بقية البلدات محفوظة في فهرس data/places.
 const VILLAGES := [
-	{"name": "قرية شبام كوكبان", "region": "طريق عمران", "world_km": Vector2(-18.0, -32.0), "pos": Vector3(-120, 0, -480), "custom": "قرية حجرية جبلية تشتهر بالكرم والخبز البلدي."},
-	{"name": "قرية حوث", "region": "طريق صعدة", "world_km": Vector2(14.0, -118.0), "pos": Vector3(120, 0, -1080), "custom": "استراحة مسافرين عريقة على الطريق الشمالي."},
-	{"name": "قرية المحويت", "region": "طريق حجة", "world_km": Vector2(-42.0, -56.0), "pos": Vector3(-420, 0, -540), "custom": "قرية خضراء معلّقة على قمم الجبال الغربية."},
-	{"name": "قرية حدة", "region": "جنوب صنعاء", "world_km": Vector2(8.0, 22.0), "pos": Vector3(110, 0, 310), "custom": "تشتهر بالبساتين الخضراء والمطاعم التقليدية."},
-	{"name": "قرية يريم", "region": "بين ذمار وإب", "world_km": Vector2(-12.0, 128.0), "pos": Vector3(-115, 0, 960), "custom": "أرض زراعية مرتفعة بأجواء باردة وترحيب جميل."},
-	{"name": "قرية السدة", "region": "ريف إب", "world_km": Vector2(24.0, 152.0), "pos": Vector3(240, 0, 1140), "custom": "شلالات موسمية ومدرجات زراعية كثيفة."},
-	{"name": "قرية المخا", "region": "طريق الساحل", "world_km": Vector2(-132.0, 168.0), "pos": Vector3(-1080, 0, 620), "custom": "قرية ساحلية تاريخية مرتبطة بتجارة البن اليمني."},
-	{"name": "قرية زبيد", "region": "سهل تهامة", "world_km": Vector2(-126.0, 48.0), "pos": Vector3(-980, 0, 110), "custom": "بلدة تاريخية عريقة بمبانيها الطينية البيضاء."},
-	{"name": "قرية باجل", "region": "طريق الحديدة", "world_km": Vector2(-94.0, 14.0), "pos": Vector3(-720, 0, -110), "custom": "نقطة توقف نشطة على خط الحديدة السريع."},
-	{"name": "قرية صرواح", "region": "طريق مأرب", "world_km": Vector2(88.0, -14.0), "pos": Vector3(520, 0, -120), "custom": "موقع أثري عريق على درب القوافل نحو مأرب."},
-	{"name": "قرية بيحان", "region": "طريق شبوة", "world_km": Vector2(126.0, 86.0), "pos": Vector3(840, 0, 560), "custom": "واحة تاريخية بين مأرب وشبوة."},
-	{"name": "قرية تريم", "region": "وادي حضرموت", "world_km": Vector2(198.0, 38.0), "pos": Vector3(1320, 0, 140), "custom": "قرية وادٍ هادئة تشتهر بالعمارة الطينية البيضاء."},
-	{"name": "قرية شبام حضرموت", "region": "وادي حضرموت", "world_km": Vector2(184.0, 48.0), "pos": Vector3(1220, 0, 290), "custom": "تشتهر بأبراجها الطينية العالية المتلاصقة."},
-	{"name": "قرية لحج", "region": "شمال عدن", "world_km": Vector2(-16.0, 208.0), "pos": Vector3(-140, 0, 1580), "custom": "واحة خضراء مشهورة بالفنون الشعبية والزراعة."},
+	{"name": "قرية شبام كوكبان", "architecture": "mountain_stone", "house_count": 7, "region": "طريق عمران", "world_km": Vector2(-18.0, -32.0), "pos": Vector3(-120, 0, -480), "custom": "قرية حجرية جبلية تشتهر بالكرم والخبز البلدي."},
+	{"name": "قرية حوث", "architecture": "central_stone", "house_count": 7, "region": "طريق صعدة", "world_km": Vector2(14.0, -118.0), "pos": Vector3(120, 0, -1080), "custom": "استراحة مسافرين عريقة على الطريق الشمالي."},
+	{"name": "قرية المحويت", "architecture": "mountain_stone", "house_count": 7, "region": "طريق حجة", "world_km": Vector2(-42.0, -56.0), "pos": Vector3(-420, 0, -540), "custom": "قرية خضراء معلّقة على قمم الجبال الغربية."},
+	{"name": "قرية حدة", "architecture": "sanaani_tower", "house_count": 7, "region": "جنوب صنعاء", "world_km": Vector2(8.0, 22.0), "pos": Vector3(110, 0, 310), "custom": "تشتهر بالبساتين الخضراء والمطاعم التقليدية."},
+	{"name": "قرية يريم", "architecture": "mountain_stone", "house_count": 7, "region": "بين ذمار وإب", "world_km": Vector2(-12.0, 128.0), "pos": Vector3(-115, 0, 960), "custom": "أرض زراعية مرتفعة بأجواء باردة وترحيب جميل."},
+	{"name": "قرية السدة", "architecture": "mountain_stone", "house_count": 7, "region": "ريف إب", "world_km": Vector2(24.0, 152.0), "pos": Vector3(240, 0, 1140), "custom": "شلالات موسمية ومدرجات زراعية كثيفة."},
+	{"name": "قرية المخا", "architecture": "tihama", "house_count": 7, "region": "طريق الساحل", "world_km": Vector2(-132.0, 168.0), "pos": Vector3(-1080, 0, 620), "custom": "قرية ساحلية تاريخية مرتبطة بتجارة البن اليمني."},
+	{"name": "قرية زبيد", "architecture": "tihama", "house_count": 7, "region": "سهل تهامة", "world_km": Vector2(-126.0, 48.0), "pos": Vector3(-980, 0, 110), "custom": "بلدة تاريخية عريقة بمبانيها الطينية البيضاء."},
+	{"name": "قرية باجل", "architecture": "tihama", "house_count": 7, "region": "طريق الحديدة", "world_km": Vector2(-94.0, 14.0), "pos": Vector3(-720, 0, -110), "custom": "نقطة توقف نشطة على خط الحديدة السريع."},
+	{"name": "قرية صرواح", "architecture": "desert_mud", "house_count": 7, "region": "طريق مأرب", "world_km": Vector2(88.0, -14.0), "pos": Vector3(520, 0, -120), "custom": "موقع أثري عريق على درب القوافل نحو مأرب."},
+	{"name": "قرية بيحان", "architecture": "desert_mud", "house_count": 7, "region": "طريق شبوة", "world_km": Vector2(126.0, 86.0), "pos": Vector3(840, 0, 560), "custom": "واحة تاريخية بين مأرب وشبوة."},
+	{"name": "قرية تريم", "architecture": "hadhrami_tower", "house_count": 7, "region": "وادي حضرموت", "world_km": Vector2(198.0, 38.0), "pos": Vector3(1320, 0, 140), "custom": "قرية وادٍ هادئة تشتهر بالعمارة الطينية البيضاء."},
+	{"name": "قرية شبام حضرموت", "architecture": "hadhrami_tower", "house_count": 7, "region": "وادي حضرموت", "world_km": Vector2(184.0, 48.0), "pos": Vector3(1220, 0, 290), "custom": "تشتهر بأبراجها الطينية العالية المتلاصقة."},
+	{"name": "قرية لحج", "architecture": "coastal", "house_count": 7, "region": "شمال عدن", "world_km": Vector2(-16.0, 208.0), "pos": Vector3(-140, 0, 1580), "custom": "واحة خضراء مشهورة بالفنون الشعبية والزراعة."},
 ]
 
 ## 14 محطة وقود على امتداد خطوط السفر الـ 500 كم
@@ -204,7 +214,7 @@ static func km_distance(a: Vector2, b: Vector2) -> float:
 	return a.distance_to(b)
 
 static func local_to_world_km(local_pos: Vector3) -> Vector2:
-	# تحويل خطي تقريبي داخل القطاع النشط لعرض المسافات بالكيلومتر على الخريطة
+	# تحويل فهرسي تقريبي للقطاع النشط فقط؛ لا يمثل إحداثيات GPS أو مسافة جغرافية حقيقية.
 	return Vector2(local_pos.x, local_pos.z) * (WORLD_HALF_KM / SECTOR_HALF_M)
 
 static func world_km_to_local(km_pos: Vector2) -> Vector3:

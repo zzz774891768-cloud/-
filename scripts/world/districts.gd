@@ -93,8 +93,8 @@ func _row(street_x: float, side: float, z_from: float, z_to: float, list: Array,
 		# إنشاء مبنى واحد في الإطار، بدلاً من بناء صف الحي بالكامل دفعة واحدة.
 		await get_tree().process_frame
 
-func _building(kind: String, pos: Vector3, yaw: float) -> void:
-	TownBuilding.build(_batch, self, Transform3D(Basis(Vector3.UP, deg_to_rad(yaw)), pos), kind, _detail)
+func _building(kind: String, pos: Vector3, yaw: float, architecture_style: String = "central_stone") -> void:
+	TownBuilding.build(_batch, self, Transform3D(Basis(Vector3.UP, deg_to_rad(yaw)), pos), kind, _detail, architecture_style)
 
 func _build_old_town() -> void:
 	# بوابة البلدة فوق الطريق الرئيسي
@@ -172,20 +172,60 @@ func _build_residential(x: float) -> void:
 func _car_scale(i: int) -> float:
 	return _scale_for("parked_car" if i % 2 == 0 else "parked_suv", 1.5 if i % 2 == 0 else 1.75)
 
+func _village_cluster_center(at: Vector3) -> Vector3:
+	# نبحث عن أقرب مقطع طريق ثم نضع الكتلة العمرانية في الجهة المقابلة.
+	# هذا يحافظ على ممر الطريق ولا يضع صف البيوت فوق وصلة القرية.
+	var nearest := Vector3(at.x, at.y, at.z)
+	var best_distance := INF
+	var nearest_axis := 0
+	for road in RoadBuilder.ROADS:
+		var candidate: Vector3
+		if int(road[0]) == 0:
+			candidate = Vector3(float(road[1]), at.y, clampf(at.z, float(road[2]), float(road[3])))
+		else:
+			candidate = Vector3(clampf(at.x, float(road[2]), float(road[3])), at.y, float(road[1]))
+		var distance := Vector2(candidate.x - at.x, candidate.z - at.z).length()
+		if distance < best_distance:
+			best_distance = distance
+			nearest = candidate
+			nearest_axis = int(road[0])
+	var away := Vector3(at.x - nearest.x, 0.0, at.z - nearest.z)
+	if away.length_squared() < 0.25:
+		away = Vector3(1.0, 0.0, 0.0) if nearest_axis == 0 else Vector3(0.0, 0.0, 1.0)
+	else:
+		away = away.normalized()
+	return at + away * 50.0
+
 func _build_village(v: Dictionary) -> void:
 	var at: Vector3 = v["pos"]
+	var center := _village_cluster_center(at)
+	var regional_style := str(v.get("architecture", "central_stone"))
+	# خمس منازل متفاوتة، دكان، ومسجد قابل للدخول = سبعة مبانٍ في القرية الصغيرة.
 	var layout := [
-		["house_dome", Vector3(-11, 0, -10), 0.0],
-		["house_cube_1f", Vector3(11, 0, -10), 0.0],
-		["shop_a", Vector3(-11, 0, 12), 180.0],
-		["house_cube_1f", Vector3(11, 0, 12), 180.0],
+		["house_dome", Vector3(-17, 0, -17), 0.0],
+		["house_cube_1f", Vector3(17, 0, -17), 0.0],
+		["house_cube_1f", Vector3(-17, 0, 17), 180.0],
+		["house_dome", Vector3(17, 0, 17), 180.0],
+		["house_cube_1f", Vector3(0, 0, 35), 180.0],
+		["shop_a", Vector3(0, 0, -35), 0.0]
 	]
 	for item in layout:
-		_building(str(item[0]), at + item[1], float(item[2]))
+		_building(str(item[0]), center + item[1], float(item[2]), regional_style)
 		await get_tree().process_frame
+	var mosque := EnterableBuilding.new()
+	mosque.kind = EnterableBuilding.Kind.MOSQUE
+	mosque.floors = 1
+	mosque.architecture_style = regional_style
+	mosque.wall_color = Color(0.88, 0.83, 0.70) if regional_style in ["mountain_stone", "hadhrami_tower"] else Color(0.91, 0.88, 0.78)
+	mosque.position = center + Vector3(0, 0.02, 0)
+	add_child(mosque)
+	# خزان ماء أرضي صغير للقرية، بعيد عن الطريق وخارج ممر المشاة.
+	var tank_xf := Transform3D(Basis.IDENTITY, center + Vector3(-31, 0, 0))
+	_batch.box(tank_xf, Vector3(0, 1.1, 0), Vector3(2.2, 2.2, 2.2), Color(0.55, 0.62, 0.63), false)
+	_batch.box(tank_xf, Vector3(0, 2.25, 0), Vector3(2.35, 0.12, 2.35), Color(0.35, 0.40, 0.42), false)
 	var lbl := Label3D.new()
 	lbl.text = str(v["name"]) + "\n" + str(v.get("region", ""))
-	lbl.position = at + Vector3(0, 8.5, 0)
+	lbl.position = center + Vector3(0, 10.5, 0)
 	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	lbl.font_size = 76
 	lbl.pixel_size = 0.011

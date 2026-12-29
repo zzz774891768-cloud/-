@@ -9,6 +9,7 @@ const MIX := [3, 0, 5, 1, 4, 6, 2, 0, 1, 7, 2, 0, 5, 1, 3, 2]
 
 var city_id := ""
 var city_name := ""
+var architecture_style := "central_stone"
 var tint := Color.WHITE
 var _growth: Node3D
 var _mats: Dictionary = {}
@@ -191,6 +192,7 @@ func _building(i: int, s: Vector2, lv: int) -> void:
 	elif b.kind <= EnterableBuilding.Kind.HOUSE_C and (i % 2 == 1 or (lv >= 2 and i % 3 == 0)):
 		b.floors = 3
 	b.style = i
+	b.architecture_style = architecture_style
 	b.wall_color = tint.lerp(Color(0.9, 0.86, 0.78), float(i % 4) * 0.25)
 	b.position = Vector3(s.x, 0.02, s.y)
 	# الباب يواجه الطريق الأوسط

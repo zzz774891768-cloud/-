@@ -278,9 +278,11 @@ func _physics_process(delta: float) -> void:
 	# Tire grip changes with the active weather. Rain and sand reduce lateral grip;
 	# momentum is preserved briefly to create believable controlled drifting.
 	var grip := 10.5
-	var surface_kind := "sand" if _offroad else ("wet" if GameState.weather in [1, 3] else "asphalt")
-	grip *= VehicleSpecs.surface_grip(vehicle_id, surface_kind)
-	if GameState.weather == 2:
+	if GameState.weather == 1:
+		grip *= 0.76
+	elif GameState.weather == 3:
+		grip *= 0.62
+	elif GameState.weather == 2:
 		grip *= 0.88
 
 	var yaw_delta := 0.0

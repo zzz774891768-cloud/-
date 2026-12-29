@@ -17,6 +17,7 @@ var kind: int = Kind.HOUSE_A
 var floors := 2
 var style := 0
 var wall_color := Color(0.8, 0.7, 0.6)
+var architecture_style := "central_stone"
 var _b: StaticBatch
 var _det: StaticBatch # التفاصيل الصغيرة: مجسم ثانٍ يظهر من قريب فقط
 var _body: StaticBody3D
@@ -46,6 +47,21 @@ func _ready() -> void:
 		Kind.SHOP: wall_color = Color(0.70, 0.76, 0.66)
 		Kind.MOSQUE: wall_color = Color(0.95, 0.93, 0.87)
 		Kind.SCHOOL: wall_color = Color(0.93, 0.80, 0.46)
+	match architecture_style:
+		"sanaani_tower":
+			wall_color = wall_color.lerp(Color(0.77, 0.69, 0.57), 0.4)
+		"mountain_stone":
+			wall_color = wall_color.lerp(Color(0.57, 0.54, 0.48), 0.42)
+		"saada_mud", "desert_mud":
+			wall_color = wall_color.lerp(Color(0.67, 0.47, 0.30), 0.45)
+		"hadhrami_tower":
+			wall_color = wall_color.lerp(Color(0.73, 0.49, 0.31), 0.45)
+		"tihama":
+			wall_color = wall_color.lerp(Color(0.85, 0.77, 0.63), 0.45)
+		"coastal":
+			wall_color = wall_color.lerp(Color(0.82, 0.87, 0.84), 0.42)
+		"socotra_stone":
+			wall_color = wall_color.lerp(Color(0.70, 0.66, 0.55), 0.45)
 	var trim := wall_color.darkened(0.4)
 	if kind == Kind.MOSQUE:
 		trim = GREEN
@@ -74,6 +90,7 @@ func _ready() -> void:
 		_box(Vector3(0, roof + 1.05, 6.8 * s), Vector3(14.2, 0.12, 0.52), trim.darkened(0.25), false)
 		_box(Vector3(6.8 * s, roof + 1.05, 0), Vector3(0.52, 0.12, 13.4), trim.darkened(0.25), false)
 	_exterior(roof, trim)
+	_regional_exterior_details(roof, trim)
 	if detailed:
 		_decorate_outside(roof)
 	_add_spots()
@@ -196,6 +213,36 @@ func _exterior(roof: float, trim: Color) -> void:
 		Kind.SCHOOL: # سارية علم
 			_box(Vector3(-6.0, roof + 2.2, 6.4), Vector3(0.12, 3.4, 0.12), WHITE, false)
 			_box(Vector3(-5.2, roof + 3.5, 6.4), Vector3(1.5, 0.8, 0.06), RED, false)
+
+
+# زخارف إقليمية غير صلبة حتى لا تغيّر مسارات الحركة أو تصادم المبنى.
+func _regional_exterior_details(roof: float, trim: Color) -> void:
+	match architecture_style:
+		"sanaani_tower":
+			for f in range(floors):
+				var y := f * FLOOR_H + 1.7
+				for x in [-4.8, -1.8, 1.8, 4.8]:
+					_box(Vector3(x, y, 7.08), Vector3(0.52, 0.78, 0.07), Color(0.18, 0.48, 0.65), false)
+					_box(Vector3(x, y, 7.13), Vector3(0.16, 0.82, 0.04), Color(0.91, 0.72, 0.30), false)
+				_box(Vector3(0, f * FLOOR_H + FLOOR_H - 0.08, 7.10), Vector3(14.35, 0.12, 0.12), WHITE, false)
+		"mountain_stone":
+			for i in range(7):
+				var x := -6.0 + i * 2.0
+				_box(Vector3(x, 0.55 + float(i % 2) * 0.12, 7.08), Vector3(1.65, 0.48, 0.10), Color(0.43, 0.42, 0.38), false)
+		"hadhrami_tower":
+			for f in range(floors):
+				_box(Vector3(0, f * FLOOR_H + FLOOR_H - 0.08, 7.10), Vector3(14.4, 0.16, 0.16), Color(0.95, 0.89, 0.75), false)
+			for x in [-6.5, 6.5]:
+				_box(Vector3(x, roof * 0.5, 7.08), Vector3(0.20, minf(roof, 13.0), 0.14), Color(0.91, 0.84, 0.69), false)
+		"tihama":
+			_box(Vector3(0, 3.0, 8.10), Vector3(15.0, 0.16, 1.45), Color(0.59, 0.37, 0.23), false)
+		"coastal":
+			_box(Vector3(0, 3.25, 8.0), Vector3(10.0, 0.12, 0.9), Color(0.36, 0.57, 0.62), false)
+		"saada_mud", "desert_mud":
+			for f in range(floors):
+				_box(Vector3(0, f * FLOOR_H + FLOOR_H - 0.08, 7.10), Vector3(14.2, 0.10, 0.14), Color(0.87, 0.77, 0.62), false)
+		"socotra_stone":
+			_box(Vector3(0, roof + 0.15, 0), Vector3(14.5, 0.18, 14.5), Color(0.76, 0.72, 0.62), false)
 
 # الأثاث مدمج مع المبنى (أخف على الهاتف). يبقى الدرج والممر أمام الباب خاليين
 func _furnish(y: float, f: int) -> void:

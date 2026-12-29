@@ -48,6 +48,7 @@ var _b: StaticBatch
 var _det: StaticBatch # تفاصيل صغيرة تظهر من قريب (اختيارية)
 var _x: Transform3D
 var _s: Dictionary
+var _architecture_style := "central_stone"
 var _w: float
 var _d: float
 
@@ -60,15 +61,22 @@ static func floor_count(kind: String) -> int:
 	return int(s.get("floors", maxi(1, roundi(float(s["h"]) / H))))
 
 # مركز المبنى على الأرض عند xform، والباب في الواجهة +Z
-static func build(batch: StaticBatch, parent: Node3D, xform: Transform3D, kind: String, detail: StaticBatch = null) -> void:
+static func build(batch: StaticBatch, parent: Node3D, xform: Transform3D, kind: String, detail: StaticBatch = null, architecture_style: String = "central_stone") -> void:
 	var t := TownBuilding.new()
 	t._b = batch
 	t._det = detail
 	t._x = xform
-	t._s = SPECS[kind]
+	t._s = SPECS[kind].duplicate(true)
+	t._architecture_style = architecture_style
+	t._apply_architecture_profile()
+	var regional_floors := floor_count(kind)
+	if architecture_style in ["sanaani_tower", "hadhrami_tower"]:
+		regional_floors = maxi(regional_floors, 3)
+	elif architecture_style == "saada_mud":
+		regional_floors = maxi(regional_floors, 2)
 	t._w = t._s["w"]
 	t._d = t._s["d"]
-	t._construct(parent, floor_count(kind))
+	t._construct(parent, regional_floors)
 	var mark := Marker3D.new()
 	mark.transform = xform
 	mark.set_meta("kind", kind)
@@ -77,6 +85,86 @@ static func build(batch: StaticBatch, parent: Node3D, xform: Transform3D, kind: 
 
 func _box(pos: Vector3, size: Vector3, color: Color, solid: bool, rot: Vector3 = Vector3.ZERO) -> void:
 	_b.box(_x, pos, size, color, solid, null, 0.0, rot)
+
+# يغيّر لوحة الألوان والتفاصيل الأساسية وفق الطراز المحلي للمنطقة.
+func _apply_architecture_profile() -> void:
+	match _architecture_style:
+		"sanaani_tower":
+			_s["wall"] = Color(0.78, 0.70, 0.58)
+			_s["base"] = Color(0.43, 0.39, 0.33)
+			_s["trim"] = Color(0.94, 0.91, 0.83)
+			_s["win"] = "small"
+			_s["roof"] = "flat"
+		"mountain_stone":
+			_s["wall"] = Color(0.57, 0.55, 0.50)
+			_s["base"] = Color(0.39, 0.38, 0.35)
+			_s["trim"] = Color(0.76, 0.73, 0.66)
+			_s["win"] = "small"
+		"saada_mud", "desert_mud":
+			_s["wall"] = Color(0.69, 0.49, 0.33)
+			_s["base"] = Color(0.48, 0.34, 0.25)
+			_s["trim"] = Color(0.88, 0.76, 0.62)
+			_s["win"] = "small"
+		"hadhrami_tower":
+			_s["wall"] = Color(0.72, 0.48, 0.31)
+			_s["base"] = Color(0.55, 0.37, 0.27)
+			_s["trim"] = Color(0.95, 0.88, 0.75)
+			_s["win"] = "small"
+			_s["roof"] = "flat"
+		"tihama":
+			_s["wall"] = Color(0.84, 0.75, 0.62)
+			_s["base"] = Color(0.61, 0.49, 0.37)
+			_s["trim"] = Color(0.94, 0.86, 0.72)
+		"coastal":
+			_s["wall"] = Color(0.83, 0.86, 0.81)
+			_s["base"] = Color(0.56, 0.57, 0.53)
+			_s["trim"] = Color(0.38, 0.57, 0.62)
+		"socotra_stone":
+			_s["wall"] = Color(0.70, 0.66, 0.56)
+			_s["base"] = Color(0.48, 0.46, 0.40)
+			_s["trim"] = Color(0.87, 0.82, 0.70)
+
+# زخارف محلية خفيفة غير صلبة، حتى لا تضيف حواجز أو تغيّر التصادم.
+func _regional_details(top: float) -> void:
+	var wall: Color = _s["wall"]
+	var trim: Color = _s["trim"]
+	match _architecture_style:
+		"sanaani_tower":
+			for f in range(maxi(1, int(ceil(top / H)))):
+				var y := f * H + 1.65
+				for x in [-_w * 0.32, _w * 0.32]:
+					_box(Vector3(x, y, _d * 0.5 + 0.035), Vector3(0.18, 1.15, 0.07), Color(0.20, 0.47, 0.60), false)
+					_box(Vector3(x + 0.24, y, _d * 0.5 + 0.04), Vector3(0.08, 1.20, 0.07), Color(0.87, 0.69, 0.34), false)
+				_box(Vector3(0, f * H + H - 0.08, _d * 0.5 + 0.05), Vector3(_w + 0.12, 0.12, 0.10), trim, false)
+			for x in [-_w * 0.5 + 0.18, _w * 0.5 - 0.18]:
+				_box(Vector3(x, top * 0.5, _d * 0.5 + 0.04), Vector3(0.22, maxf(1.0, top), 0.08), trim.darkened(0.08), false)
+		"mountain_stone":
+			for f in range(3):
+				var y := 0.55 + float(f) * 0.48
+				for i in range(5):
+					var x := -_w * 0.42 + float(i) * (_w * 0.21) + (0.5 if f % 2 == 1 else 0.0)
+					_box(Vector3(x, y, _d * 0.5 + 0.04), Vector3(minf(1.45, _w * 0.16), 0.30, 0.08), wall.darkened(0.12 + float((i + f) % 3) * 0.035), false)
+		"saada_mud", "desert_mud":
+			for f in range(maxi(1, int(ceil(top / H)))):
+				_box(Vector3(0, f * H + H - 0.12, _d * 0.5 + 0.04), Vector3(_w + 0.1, 0.10, 0.08), trim, false)
+			for x in [-_w * 0.38, _w * 0.38]:
+				_box(Vector3(x, 1.55, _d * 0.5 + 0.04), Vector3(0.12, 1.25, 0.08), trim.darkened(0.1), false)
+		"hadhrami_tower":
+			for f in range(maxi(1, int(ceil(top / H)))):
+				var y := f * H + H - 0.10
+				for side in range(4):
+					if side == 0 or side == 1:
+						_box(Vector3(0, y, (_d * 0.5 + 0.05) * (1.0 if side == 0 else -1.0)), Vector3(_w + 0.12, 0.16, 0.10), trim, false)
+					else:
+						_box(Vector3((_w * 0.5 + 0.05) * (1.0 if side == 3 else -1.0), y, 0), Vector3(0.10, 0.16, _d + 0.12), trim, false)
+		"tihama":
+			_box(Vector3(0, 3.0, _d * 0.5 + 0.45), Vector3(_w + 1.0, 0.14, 1.0), Color(0.48, 0.32, 0.22), false)
+			_box(Vector3(0, 2.86, _d * 0.5 + 0.85), Vector3(_w + 0.8, 0.10, 0.10), trim, false)
+		"coastal":
+			for x in [-_w * 0.32, _w * 0.32]:
+				_box(Vector3(x, 2.5, _d * 0.5 + 0.08), Vector3(0.14, 2.1, 0.12), trim, false)
+		"socotra_stone":
+			_box(Vector3(0, top + 0.08, 0), Vector3(_w + 0.25, 0.16, _d + 0.25), trim, false)
 
 func _construct(parent: Node3D, floors: int) -> void:
 	# فتح الطابق الأول والثاني دائماً مع الدرج على كل الأجهزة وفي LAN لتطابق اللعب؛ توفير الأداء يكون بحذف الديكور فقط.
@@ -111,6 +199,7 @@ func _construct(parent: Node3D, floors: int) -> void:
 	else:
 		_parapet(top, trim)
 	_roof(top, floors > access)
+	_regional_details(top)
 	_entrance(parent)
 	if _det != null:
 		_decorate_outside(access, top, floors > access)
