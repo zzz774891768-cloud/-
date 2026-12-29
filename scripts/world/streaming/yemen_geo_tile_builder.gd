@@ -1,0 +1,531 @@
+class_name YemenGeoTileBuilder
+extends RefCounted
+## يحول بيانات OSM/DEM المستوردة إلى تضاريس وطرق وبصمات مبانٍ ثلاثية الأبعاد.
+
+const TRAFFIC_SCRIPT := preload("res://scripts/npc/traffic_car.gd")
+const CIVILIAN_SCRIPT := preload("res://scripts/world/streaming/yemen_geo_civilian.gd")
+const TERRAIN_SAMPLE_DEFAULT := 34
+
+static func build_tile(parent: Node3D, data: Dictionary, tile_id: String, tile_size: float, heights: PackedFloat32Array) -> Node3D:
+	var root := Node3D.new()
+	root.name = "GeoTile_%s" % tile_id
+	parent.add_child(root)
+	var sample_count := int(sqrt(float(heights.size()))) if not heights.is_empty() else 0
+	if sample_count >= 2:
+		_build_terrain(root, heights, sample_count, tile_size)
+	else:
+		_build_flat_fallback(root, tile_size)
+	_build_roads(root, data.get("roads", []), heights, sample_count, tile_size)
+	_build_buildings(root, data.get("buildings", []), heights, sample_count, tile_size)
+	_build_pois(root, data.get("pois", []), heights, sample_count, tile_size)
+	_build_admin_boundaries(root, data.get("boundaries", []), heights, sample_count, tile_size)
+	_build_geographic_traffic(root, data.get("roads", []), heights, sample_count, tile_size, tile_id)
+	_build_geographic_people(root, data.get("roads", []), data.get("pois", []), heights, sample_count, tile_size, tile_id)
+	return root
+
+static func _height_at(x: float, north: float, heights: PackedFloat32Array, count: int, tile_size: float) -> float:
+	if count < 2 or heights.size() != count * count:
+		return 0.0
+	var fx := clampf(x / tile_size, 0.0, 1.0) * float(count - 1)
+	var fy := (1.0 - clampf(north / tile_size, 0.0, 1.0)) * float(count - 1)
+	var ix := clampi(roundi(fx), 0, count - 1)
+	var iy := clampi(roundi(fy), 0, count - 1)
+	return heights[iy * count + ix]
+
+static func _build_terrain(parent: Node3D, heights: PackedFloat32Array, count: int, tile_size: float) -> void:
+	var tool := SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var step := tile_size / float(count - 1)
+	for z in range(count - 1):
+		for x in range(count - 1):
+			var a := _terrain_vertex(x, z, heights, count, step)
+			var b := _terrain_vertex(x + 1, z, heights, count, step)
+			var c := _terrain_vertex(x, z + 1, heights, count, step)
+			var d := _terrain_vertex(x + 1, z + 1, heights, count, step)
+			# لا نضع تصادمًا على خلايا البحر؛ سطح الماء المنفصل مرئي لكنه غير قابل للمشي.
+			if a.y <= 0.05 and b.y <= 0.05 and c.y <= 0.05 and d.y <= 0.05:
+				continue
+			tool.set_color(_terrain_color(a.y))
+			tool.add_vertex(a)
+			tool.add_vertex(b)
+			tool.add_vertex(c)
+			tool.add_vertex(b)
+			tool.add_vertex(d)
+			tool.add_vertex(c)
+	tool.generate_normals()
+	var mesh := tool.commit()
+	var material := StandardMaterial3D.new()
+	material.albedo_texture = load("res://assets/textures/desert_ground.png")
+	material.vertex_color_use_as_albedo = true
+	material.uv1_triplanar = true
+	material.uv1_world_triplanar = true
+	material.roughness = 1.0
+	var terrain := MeshInstance3D.new()
+	terrain.name = "DEM_Terrain"
+	terrain.mesh = mesh
+	terrain.material_override = material
+	terrain.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(terrain)
+	_add_static_mesh_collision(parent, mesh, "TerrainCollision")
+
+static func _terrain_vertex(x: int, z: int, heights: PackedFloat32Array, count: int, step: float) -> Vector3:
+	var index := z * count + x
+	var elevation := heights[index] if index < heights.size() else 0.0
+	return Vector3(float(x) * step, elevation, -float(z) * step)
+
+static func _terrain_color(height: float) -> Color:
+	if height > 2600.0:
+		return Color(0.73, 0.72, 0.67)
+	if height > 1800.0:
+		return Color(0.68, 0.66, 0.56)
+	if height > 900.0:
+		return Color(0.77, 0.72, 0.58)
+	return Color(0.84, 0.73, 0.55)
+
+static func _build_flat_fallback(parent: Node3D, tile_size: float) -> void:
+	var mesh := BoxMesh.new()
+	mesh.size = Vector3(tile_size, 0.5, tile_size)
+	var instance := MeshInstance3D.new()
+	instance.name = "MissingDEM_FlatPlaceholder"
+	instance.mesh = mesh
+	instance.position = Vector3(tile_size * 0.5, -0.25, -tile_size * 0.5)
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.55, 0.48, 0.36)
+	instance.material_override = mat
+	parent.add_child(instance)
+	var body := StaticBody3D.new()
+	body.position = instance.position
+	var collision := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = mesh.size
+	collision.shape = shape
+	body.add_child(collision)
+	parent.add_child(body)
+
+static func _build_roads(parent: Node3D, roads: Variant, heights: PackedFloat32Array, count: int, tile_size: float) -> void:
+	if not roads is Array or roads.is_empty():
+		return
+	var tool := SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var road_limit := 1800 if PerfOptimizer.is_low_end() else 9000
+	var processed_roads := 0
+	for road_value in roads:
+		if processed_roads >= road_limit:
+			break
+		if not road_value is Dictionary:
+			continue
+		var road: Dictionary = road_value
+		processed_roads += 1
+		var points: Variant = road.get("points", [])
+		if not points is Array or points.size() < 2:
+			continue
+		var width := clampf(float(road.get("width_m", 4.0)), 1.2, 18.0)
+		for i in range(points.size() - 1):
+			var p0 := _point2(points[i])
+			var p1 := _point2(points[i + 1])
+			var direction := p1 - p0
+			if direction.length_squared() < 0.05:
+				continue
+			var side := Vector2(-direction.y, direction.x).normalized() * width * 0.5
+			var a := p0 + side
+			var b := p0 - side
+			var c := p1 + side
+			var d := p1 - side
+			var y0 := _height_at(p0.x, p0.y, heights, count, tile_size) + 0.12
+			var y1 := _height_at(p1.x, p1.y, heights, count, tile_size) + 0.12
+			var mat_color := _road_color(str(road.get("highway", "road")), str(road.get("surface", "")))
+			tool.set_color(mat_color)
+			tool.add_vertex(Vector3(a.x, y0, -a.y))
+			tool.add_vertex(Vector3(c.x, y1, -c.y))
+			tool.add_vertex(Vector3(b.x, y0, -b.y))
+			tool.add_vertex(Vector3(b.x, y0, -b.y))
+			tool.add_vertex(Vector3(c.x, y1, -c.y))
+			tool.add_vertex(Vector3(d.x, y1, -d.y))
+	tool.generate_normals()
+	var mesh := tool.commit()
+	if mesh == null or mesh.get_surface_count() == 0:
+		return
+	var material := StandardMaterial3D.new()
+	material.albedo_texture = load("res://assets/textures/asphalt_road.png")
+	material.vertex_color_use_as_albedo = true
+	material.uv1_triplanar = true
+	material.uv1_world_triplanar = true
+	material.roughness = 0.93
+	var instance := MeshInstance3D.new()
+	instance.name = "OSM_RoadNetwork"
+	instance.mesh = mesh
+	instance.material_override = material
+	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(instance)
+
+static func _road_color(highway: String, surface: String) -> Color:
+	if highway in ["motorway", "trunk", "primary"]:
+		return Color(0.22, 0.22, 0.21)
+	if highway in ["secondary", "tertiary", "residential", "unclassified"]:
+		return Color(0.31, 0.30, 0.28)
+	if surface in ["dirt", "gravel", "ground", "sand"] or highway in ["track", "path"]:
+		return Color(0.60, 0.48, 0.32)
+	return Color(0.43, 0.41, 0.37)
+
+static func _build_buildings(parent: Node3D, buildings: Variant, heights: PackedFloat32Array, count: int, tile_size: float) -> void:
+	if not buildings is Array or buildings.is_empty():
+		return
+	var shells := SurfaceTool.new()
+	shells.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var windows := SurfaceTool.new()
+	windows.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var building_count := 0
+	var window_vertex_count := 0
+	var building_limit := 350 if PerfOptimizer.is_low_end() else 1800
+	for building_value in buildings:
+		if building_count >= building_limit:
+			break
+		if not building_value is Dictionary:
+			continue
+		var building: Dictionary = building_value
+		var raw_points: Variant = building.get("points", [])
+		if not raw_points is Array or raw_points.size() < 3:
+			continue
+		var points := PackedVector2Array()
+		for raw in raw_points:
+			points.append(_point2(raw))
+		if points.size() < 3:
+			continue
+		var center := Vector2.ZERO
+		for p in points:
+			center += p
+		center /= float(points.size())
+		var base_y := _height_at(center.x, center.y, heights, count, tile_size) + 0.08
+		var height := clampf(float(building.get("height_m", 5.5)), 2.8, 48.0)
+		var levels := clampi(int(building.get("levels", roundi(height / 3.0))), 1, 16)
+		shells.set_color(_style_color(str(building.get("style", "central_stone")), str(building.get("id", ""))))
+		for edge in range(points.size()):
+			var p0 := points[edge]
+			var p1 := points[(edge + 1) % points.size()]
+			var edge_len := p0.distance_to(p1)
+			if edge_len < 0.35:
+				continue
+			var edge_base_a := _height_at(p0.x, p0.y, heights, count, tile_size) + 0.08
+			var edge_base_b := _height_at(p1.x, p1.y, heights, count, tile_size) + 0.08
+			var bottom_a := Vector3(p0.x, edge_base_a, -p0.y)
+			var bottom_b := Vector3(p1.x, edge_base_b, -p1.y)
+			var top_a := Vector3(p0.x, edge_base_a + height, -p0.y)
+			var top_b := Vector3(p1.x, edge_base_b + height, -p1.y)
+			shells.add_vertex(bottom_a)
+			shells.add_vertex(top_a)
+			shells.add_vertex(bottom_b)
+			shells.add_vertex(bottom_b)
+			shells.add_vertex(top_a)
+			shells.add_vertex(top_b)
+			if not PerfOptimizer.is_low_end():
+				window_vertex_count += _add_windows(windows, p0, p1, base_y, height, levels)
+		var triangles := Geometry2D.triangulate_polygon(points)
+		for index in range(0, triangles.size(), 3):
+			var p_a := points[triangles[index]]
+			var p_b := points[triangles[index + 1]]
+			var p_c := points[triangles[index + 2]]
+			shells.add_vertex(Vector3(p_a.x, _height_at(p_a.x, p_a.y, heights, count, tile_size) + height + 0.08, -p_a.y))
+			shells.add_vertex(Vector3(p_b.x, _height_at(p_b.x, p_b.y, heights, count, tile_size) + height + 0.08, -p_b.y))
+			shells.add_vertex(Vector3(p_c.x, _height_at(p_c.x, p_c.y, heights, count, tile_size) + height + 0.08, -p_c.y))
+		building_count += 1
+	if building_count == 0:
+		return
+	shells.generate_normals()
+	var shell_mesh := shells.commit()
+	var shell_mat := StandardMaterial3D.new()
+	shell_mat.albedo_texture = load("res://assets/textures/plaster_wall.png")
+	shell_mat.vertex_color_use_as_albedo = true
+	shell_mat.uv1_triplanar = true
+	shell_mat.uv1_world_triplanar = true
+	shell_mat.roughness = 0.95
+	var shell_instance := MeshInstance3D.new()
+	shell_instance.name = "OSM_BuildingFootprints_%d" % building_count
+	shell_instance.mesh = shell_mesh
+	shell_instance.material_override = shell_mat
+	parent.add_child(shell_instance)
+	_add_static_mesh_collision(parent, shell_mesh, "BuildingCollision")
+	if window_vertex_count > 0:
+		windows.generate_normals()
+		var window_mesh := windows.commit()
+		var window_mat := StandardMaterial3D.new()
+		window_mat.albedo_color = Color(0.08, 0.12, 0.16)
+		window_mat.roughness = 0.38
+		var window_instance := MeshInstance3D.new()
+		window_instance.name = "YemeniFacadeWindows"
+		window_instance.mesh = window_mesh
+		window_instance.material_override = window_mat
+		window_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		parent.add_child(window_instance)
+
+static func _add_windows(tool: SurfaceTool, p0: Vector2, p1: Vector2, base_y: float, height: float, levels: int) -> int:
+	var vertex_count := 0
+	var edge := p1 - p0
+	var edge_length := edge.length()
+	if edge_length < 3.0:
+		return 0
+	var direction := edge / edge_length
+	var side := Vector2(-direction.y, direction.x) * 0.025
+	var columns := clampi(floori(edge_length / 3.8), 1, 6)
+	var floor_count := clampi(levels - 1, 1, 12)
+	var floor_height := height / float(maxi(levels, 1))
+	for floor_index in range(floor_count):
+		var y0 := base_y + float(floor_index) * floor_height + 0.85
+		if y0 + 0.85 > base_y + height - 0.2:
+			continue
+		for column in range(columns):
+			var t := (float(column) + 0.5) / float(columns)
+			var center := p0.lerp(p1, t)
+			var half_w := minf(0.48, edge_length / float(columns) * 0.22)
+			var left := center - direction * half_w + side
+			var right := center + direction * half_w + side
+			var v0 := Vector3(left.x, y0, -left.y)
+			var v1 := Vector3(right.x, y0, -right.y)
+			var v2 := Vector3(left.x, y0 + 0.78, -left.y)
+			var v3 := Vector3(right.x, y0 + 0.78, -right.y)
+			tool.add_vertex(v0)
+			tool.add_vertex(v2)
+			tool.add_vertex(v1)
+			tool.add_vertex(v1)
+			tool.add_vertex(v2)
+			tool.add_vertex(v3)
+			vertex_count += 6
+	return vertex_count
+
+static func _build_pois(parent: Node3D, pois: Variant, heights: PackedFloat32Array, count: int, tile_size: float) -> void:
+	if not pois is Array:
+		return
+	var max_markers := 24
+	var built := 0
+	for poi_value in pois:
+		if built >= max_markers or not poi_value is Dictionary:
+			break
+		var poi: Dictionary = poi_value
+		var name := str(poi.get("name", ""))
+		var category := str(poi.get("category", ""))
+		var important := category.contains("place:") or category.contains("amenity:mosque") or category.contains("amenity:school") or category.contains("amenity:hospital") or category.contains("historic:") or category.contains("tourism:")
+		if not important and name.is_empty():
+			continue
+		var x := float(poi.get("x", 0.0))
+		var north := float(poi.get("y", 0.0))
+		var elevation := _height_at(x, north, heights, count, tile_size) + 1.0
+		var marker := MeshInstance3D.new()
+		var cylinder := CylinderMesh.new()
+		cylinder.top_radius = 0.55 if important else 0.28
+		cylinder.bottom_radius = cylinder.top_radius
+		cylinder.height = 1.8 if important else 0.8
+		marker.mesh = cylinder
+		marker.position = Vector3(x, elevation, -north)
+		marker.name = "POI_" + str(poi.get("id", built))
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = _poi_color(category)
+		mat.roughness = 0.65
+		marker.material_override = mat
+		parent.add_child(marker)
+		if not name.is_empty() and important:
+			var label := Label3D.new()
+			label.text = name
+			label.font_size = 36
+			label.pixel_size = 0.008
+			label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+			label.position = Vector3(x, elevation + 1.6, -north)
+			parent.add_child(label)
+		built += 1
+
+static func _build_admin_boundaries(parent: Node3D, boundaries: Variant, heights: PackedFloat32Array, count: int, tile_size: float) -> void:
+	if not boundaries is Array or boundaries.is_empty():
+		return
+	var lines := SurfaceTool.new()
+	lines.begin(Mesh.PRIMITIVE_LINES)
+	var segments := 0
+	for boundary_value in boundaries:
+		if segments > 7000 or not boundary_value is Dictionary:
+			break
+		var points: Variant = boundary_value.get("points", [])
+		if not points is Array or points.size() < 3:
+			continue
+		for index in range(points.size() - 1):
+			var a := _point2(points[index])
+			var b := _point2(points[index + 1])
+			if a.distance_squared_to(b) < 1.0:
+				continue
+			lines.set_color(Color(0.93, 0.77, 0.28, 0.9))
+			lines.add_vertex(Vector3(a.x, _height_at(a.x, a.y, heights, count, tile_size) + 0.55, -a.y))
+			lines.add_vertex(Vector3(b.x, _height_at(b.x, b.y, heights, count, tile_size) + 0.55, -b.y))
+			segments += 1
+	if segments == 0:
+		return
+	var mesh := lines.commit()
+	var material := StandardMaterial3D.new()
+	material.albedo_color = Color(0.93, 0.77, 0.28)
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var instance := MeshInstance3D.new()
+	instance.name = "OCHA_DistrictBoundaries"
+	instance.mesh = mesh
+	instance.material_override = material
+	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(instance)
+
+static func _build_geographic_traffic(parent: Node3D, roads: Variant, heights: PackedFloat32Array, count: int, tile_size: float, tile_id: String) -> void:
+	if not roads is Array:
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = abs(hash("traffic:" + tile_id))
+	var car_limit := 1 if PerfOptimizer.is_low_end() else 4
+	var spawned := 0
+	var eligible: Array = []
+	for road_value in roads:
+		if not road_value is Dictionary:
+			continue
+		var road: Dictionary = road_value
+		var highway := str(road.get("highway", ""))
+		if highway not in ["primary", "secondary", "tertiary", "residential", "unclassified", "living_street", "service"]:
+			continue
+		var points: Variant = road.get("points", [])
+		if not points is Array or points.size() < 2:
+			continue
+		var total_length := 0.0
+		for i in range(points.size() - 1):
+			total_length += _point2(points[i]).distance_to(_point2(points[i + 1]))
+		if total_length >= 55.0:
+			eligible.append(road)
+	if eligible.is_empty():
+		return
+	var start_index := rng.randi_range(0, eligible.size() - 1)
+	for offset in range(eligible.size()):
+		if spawned >= car_limit:
+			break
+		var road: Dictionary = eligible[(start_index + offset * 7) % eligible.size()]
+		var raw_points: Array = road.get("points", [])
+		var route := PackedVector3Array()
+		for raw in raw_points:
+			var point := _point2(raw)
+			var y := _height_at(point.x, point.y, heights, count, tile_size) + 0.16
+			if route.is_empty() or Vector2(route[route.size() - 1].x, -route[route.size() - 1].z).distance_to(point) >= 3.0:
+				route.append(Vector3(point.x, y, -point.y))
+		if route.size() < 2:
+			continue
+		var car := TRAFFIC_SCRIPT.new() as TrafficCar
+		if car == null:
+			continue
+		car.route = route
+		car.route_is_local = true
+		car.color_index = rng.randi_range(0, 4)
+		var models := ["res://assets/models/vehicles/pickup_truck.glb", "res://assets/models/vehicles/suv.glb", "res://assets/models/vehicles/motorcycle.glb"]
+		car.vehicle_model = models[rng.randi_range(0, models.size() - 1)]
+		car.cruise = rng.randf_range(5.0, 8.5)
+		parent.add_child(car)
+		spawned += 1
+
+static func _nearest_road_segment(point: Vector2, roads: Array) -> Dictionary:
+	var best_distance := 999999.0
+	var best_point := Vector2.ZERO
+	var best_direction := Vector2.RIGHT
+	for road_value in roads:
+		if not road_value is Dictionary:
+			continue
+		var raw_points: Variant = road_value.get("points", [])
+		if not raw_points is Array or raw_points.size() < 2:
+			continue
+		for i in range(raw_points.size() - 1):
+			var a := _point2(raw_points[i])
+			var b := _point2(raw_points[i + 1])
+			var ab := b - a
+			if ab.length_squared() < 0.2:
+				continue
+			var t := clampf((point - a).dot(ab) / ab.length_squared(), 0.0, 1.0)
+			var foot := a + ab * t
+			var distance := point.distance_to(foot)
+			if distance < best_distance:
+				best_distance = distance
+				best_point = foot
+				best_direction = ab.normalized()
+	return {"distance": best_distance, "point": best_point, "direction": best_direction}
+
+static func _build_geographic_people(parent: Node3D, roads_value: Variant, pois_value: Variant, heights: PackedFloat32Array, count: int, tile_size: float, tile_id: String) -> void:
+	if not roads_value is Array or not pois_value is Array:
+		return
+	var roads: Array = roads_value
+	var pois: Array = pois_value
+	var rng := RandomNumberGenerator.new()
+	rng.seed = abs(hash("people:" + tile_id))
+	var people_limit := 2 if PerfOptimizer.is_low_end() else 7
+	var spawned := 0
+	for poi_value in pois:
+		if spawned >= people_limit or not poi_value is Dictionary:
+			break
+		var poi: Dictionary = poi_value
+		var category := str(poi.get("category", ""))
+		# لا نولد مشاة داخل المدارس أو المساجد أو المستشفيات؛ هذه مناطق حساسة.
+		var civilian_spot := category.contains("shop:") or category.contains("marketplace") or category.contains("restaurant") or category.contains("fuel") or category.contains("cafe") or category.contains("bus_station")
+		if not civilian_spot:
+			continue
+		var point := Vector2(float(poi.get("x", 0.0)), float(poi.get("y", 0.0)))
+		var nearest := _nearest_road_segment(point, roads)
+		if float(nearest.get("distance", 999999.0)) > 22.0:
+			continue
+		var road_point: Vector2 = nearest.get("point", point)
+		var direction: Vector2 = nearest.get("direction", Vector2.RIGHT)
+		var side := (point - road_point).normalized()
+		if side.length_squared() < 0.1:
+			side = Vector2(-direction.y, direction.x)
+		var center := road_point + side * 3.0
+		center.x = clampf(center.x, 2.0, tile_size - 2.0)
+		center.y = clampf(center.y, 2.0, tile_size - 2.0)
+		var a2 := center - direction * 2.3
+		var b2 := center + direction * 2.3
+		var a := Vector3(a2.x, _height_at(a2.x, a2.y, heights, count, tile_size) + 0.12, -a2.y)
+		var b := Vector3(b2.x, _height_at(b2.x, b2.y, heights, count, tile_size) + 0.12, -b2.y)
+		var civilian := CIVILIAN_SCRIPT.new() as Civilian
+		if civilian == null:
+			continue
+		var choices := ["vendor", "thobe", "worker", "elder", "abaya"]
+		civilian.type = choices[rng.randi_range(0, choices.size() - 1)]
+		civilian.geographic_mode = true
+		parent.add_child(civilian)
+		civilian.place(a, b, rng.randf())
+		spawned += 1
+
+static func _poi_color(category: String) -> Color:
+	if category.contains("mosque") or category.contains("place_of_worship"):
+		return Color(0.15, 0.65, 0.39)
+	if category.contains("school"):
+		return Color(0.92, 0.70, 0.18)
+	if category.contains("hospital") or category.contains("clinic"):
+		return Color(0.84, 0.23, 0.22)
+	return Color(0.20, 0.62, 0.85)
+
+static func _style_color(style: String, seed_text: String) -> Color:
+	var base := Color(0.64, 0.50, 0.37)
+	match style:
+		"sanaani_tower": base = Color(0.53, 0.34, 0.24)
+		"hadrami_mud": base = Color(0.73, 0.54, 0.36)
+		"mountain_stone": base = Color(0.47, 0.45, 0.40)
+		"tihami_coastal": base = Color(0.72, 0.60, 0.43)
+		"southern_coastal": base = Color(0.80, 0.75, 0.64)
+		"socotra_stone": base = Color(0.62, 0.59, 0.49)
+		"desert_mud": base = Color(0.69, 0.49, 0.32)
+		"central_stone": base = Color(0.62, 0.54, 0.43)
+	var hash_value := abs(hash(seed_text)) % 13
+	return base.lightened(float(hash_value) * 0.008)
+
+static func _point2(value: Variant) -> Vector2:
+	if value is Array and value.size() >= 2:
+		return Vector2(float(value[0]), float(value[1]))
+	return Vector2.ZERO
+
+static func _add_static_mesh_collision(parent: Node3D, mesh: Mesh, node_name: String) -> void:
+	if mesh == null:
+		return
+	var faces := mesh.get_faces()
+	if faces.is_empty():
+		return
+	var shape := ConcavePolygonShape3D.new()
+	shape.set_faces(faces)
+	var body := StaticBody3D.new()
+	body.name = node_name
+	body.collision_layer = 1
+	body.collision_mask = 0
+	var collision := CollisionShape3D.new()
+	collision.shape = shape
+	body.add_child(collision)
+	parent.add_child(body)

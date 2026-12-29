@@ -127,8 +127,8 @@ func _ready() -> void:
 		var people := CrowdSpots.new()
 		people.player = _player
 		add_child(people)
-		if not PerfOptimizer.is_low_end():
-			add_child(Traffic.new())
+		# سيارات مرور قليلة على الأجهزة الضعيفة، وكثافة أعلى على الأجهزة الأقوى.
+		add_child(Traffic.new())
 	world_initialized = true
 	# لا نفتح التحكم هنا: اللعب الفردي قد يحتاج بعد التحميل إلى اختيار الفريق أو إنشاء البوتات.
 	_loading_status = "اكتمل تجهيز العالم. جارٍ إنهاء إعداد المباراة…"

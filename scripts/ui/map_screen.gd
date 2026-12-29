@@ -6,6 +6,7 @@ extends CanvasLayer
 const WORLD := 2200.0
 const TAP_SLOP := 16.0
 const ProvinceCatalog := preload("res://scripts/world/place_catalog.gd")
+const DistrictCatalog := preload("res://scripts/world/district_catalog.gd")
 
 var player: PlayerController
 var has_waypoint := false
@@ -24,6 +25,11 @@ var _touches: Dictionary = {}
 var _press_pos := Vector2.ZERO
 var _moved := false
 var _paused_by_me := false
+var _national_atlas_mode := false
+var _selected_district: Dictionary = {}
+var _selected_governorate: Dictionary = {}
+var _district_search: LineEdit
+var _atlas_toggle_button: Button
 
 func _ready() -> void:
 	layer = 20
@@ -99,9 +105,18 @@ func _ready() -> void:
 	_button(side, "تكبير +", UITheme.SLATE, func(): _set_zoom(_zoom * 1.45))
 	_button(side, "تصغير −", UITheme.SLATE, func(): _set_zoom(_zoom / 1.45))
 	_button(side, "موقعي", UITheme.SLATE, func():
+		_national_atlas_mode = false
+		_update_atlas_button()
 		_center = _flat(player.global_position)
+		_zoom = _fit_zoom() * 1.4
 		_canvas.queue_redraw())
 	_button(side, "مسح الوجهة", UITheme.SLATE, clear_waypoint)
+	_atlas_toggle_button = _button(side, "فتح أطلس اليمن الإداري", UITheme.GOLD_DARK, _toggle_national_atlas)
+	_district_search = LineEdit.new()
+	_district_search.placeholder_text = "ابحث عن محافظة أو مديرية..."
+	_district_search.custom_minimum_size = Vector2(214, 46)
+	_district_search.text_submitted.connect(_search_district)
+	side.add_child(_district_search)
 	_button(side, "صنعاء (المركز)", UITheme.GOLD_DARK, func():
 		_focus_place("صنعاء (العاصمة الوسطى)", "البلدة القديمة والأسواق والمباني السكنية والتجارية المفتوحة (الدور الأول والثاني).", Vector3.ZERO))
 
@@ -124,6 +139,110 @@ func _ready() -> void:
 	for province in ProvinceCatalog.get_all_provinces():
 		_add_province_button(side, province)
 
+
+func _toggle_national_atlas() -> void:
+	_national_atlas_mode = not _national_atlas_mode
+	_update_atlas_button()
+	_selected_district.clear()
+	_selected_governorate.clear()
+	if _national_atlas_mode:
+		_center = Vector2(25.0, 10.0)
+		_zoom = _fit_zoom()
+		_info_title.text = "أطلس اليمن الإداري — 335 مديرية"
+		_info_body.text = "النقاط تمثل مراكز مديريات إدارية. ليست حدودًا رسمية ولا شبكة شوارع أو مواقع كل القرى. ابحث بالاسم أو المس نقطة."
+	else:
+		_center = _flat(player.global_position) if player != null else Vector2.ZERO
+		_zoom = _fit_zoom() * 1.4
+		_info_title.text = "خريطة القطاع المحلي — 4.4 × 4.4 كم"
+		_info_body.text = "عادت الخريطة إلى القطاع القابل للعب الحالي. أطلس اليمن طبقة مرجعية منفصلة."
+	_canvas.queue_redraw()
+
+func _update_atlas_button() -> void:
+	if _atlas_toggle_button != null:
+		_atlas_toggle_button.text = "العودة لخريطة القطاع المحلي" if _national_atlas_mode else "فتح أطلس اليمن الإداري"
+
+func _search_district(query: String) -> void:
+	var district := DistrictCatalog.find_by_name(query)
+	if not district.is_empty():
+		_national_atlas_mode = true
+		_update_atlas_button()
+		_selected_district = district
+		_selected_governorate.clear()
+		_center = DistrictCatalog.map_position(district)
+		_zoom = maxf(_fit_zoom() * 3.2, _fit_zoom())
+		_show_district(district)
+		return
+	var governorate := DistrictCatalog.find_governorate_by_name(query)
+	if not governorate.is_empty():
+		_national_atlas_mode = true
+		_update_atlas_button()
+		_selected_governorate = governorate
+		_selected_district.clear()
+		_center = DistrictCatalog.map_position(governorate)
+		_zoom = maxf(_fit_zoom() * 2.4, _fit_zoom())
+		_show_governorate(governorate)
+		return
+	_info_title.text = "لم يتم العثور على المكان"
+	_info_body.text = "جرّب اسم المحافظة أو المديرية كما يظهر في البيانات الإدارية."
+	_canvas.queue_redraw()
+
+func _show_district(district: Dictionary) -> void:
+	_selected_governorate.clear()
+	var gov := DistrictCatalog.governorate_name(str(district.get("governorate_id", "")))
+	_info_title.text = str(district.get("name_ar", "مديرية")) + " — " + gov
+	_info_body.text = "الإحداثية المرجعية: %.5f, %.5f\nالمعرّف الإداري: %s\nالمصدر: Open Admin Data\nهذه نقطة مركز المديرية فقط، وليست حدودها أو تمثيلًا لشوارعها." % [
+		float(district.get("lat", 0.0)),
+		float(district.get("lon", 0.0)),
+		str(district.get("id", ""))
+	]
+	_canvas.queue_redraw()
+
+func _show_governorate(governorate: Dictionary) -> void:
+	_selected_district.clear()
+	_info_title.text = str(governorate.get("name_ar", "محافظة")) + " — مركز المحافظة"
+	_info_body.text = "الإحداثية المرجعية: %.5f, %.5f\nعدد المديريات في المصدر: %d\nالمصدر: Open Admin Data\nالنقطة تمثل مركزًا إداريًا مرجعيًا وليست حدود المحافظة." % [
+		float(governorate.get("lat", 0.0)),
+		float(governorate.get("lon", 0.0)),
+		int(governorate.get("district_count", 0))
+	]
+	_canvas.queue_redraw()
+
+func _draw_national_atlas() -> void:
+	# مساحة عرض مرجعية تقريبية لليمن؛ لا نرسم حدودًا غير موجودة في مصدر البيانات.
+	_canvas.draw_rect(Rect2(Vector2.ZERO, _canvas.size), Color(0.035, 0.075, 0.10, 1.0))
+	var font := _canvas.get_theme_default_font()
+	var title := "اليمن — مراكز المديريات الإدارية (335)"
+	_canvas.draw_string_outline(font, Vector2(18, 34), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 19, 4, Color.BLACK)
+	_canvas.draw_string(font, Vector2(18, 34), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 19, UITheme.GOLD)
+	for governorate in DistrictCatalog.get_governorates():
+		var gp := DistrictCatalog.map_position(governorate)
+		var gs := _to_screen(gp)
+		if gs.x < -18.0 or gs.y < -18.0 or gs.x > _canvas.size.x + 18.0 or gs.y > _canvas.size.y + 18.0:
+			continue
+		var selected_gov := str(governorate.get("id", "")) == str(_selected_governorate.get("id", ""))
+		_canvas.draw_circle(gs, 7.5 if selected_gov else 5.5, Color(1.0, 0.72, 0.22))
+		_canvas.draw_arc(gs, 10.5, 0.0, TAU, 24, Color(1.0, 0.9, 0.62), 1.2, true)
+		if selected_gov or _zoom >= _fit_zoom() * 2.0:
+			var label := str(governorate.get("name_ar", ""))
+			_canvas.draw_string_outline(font, gs + Vector2(8, 14), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 3, Color.BLACK)
+			_canvas.draw_string(font, gs + Vector2(8, 14), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1.0, 0.89, 0.62))
+	for district in DistrictCatalog.get_all():
+		var p := DistrictCatalog.map_position(district)
+		var screen := _to_screen(p)
+		if screen.x < -12.0 or screen.y < -12.0 or screen.x > _canvas.size.x + 12.0 or screen.y > _canvas.size.y + 12.0:
+			continue
+		var is_selected := str(district.get("id", "")) == str(_selected_district.get("id", ""))
+		var radius := 6.0 if is_selected else 3.1
+		var tint := Color(1.0, 0.78, 0.27) if is_selected else Color(0.53, 0.80, 0.84, 0.88)
+		_canvas.draw_circle(screen, radius, tint)
+		if is_selected:
+			_canvas.draw_arc(screen, 11.0, 0.0, TAU, 28, Color.WHITE, 1.8, true)
+			_canvas.draw_string_outline(font, screen + Vector2(9, -9), str(district.get("name_ar", "")), HORIZONTAL_ALIGNMENT_LEFT, -1, 15, 3, Color.BLACK)
+			_canvas.draw_string(font, screen + Vector2(9, -9), str(district.get("name_ar", "")), HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color.WHITE)
+		elif _zoom >= _fit_zoom() * 7.0:
+			_canvas.draw_string(font, screen + Vector2(4, -5), str(district.get("name_ar", "")), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(0.86, 0.91, 0.90, 0.9))
+	_canvas.draw_string(font, Vector2(18, _canvas.size.y - 18), "المصدر: Open Admin Data • CC BY 4.0 • النقاط مراكز إدارية وليست حدودًا أو طرقًا", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, UITheme.TEXT_MUTED)
+
 func _add_province_button(parent: Node, province: Dictionary) -> void:
 	var item := province.duplicate(true)
 	_button(parent, str(item.get("name", "محافظة")), Color(0.25, 0.31, 0.40), Callable(self, "_show_province").bind(item))
@@ -143,6 +262,8 @@ func _show_province(province: Dictionary) -> void:
 	_canvas.queue_redraw()
 
 func _focus_place(title: String, body: String, target: Vector3) -> void:
+	_national_atlas_mode = false
+	_update_atlas_button()
 	set_waypoint(target)
 	_center = _flat(target)
 	_zoom = maxf(_zoom, _fit_zoom() * 3.8)
@@ -150,7 +271,7 @@ func _focus_place(title: String, body: String, target: Vector3) -> void:
 	_info_body.text = body
 	_canvas.queue_redraw()
 
-func _button(parent: Node, text: String, color: Color, action: Callable) -> void:
+func _button(parent: Node, text: String, color: Color, action: Callable) -> Button:
 	var b := TapButton.new()
 	b.text = text
 	b.custom_minimum_size = Vector2(214, 54)
@@ -159,6 +280,7 @@ func _button(parent: Node, text: String, color: Color, action: Callable) -> void
 	UITheme.style_button(b, color, Color(1, 1, 1, 0.28), 12, 1)
 	b.pressed.connect(action)
 	parent.add_child(b)
+	return b
 
 func is_open() -> bool:
 	return _root.visible
@@ -173,8 +295,11 @@ func open() -> void:
 	_open_button.visible = false
 	add_to_group("map_open")
 	_touches.clear()
-	_center = _flat(player.global_position)
-	_zoom = _fit_zoom() * 1.4
+	if not _national_atlas_mode:
+		_center = _flat(player.global_position)
+		_zoom = _fit_zoom() * 1.4
+	else:
+		_zoom = clampf(_zoom, _fit_zoom(), _fit_zoom() * 18.0)
 	_canvas.queue_redraw()
 	if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -277,15 +402,45 @@ func _pan(pos: Vector2, relative: Vector2) -> void:
 	if pos.distance_to(_press_pos) > TAP_SLOP:
 		_moved = true
 	if _moved:
-		_center = (_center - relative / _zoom).clamp(Vector2(-WORLD, -WORLD), Vector2(WORLD, WORLD))
+		if _national_atlas_mode:
+			_center = (_center - relative / _zoom).clamp(Vector2(-720.0, -430.0), Vector2(720.0, 430.0))
+		else:
+			_center = (_center - relative / _zoom).clamp(Vector2(-WORLD, -WORLD), Vector2(WORLD, WORLD))
 		_canvas.queue_redraw()
 
 func _tap(pos: Vector2) -> void:
 	var w := _center + (pos - _canvas.size * 0.5) / _zoom
+	if _national_atlas_mode:
+		var best_governorate: Dictionary = {}
+		var governorate_distance := 15.0
+		for governorate in DistrictCatalog.get_governorates():
+			var gd := w.distance_to(DistrictCatalog.map_position(governorate)) * _zoom
+			if gd < governorate_distance:
+				governorate_distance = gd
+				best_governorate = governorate
+		if not best_governorate.is_empty():
+			_selected_district.clear()
+			_selected_governorate = best_governorate
+			_show_governorate(best_governorate)
+			return
+		var best: Dictionary = {}
+		var best_distance := 22.0 / maxf(_zoom, 0.0001)
+		for district in DistrictCatalog.get_all():
+			var d := w.distance_to(DistrictCatalog.map_position(district))
+			if d < best_distance:
+				best_distance = d
+				best = district
+		if not best.is_empty():
+			_selected_governorate.clear()
+			_selected_district = best
+			_show_district(best)
+		return
 	set_waypoint(Vector3(w.x, 0, w.y))
 	_canvas.queue_redraw()
 
 func _fit_zoom() -> float:
+	if _national_atlas_mode:
+		return minf(_canvas.size.x / 1380.0, _canvas.size.y / 680.0)
 	return minf(_canvas.size.x, _canvas.size.y) / (WORLD * 2.0 + 120.0)
 
 func _set_zoom(value: float) -> void:
@@ -308,6 +463,9 @@ func _text(at: Vector2, text: String, size: int, color: Color) -> void:
 	_canvas.draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_CENTER, 300, size, color)
 
 func _draw_map() -> void:
+	if _national_atlas_mode:
+		_draw_national_atlas()
+		return
 	_canvas.draw_rect(Rect2(Vector2.ZERO, _canvas.size), Color(0.05, 0.07, 0.11, 0.98))
 	_world_rect(Vector2.ZERO, Vector2(WORLD, WORLD) * 2.0, Color(0.42, 0.36, 0.26))
 	# قلب صنعاء

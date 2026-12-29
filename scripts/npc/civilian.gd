@@ -40,6 +40,7 @@ var _net_target_yaw: float = 0.0
 var _net_target_down: bool = false
 var _net_target_body_x: float = 0.0
 var _net_target_body_y: float = 0.0
+var geographic_mode: bool = false
 
 const MODEL_DIR := "res://assets/models/people/"
 const LOOKS := {
@@ -288,7 +289,7 @@ func tick(delta: float) -> void:
 			_probe -= delta
 			if _probe <= 0.0:
 				_probe = 0.35
-				var from := position + Vector3(0, 0.6, 0)
+				var from := (global_position if geographic_mode else position) + Vector3(0, 0.6, 0)
 				var q := PhysicsRayQueryParameters3D.create(from, from + dir * 1.1)
 				q.collision_mask = 1 | 4 | 16
 				if not get_world_3d().direct_space_state.intersect_ray(q).is_empty():

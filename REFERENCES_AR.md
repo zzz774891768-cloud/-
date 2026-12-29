@@ -1,4 +1,4 @@
-# مراجع جغرافية وبصرية — لعبة الراشدي 8.0.30
+# مراجع جغرافية وبصرية — لعبة الراشدي 8.0.32
 
 هذه المراجع استُخدمت للتحقق الأولي من أسماء الأماكن ومراكزها وسمات العمارة والطبيعة. الصور ومقاطع الفيديو ليست ملفات مضمّنة في اللعبة؛ لا يجوز استخراجها وإعادة توزيعها دون إذن أصحاب الحقوق.
 
@@ -14,8 +14,6 @@
 
 - [Raymah: Yemen's Hidden Paradise Between Mountains and Valleys](https://www.youtube.com/watch?v=VGZX81Eg-CI): مشاهد من ريمة ومدرجاتها وأوديتها.
 - [Yemen from Above — The Hanging Villages, Part 1](https://www.youtube.com/watch?v=P_ALETFPpzI): لقطات جوية لقرى جبلية في المحويت وحجة.
-- [DW Documentary — Socotra](https://www.youtube.com/watch?v=Chkro9-ITYM): مرجع بصري لبيئة سقطرى والنباتات المستوطنة.
-- [Documentary footage — Hadibo / Socotra](https://www.youtube.com/watch?v=L_db3-RKdDw): مشاهد من حديبو والبيئة العمرانية الساحلية.
 
 ## الإحداثيات والأسماء
 
@@ -30,3 +28,40 @@
 - أسماء المراكز والبلدات الواردة في `data/places/` مأخوذ بعضها من طلب المستخدم، وبعض الإحداثيات من GeoNames. الأسماء التي لا تملك إحداثية موثقة تبقى بلا lat/lon.
 - بيانات الطرق من OpenStreetMap تخضع لشروط ODbL عند استخدامها/اشتقاق قواعد بيانات منها؛ يجب تضمين النسبة والترخيص عند دمجها فعلياً. لم يتم تنزيل قاعدة الطرق أو تضمينها في إصدار 8.0.30.
 - مقاطع YouTube وصفحات UNESCO مواد مرجعية فقط. لا تنسخ صورها أو فيديوهاتها إلى ملفات اللعبة دون ترخيص واضح.
+
+## قاعدة المديريات الإدارية المضافة في 8.0.31
+- [Open Admin Data — Yemen Administrative Divisions](https://github.com/open-admin-data/yemen-administrative-divisions): بيانات 335 مركز مديرية ضمن 22 محافظة/إقليماً، مع نقاط إحداثية ومعرفات إدارية. الترخيص `CC-BY-4.0`. تُنسب البيانات إلى Open Admin Data كما هو موضح في ملف `data/geo/yemen_districts.json`.
+- ملاحظة: هذه إحداثيات مراكز المديريات وليست polygon حدودًا، ولا شبكة شوارع ولا مواقع جميع القرى. إسقاطها داخل اللعبة تقريبي للعرض فقط.
+
+## خرائط الطرق والتضاريس المرجعية التي لم تُدمج بعد
+- [Geofabrik — Yemen OSM extract](https://download.geofabrik.de/asia/yemen.html): ملف PBF وصيغ GeoPackage/Shape. صفحة التنزيل تعرض ملف PBF بحجم يقارب 41.5 MB وتاريخ بيانات محدد؛ لم يُضمّن المستخرج في هذه الحزمة لأن تنزيله ومعالجته لم ينجحا في بيئة التعديل.
+- [HOT / HDX — Roads of Yemen](https://geodiscovery.uwm.edu/catalog/hdx-f3f3cc68-1a28-4b96-a113-60eebe0ca9ef): بيانات طرق OSM لعام 2026 بأكثر من صيغة، لكن التغطية تعتمد على نشاط المساهمين وقد تكون ضعيفة في المناطق النائية. يلزم حفظ نسبة OpenStreetMap والترخيص `ODbL`.
+- [Copernicus DEM](https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM): مصدر محتمل لارتفاعات سطحية 30m/90m، وأدوات التحويل إلى Terrain أُضيفت في 8.0.32؛ لم تُضمّن بيانات DEM الخام.
+- صور صنعاء القديمة، قرى ريمة، شبام حضرموت، وسقطرى استُخدمت لفهم اختلاف الواجهات والكتل العمرانية. لا توجد منها صور منسوخة داخل أصول اللعبة.
+
+## مراجع التوسعة الجغرافية 8.0.32
+
+### بيانات قابلة للاستيراد
+- Geofabrik — Yemen OpenStreetMap extract (تُحدّث يوميًا): https://download.geofabrik.de/asia/yemen.html
+- OpenStreetMap attribution and ODbL: https://www.openstreetmap.org/copyright
+- OCHA / HDX Yemen administrative boundaries COD-AB (ADM1/ADM2): https://data.humdata.org/dataset/cod-ab-yem
+- Copernicus DEM GLO-30: https://spacedata.copernicus.eu/collections/copernicus-digital-elevation-model
+- Open Admin Data Yemen administrative data (22 محافظات و335 مديرية، مراكز إدارية وإسناد CC BY 4.0): https://github.com/open-admin-data/yemen-administrative-divisions
+
+### مراجع مشاهدة بصرية، وليست ملفات مضمّنة
+- قرى ريمة من الجو: https://www.youtube.com/watch?v=VGZX81Eg-CI
+- القرى الجبلية المعلقة في المحويت وحجة: https://www.youtube.com/watch?v=P_ALETFPpzI
+- [Yemen Heritage Series — Old Walled City of Shibam](https://www.youtube.com/watch?v=Dn9q7htcQKM): مادة UNESCO عن المدينة التاريخية (2020).
+- [The Desert Gazelle — Shibam and the Mud Skyscrapers](https://www.youtube.com/watch?v=CQjUBfYgeN4): مادة مصورة عن شبام منشورة في 31 مايو 2026.
+- صنعاء القديمة: https://www.youtube.com/watch?v=3dYq39myLss
+
+ملاحظة: الفيديوهات والصور تستخدم لدراسة الطرز المرئية فقط. لا تُنسخ المواد المحمية إلى ملفات اللعبة دون إذن. التغطية الجغرافية لـOSM متفاوتة، خصوصًا في الأرياف؛ يجب مقارنة أي منطقة حساسة بمصدر محلي أو رفع ميداني.
+
+
+
+## مراجع هندسة العالم 3D — 8.0.32
+- [Geofabrik Yemen OSM extract](https://download.geofabrik.de/asia/yemen.html): شبكة الطرق وبصمات المباني والأماكن التي رُسمت في OSM. تحديث يومي، وتغطية المساهمين متفاوتة.
+- [OCHA/HDX Yemen COD-AB](https://data.humdata.org/dataset/cod-ab-yem): حدود إدارية ADM1/ADM2، لا تمثل مخططات القطع أو الشوارع.
+- [Copernicus DEM GLO-30](https://spacedata.copernicus.eu/collections/copernicus-digital-elevation-model): نموذج سطح رقمي بخلية اسمية 30م، وليس نموذج أرض عارية ولا مسحًا لكل منزل.
+- أداة DEM في هذا الإصدار تنتج قطاعات 10×10 كم بدقة 334 عينة/ضلع، وترميز uint16 بدقة 0.1م مع إزاحة -500م؛ لا تُعتبر بلاطات البيانات مثبتة حتى تُنزّل وتُعالج بنجاح.
+- مراجع YouTube المصححة: شبام حضرموت https://www.youtube.com/watch?v=CQjUBfYgeN4 ، صنعاء القديمة https://www.youtube.com/watch?v=3dYq39myLss ، ريمة https://www.youtube.com/watch?v=VGZX81Eg-CI ، قرى المحويت وحجة https://www.youtube.com/watch?v=P_ALETFPpzI .

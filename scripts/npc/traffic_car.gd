@@ -12,7 +12,9 @@ var _speed: float = 0.0
 var _check: float = 0.0
 var _blocked: bool = false
 var _blocked_time: float = 0.0
-var _mesh: MeshInstance3D
+var _visual_root: Node3D
+var vehicle_model: String = ""
+var route_is_local: bool = false
 var _dust: CPUParticles3D
 
 func _ready() -> void:
@@ -25,13 +27,31 @@ func _ready() -> void:
 	collider.shape = shape
 	collider.position.y = 0.85
 	add_child(collider)
-	var mesh := MeshInstance3D.new()
-	mesh.mesh = MeshKit.build("traffic_car_%d" % color_index, _fill)
-	mesh.visibility_range_end = 220.0
-	add_child(mesh)
-	_mesh = mesh
+	_visual_root = Node3D.new()
+	add_child(_visual_root)
+	var loaded_visual := false
+	if not vehicle_model.is_empty() and ResourceLoader.exists(vehicle_model):
+		var packed := ModelUtils.load_scene(vehicle_model)
+		if packed != null:
+			var instance := packed.instantiate() as Node3D
+			if instance != null:
+				var bounds := ModelUtils.fit_to_height(instance, 1.62, true)
+				instance.position.x -= bounds.position.x + bounds.size.x * 0.5
+				instance.position.z -= bounds.position.z + bounds.size.z * 0.5
+				ModelUtils.set_view_range(instance, 220.0)
+				_visual_root.add_child(instance)
+				loaded_visual = true
+	if not loaded_visual:
+		var mesh := MeshInstance3D.new()
+		mesh.mesh = MeshKit.build("traffic_car_%d" % color_index, _fill)
+		mesh.visibility_range_end = 220.0
+		_visual_root.add_child(mesh)
 	_dust = VehicleDust.trail()
 	add_child(_dust)
+	if route.size() < 2:
+		push_warning("سيارة المرور لم تستلم مساراً صالحاً؛ سيتم حذفها بأمان.")
+		queue_free()
+		return
 	position = route[0]
 
 # مقدمة السيارة باتجاه +Z
@@ -61,8 +81,12 @@ func _physics_process(delta: float) -> void:
 	var cam := get_viewport().get_camera_3d()
 	if cam == null or cam.global_position.distance_to(global_position) > 240.0:
 		return
+	if route.size() < 2:
+		return
+	target_index = clampi(target_index, 0, route.size() - 1)
 	var goal: Vector3 = route[target_index]
-	var to: Vector3 = goal - global_position
+	var current_position: Vector3 = position if route_is_local else global_position
+	var to: Vector3 = goal - current_position
 	to.y = 0.0
 	if to.length() < 0.8:
 		target_index = (target_index + 1) % route.size()
@@ -77,20 +101,26 @@ func _physics_process(delta: float) -> void:
 	var wanted: float = 0.0 if _blocked else (cruise if to.length() > 7.0 else cruise * 0.45)
 	# السائق يهدّئ قبل المطب، وسيارته تهتز فوقه
 	var ahead: Vector3 = global_position + direction * 4.0
-	if RoadBuilder.surface_offset(ahead.x, ahead.z) > 0.0 or RoadBuilder.surface_offset(global_position.x, global_position.z) > 0.0:
+	if not route_is_local and (RoadBuilder.surface_offset(ahead.x, ahead.z) > 0.0 or RoadBuilder.surface_offset(global_position.x, global_position.z) > 0.0):
 		wanted = minf(wanted, 3.5)
-	var fwd: Vector3 = global_transform.basis.z
-	var f: Vector3 = global_position + fwd * 1.35
-	var r: Vector3 = global_position - fwd * 1.35
-	var hf: float = RoadBuilder.surface_offset(f.x, f.z)
-	var hr: float = RoadBuilder.surface_offset(r.x, r.z)
-	_mesh.position.y = (hf + hr) * 0.75
-	_mesh.rotation.x = -atan((hf - hr) * 1.6 / 2.7)
+	if not route_is_local:
+		var fwd: Vector3 = global_transform.basis.z
+		var f: Vector3 = global_position + fwd * 1.35
+		var r: Vector3 = global_position - fwd * 1.35
+		var hf: float = RoadBuilder.surface_offset(f.x, f.z)
+		var hr: float = RoadBuilder.surface_offset(r.x, r.z)
+		if _visual_root != null:
+			_visual_root.position.y = (hf + hr) * 0.75
+			_visual_root.rotation.x = -atan((hf - hr) * 1.6 / 2.7)
 	_dust.emitting = _speed > 6.0
 	_dust.color.a = 0.18
 	_speed = move_toward(_speed, wanted, (18.0 if _blocked else 4.0) * delta)
-	global_position += direction * minf(_speed * delta, to.length())
-	rotation.y = lerp_angle(rotation.y, atan2(direction.x, direction.z), minf(1.0, delta * 6.0))
+	if route_is_local:
+		position += direction * minf(_speed * delta, to.length())
+		rotation.y = lerp_angle(rotation.y, atan2(direction.x, direction.z), minf(1.0, delta * 6.0))
+	else:
+		global_position += direction * minf(_speed * delta, to.length())
+		rotation.y = lerp_angle(rotation.y, atan2(direction.x, direction.z), minf(1.0, delta * 6.0))
 
 func _someone_ahead(direction: Vector3) -> bool:
 	for group in ["combatants", "vehicles", "civilians", "traffic"]:

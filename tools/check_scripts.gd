@@ -11,8 +11,10 @@ func _ready() -> void:
 	_scan("res://data/places")
 	_check_place_catalog()
 	_check_sector_coordinates()
+	_check_district_catalog()
+	_check_osm_settlement_index()
 	if _failed.is_empty():
-		print("CHECK OK: %d scripts" % _count)
+		print("CHECK OK: %d scripts | 22 governorates | 335 districts" % _count)
 		get_tree().quit(0)
 	else:
 		for path in _failed:
@@ -60,3 +62,75 @@ func _check_sector_coordinates() -> void:
 	var relative: Vector3 = sector_script.relative_position(Vector2i.ZERO, Vector3.ZERO, decoded["sector"], decoded["local"])
 	if relative.distance_to(Vector3(2300.0, 5.0, -2300.0)) > 0.01:
 		_failed.append("WorldSectorCoordinates: فشل استعادة الموضع العام")
+
+
+func _check_district_catalog() -> void:
+	var catalog_script = load("res://scripts/world/district_catalog.gd")
+	if catalog_script == null:
+		_failed.append("DistrictCatalog: تعذر تحميل الفهرس")
+		return
+	var districts: Array = catalog_script.get_all()
+	if districts.size() != 335:
+		_failed.append("DistrictCatalog: المتوقع 335 مديرية، الموجود %d" % districts.size())
+		return
+	var seen: Dictionary = {}
+	for district in districts:
+		var district_id := str(district.get("id", ""))
+		var lat := float(district.get("lat", 999.0))
+		var lon := float(district.get("lon", 999.0))
+		if district_id.is_empty() or seen.has(district_id):
+			_failed.append("DistrictCatalog: معرّف فارغ أو مكرر: " + district_id)
+			return
+		if lat < 11.0 or lat > 19.5 or lon < 41.0 or lon > 56.0:
+			_failed.append("DistrictCatalog: إحداثية خارج النطاق: " + district_id)
+			return
+		seen[district_id] = true
+	var governorates: Array = catalog_script.get_governorates()
+	if governorates.size() != 22:
+		_failed.append("DistrictCatalog: المتوقع 22 مركز محافظة، الموجود %d" % governorates.size())
+		return
+	var governorate_ids: Dictionary = {}
+	var actual_counts: Dictionary = {}
+	for governorate in governorates:
+		var governorate_id := str(governorate.get("id", ""))
+		var gov_lat := float(governorate.get("lat", 999.0))
+		var gov_lon := float(governorate.get("lon", 999.0))
+		if governorate_id.is_empty() or governorate_ids.has(governorate_id) or str(governorate.get("name_ar", "")).is_empty():
+			_failed.append("DistrictCatalog: معرّف أو اسم محافظة فارغ/مكرر: " + governorate_id)
+			return
+		if gov_lat < 11.0 or gov_lat > 19.5 or gov_lon < 41.0 or gov_lon > 56.0:
+			_failed.append("DistrictCatalog: إحداثية مركز محافظة خارج نطاق اليمن: " + governorate_id)
+			return
+		governorate_ids[governorate_id] = true
+		actual_counts[governorate_id] = 0
+	for district in districts:
+		var owner_id := str(district.get("governorate_id", ""))
+		if not governorate_ids.has(owner_id):
+			_failed.append("DistrictCatalog: مديرية مرتبطة بمحافظة غير معروفة: " + str(district.get("id", "")))
+			return
+		actual_counts[owner_id] = int(actual_counts.get(owner_id, 0)) + 1
+	for governorate in governorates:
+		var gov_id := str(governorate.get("id", ""))
+		var expected := int(governorate.get("district_count", -1))
+		var actual := int(actual_counts.get(gov_id, 0))
+		if expected != actual:
+			_failed.append("DistrictCatalog: عدد مديريات %s لا يطابق المصدر (%d/%d)" % [str(governorate.get("name_ar", gov_id)), actual, expected])
+			return
+
+
+func _check_osm_settlement_index() -> void:
+	var index_path := "res://data/world/place_index.json"
+	if not FileAccess.file_exists(index_path):
+		return # بيانات OSM لم تُستورد بعد؛ ليست مطلوبة لفحص ملفات المشروع الخام.
+	var catalog_script = load("res://scripts/world/streaming/yemen_place_catalog.gd")
+	if catalog_script == null:
+		_failed.append("YemenPlaceCatalog: تعذر تحميل مفهرس المستوطنات")
+		return
+	var places: Array = catalog_script.get_all()
+	var file := FileAccess.open(index_path, FileAccess.READ)
+	if file == null:
+		_failed.append("YemenPlaceCatalog: تعذر فتح place_index.json")
+		return
+	var parsed: Variant = JSON.parse_string(file.get_as_text())
+	if not parsed is Dictionary or places.size() != int(parsed.get("count", -1)):
+		_failed.append("YemenPlaceCatalog: عدد المستوطنات لا يطابق فهرس OSM")

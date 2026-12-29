@@ -151,6 +151,17 @@ func _build_menu() -> void:
 				n.visible = true)
 	hh.add_child(btn_home)
 
+	var btn_yemen_explore := Button.new()
+	btn_yemen_explore.text = "استكشاف اليمن 3D"
+	btn_yemen_explore.custom_minimum_size = Vector2(190, 60)
+	btn_yemen_explore.add_theme_font_size_override("font_size", 17)
+	UITheme.style_button(btn_yemen_explore, UITheme.BLUE, Color(0.45, 0.72, 0.98, 0.45), 12, 2)
+	btn_yemen_explore.pressed.connect(func():
+		AudioManager.play("ui_click")
+		get_tree().change_scene_to_file("res://scenes/yemen_explorer.tscn")
+	)
+	hh.add_child(btn_yemen_explore)
+
 	# --- NAVIGATION TABS ---
 	var nav_h := HFlowContainer.new()
 	nav_h.add_theme_constant_override("h_separation", 8)
@@ -196,7 +207,7 @@ func _build_menu() -> void:
 	stack.custom_minimum_size.y = maxf(460.0, tab_min_height + 20.0)
 
 	# Subtle footer credit
-	var credit := UITheme.make_label("تطوير عبدالرحمن الراشدي  |  الإصدار v8.0.12", 12, UITheme.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+	var credit := UITheme.make_label("تطوير عبدالرحمن الراشدي  |  الإصدار v8.0.32", 12, UITheme.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER)
 	root_v.add_child(credit)
 
 func _build_tab_play() -> Control:
