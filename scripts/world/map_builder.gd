@@ -25,7 +25,8 @@ func _set_loading_status(value: String) -> void:
 
 const ConstructionSiteScript = preload("res://scripts/world/construction_site.gd")
 
-const WORLD_HALF := 400.0
+const WORLD_HALF := 2200.0
+const LandmarkKit := preload("res://scripts/world/landmarks.gd")
 var _player: PlayerController = null
 var _hud: CanvasLayer = null
 var _match_timer_accum: float = 0.0
@@ -45,6 +46,9 @@ var _match_start_pending: bool = true
 var _multiplayer_ready_reported: bool = false
 var _next_bot_network_id: int = 1
 var _world_snapshot_timer: float = 0.0
+const WORLD_SNAPSHOT_INTERVAL := 0.2
+var _snapshot_tick: int = 0
+var _sent_vehicle_states: Dictionary = {} # vehicle_id -> آخر حالة أُرسلت
 var _match_snapshot_timer: float = 0.0
 var _last_match_active_sent: bool = false
 var _network_broadcast_sequence: int = 0
@@ -299,11 +303,9 @@ func _build_backdrop_scaled() -> void:
 			n.scale = Vector3(n.scale.x * k, n.scale.y, n.scale.z * k)
 
 func _build_cities() -> void:
-	var specs := [
-		["north", "مدينة الشمال", Vector3(0, 0, -290), Color(0.78, 0.6, 0.45)],
-		["east", "المدينة الصناعية", Vector3(290, 0, 0), Color(0.55, 0.6, 0.66)],
-		["west", "مدينة الواحة", Vector3(-290, 0, 0), Color(0.55, 0.7, 0.55)],
-	]
+	var specs := []
+	for yc in YemenWorld.CITIES:
+		specs.append([str(yc["id"]), str(yc["name"]), yc["pos"], yc["tint"]])
 	for city_index in range(specs.size()):
 		var spec: Array = specs[city_index]
 		var city := City.new()
@@ -324,6 +326,7 @@ func _build_cities() -> void:
 			add_child(garrison)
 		await get_tree().process_frame
 	# احتفظ بالمدنيين في كل الأطوار؛ يتطابق عددهم الابتدائي في LAN، أما حركة NPC الحية فستدخل مزامنتها ضمن الجزء الرابع.
+	_build_highway_signs()
 	await _spawn_civilians()
 	var compass := CityCompass.new()
 	compass.player = _player
@@ -341,6 +344,27 @@ func _build_cities() -> void:
 	var panel := DevelopmentPanel.new()
 	panel.player = _player
 	add_child(panel)
+
+func _build_highway_signs() -> void:
+	var sign_batch := StaticBatch.new(self)
+	var post_col := Color(0.26, 0.28, 0.31)
+	var board_col := Color(0.08, 0.36, 0.22)
+	var signs := YemenWorld.HIGHWAY_SIGNS
+	for sp in signs:
+		var pos: Vector3 = sp[0]
+		var yaw := deg_to_rad(float(sp[1]))
+		var xf := Transform3D(Basis(Vector3.UP, yaw), pos)
+		sign_batch.box(xf, Vector3(0, 2.8, 0), Vector3(0.22, 5.6, 0.22), post_col, true)
+		sign_batch.box(xf, Vector3(0, 5.0, 0.08), Vector3(5.6, 1.35, 0.14), board_col, false)
+		var lbl := Label3D.new()
+		lbl.text = str(sp[2])
+		lbl.font_size = 44
+		lbl.pixel_size = 0.0085
+		lbl.modulate = Color(0.96, 0.96, 0.90)
+		lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		lbl.position = pos + Vector3(0, 5.05, 0)
+		add_child(lbl)
+	sign_batch.commit(220.0, false)
 
 func _spawn_civilians() -> void:
 	var crowd := CivilianManager.new()
@@ -459,24 +483,24 @@ func _build_street_lights() -> void:
 
 func _build_map_backdrop() -> void:
 	if GameState.selected_map == 1:
-		# Integrate city_mini.glb as dramatic urban skyline ring around the playable city arena
-		var b_path := "res://assets/models/environment/city_mini.glb"
-		if ResourceLoader.exists(b_path):
-			var sc: PackedScene = load(b_path)
-			if sc:
-				for cfg in [
-					{"pos": Vector3(-188, -1, -188), "rot": 0.0},
-					{"pos": Vector3(188, -1, -188),  "rot": 90.0},
-					{"pos": Vector3(188, -1, 188),   "rot": 180.0},
-					{"pos": Vector3(-188, -1, 188),  "rot": -90.0},
-				]:
-					var inst := sc.instantiate() as Node3D
-					if inst:
-						inst.position = cfg["pos"]
-						inst.rotation_degrees = Vector3(0, float(cfg["rot"]), 0)
-						ModelUtils.fit_to_height(inst, 28.0, true)
-						add_child(inst)
-						await get_tree().process_frame
+		# أفق المدينة مبني بالكود: كان city_mini.glb يضيف مئات أسطح الرسم.
+		var corner := 0
+		for cfg in [
+			{"pos": Vector3(-188, -1, -188), "rot": 0.0},
+			{"pos": Vector3(188, -1, -188),  "rot": 90.0},
+			{"pos": Vector3(188, -1, 188),   "rot": 180.0},
+			{"pos": Vector3(-188, -1, 188),  "rot": -90.0},
+		]:
+			var holder := Node3D.new()
+			holder.position = cfg["pos"]
+			holder.rotation_degrees = Vector3(0, float(cfg["rot"]), 0)
+			add_child(holder)
+			var batch := StaticBatch.new(holder)
+			batch.CHUNK_OVERRIDE = 1.0
+			LandmarkKit.skyline(batch, Transform3D.IDENTITY, 4100 + corner)
+			batch.commit(0.0, false)
+			corner += 1
+			await get_tree().process_frame
 	else:
 		# Clean natural sandstone mountain & desert dune ridges framing all 4 horizons (no cartoon cactus blobs!)
 		var ridge_colors: Array[Color] = [
@@ -848,10 +872,11 @@ func _build_scenic_town_and_cover() -> void:
 		var xf := Transform3D(Basis(Vector3.UP, deg_to_rad(spec[2])), spec[1])
 		TownBuilding.build(landmarks, self, xf, spec[0], landmark_detail)
 		await get_tree().process_frame
+	# بوابة الطريق: كانت مجسماً بتصادم مصمت يسد الطريق الرئيسي.
+	LandmarkKit.gate(landmarks, Transform3D(Basis.IDENTITY, Vector3(0, 0, 126)), 13.0, 4.0, 9.0, LandmarkKit.STONE_DARK.lightened(0.15))
 	landmarks.commit(0.0)
 	if landmark_detail != null:
 		landmark_detail.commit(110.0, false)
-	_place_glb_fitted(self, "res://assets/models/buildings/wall_tower.glb", Vector3(0, 0, 126), Vector3(0, 180, 0), 8.5, true, true)
 	await get_tree().process_frame
 	# Tactical cover walls around central plaza.
 	var cover_walls := [
@@ -966,6 +991,39 @@ func _spawn_vehicles() -> void:
 		{"net_id": 4, "id": "pickup", "name": "بيك أب أزرق", "model": "res://assets/models/vehicles/pickup_truck.glb", "pos": Vector3(-42.0, 0.1, -24.0), "rot": 90.0, "target_h": 1.85, "speed": 22.0, "hp": 260, "tint": Color(0.18, 0.34, 0.58), "seats": [Vector3(-0.48, 0.72, 0.25), Vector3(0.48, 0.72, 0.25), Vector3(-0.48, 0.78, -1.15), Vector3(0.48, 0.78, -1.15)]},
 		{"net_id": 5, "id": "suv", "name": "دفع رباعي عسكري", "model": "res://assets/models/vehicles/suv.glb", "pos": Vector3(42.0, 0.1, 24.0), "rot": -90.0, "target_h": 1.72, "speed": 20.0, "hp": 300, "tint": Color(0.28, 0.36, 0.24), "seats": [Vector3(-0.48, 0.68, 0.2), Vector3(0.48, 0.68, 0.2), Vector3(-0.48, 0.68, -0.95), Vector3(0.48, 0.68, -0.95)]},
 		{"net_id": 6, "id": "motorcycle", "name": "دراجة رياضية", "model": "res://assets/models/vehicles/motorcycle.glb", "pos": Vector3(18.0, 0.1, -18.0), "rot": 0.0, "target_h": 1.35, "speed": 29.0, "hp": 130, "tint": Color(0.14, 0.42, 0.82), "seats": [Vector3(0.0, 0.78, 0.0), Vector3(0.0, 0.80, -0.52)]},
+		# سيارات الحي التجاري (استبدلت المجسمات الثابتة بسيارات حقيقية قابلة للركوب والقيادة)
+		{"net_id": 7, "id": "suv", "name": "دفع رباعي تجاري", "model": "res://assets/models/vehicles/suv.glb", "tint": Color(0.26, 0.30, 0.36), "pos": Vector3(182.6, 0.1, -262.0), "rot": 0.0, "target_h": 1.72, "speed": 21.0, "hp": 290, "seats": [Vector3(-0.48, 0.68, 0.2), Vector3(0.48, 0.68, 0.2), Vector3(-0.48, 0.68, -0.95), Vector3(0.48, 0.68, -0.95)]},
+		{"net_id": 8, "id": "pickup", "name": "بيك أب تجاري", "model": "res://assets/models/vehicles/pickup_truck.glb", "tint": Color(0.70, 0.24, 0.20), "pos": Vector3(182.6, 0.1, -202.0), "rot": 0.0, "target_h": 1.85, "speed": 22.0, "hp": 260, "seats": [Vector3(-0.48, 0.72, 0.25), Vector3(0.48, 0.72, 0.25), Vector3(-0.48, 0.78, -1.15), Vector3(0.48, 0.78, -1.15)]},
+		{"net_id": 9, "id": "suv", "name": "دفع رباعي فضي", "model": "res://assets/models/vehicles/suv.glb", "tint": Color(0.76, 0.78, 0.80), "pos": Vector3(182.6, 0.1, -142.0), "rot": 180.0, "target_h": 1.72, "speed": 21.0, "hp": 290, "seats": [Vector3(-0.48, 0.68, 0.2), Vector3(0.48, 0.68, 0.2), Vector3(-0.48, 0.68, -0.95), Vector3(0.48, 0.68, -0.95)]},
+		# سيارات خط السفر ومحطات البنزين
+		{"net_id": 10, "id": "pickup", "name": "بيك أب محطة صنعاء الشرقية", "model": "res://assets/models/vehicles/pickup_truck.glb", "tint": Color(0.84, 0.78, 0.62), "pos": Vector3(250.0, 0.1, 26.0), "rot": 90.0, "target_h": 1.85, "speed": 24.0, "hp": 260, "seats": [Vector3(-0.48, 0.72, 0.25), Vector3(0.48, 0.72, 0.25), Vector3(-0.48, 0.78, -1.15), Vector3(0.48, 0.78, -1.15)]},
+		{"net_id": 11, "id": "buggy", "name": "عربة خط ذمار", "model": "res://assets/models/vehicles/buggy.glb", "tint": Color(0.22, 0.56, 0.82), "pos": Vector3(16.0, 0.1, 360.0), "rot": 0.0, "target_h": 1.40, "speed": 30.0, "hp": 200, "seats": [Vector3(-0.35, 0.58, 0.0), Vector3(0.35, 0.58, 0.0)]},
+		{"net_id": 12, "id": "suv", "name": "دفع رباعي خط عمران", "model": "res://assets/models/vehicles/suv.glb", "tint": Color(0.20, 0.42, 0.34), "pos": Vector3(16.0, 0.1, -360.0), "rot": 180.0, "target_h": 1.72, "speed": 24.0, "hp": 300, "seats": [Vector3(-0.48, 0.68, 0.2), Vector3(0.48, 0.68, 0.2), Vector3(-0.48, 0.68, -0.95), Vector3(0.48, 0.68, -0.95)]},
+		{"net_id": 13, "id": "motorcycle", "name": "دراجة خط الحديدة", "model": "res://assets/models/vehicles/motorcycle.glb", "tint": Color(0.92, 0.56, 0.12), "pos": Vector3(-330.0, 0.1, -26.0), "rot": -90.0, "target_h": 1.35, "speed": 32.0, "hp": 140, "seats": [Vector3(0.0, 0.78, 0.0), Vector3(0.0, 0.80, -0.52)]},
+		{"net_id": 14, "id": "pickup", "name": "بيك أب خط عدن", "model": "res://assets/models/vehicles/pickup_truck.glb", "tint": Color(0.28, 0.54, 0.74), "pos": Vector3(16.0, 0.1, 1480.0), "rot": 0.0, "target_h": 1.85, "speed": 26.0, "hp": 260, "seats": [Vector3(-0.48, 0.72, 0.25), Vector3(0.48, 0.72, 0.25), Vector3(-0.48, 0.78, -1.15), Vector3(0.48, 0.78, -1.15)]},
+		{"net_id": 15, "id": "suv", "name": "دفع رباعي خط حضرموت", "model": "res://assets/models/vehicles/suv.glb", "tint": Color(0.86, 0.82, 0.70), "pos": Vector3(1150.0, 0.1, 38.0), "rot": 90.0, "target_h": 1.72, "speed": 24.0, "hp": 300, "seats": [Vector3(-0.48, 0.68, 0.2), Vector3(0.48, 0.68, 0.2), Vector3(-0.48, 0.68, -0.95), Vector3(0.48, 0.68, -0.95)]},
+		# سيارات القرى اليمنية (net_id 16..23)
+		{"net_id": 16, "id": "pickup", "name": "شاص شبام كوكبان", "model": "res://assets/models/vehicles/pickup_truck.glb", "tint": Color(0.76, 0.68, 0.50), "pos": Vector3(-95.0, 0.1, -480.0), "rot": 90.0, "target_h": 1.85, "speed": 23.0, "hp": 260, "seats": [Vector3(-0.48, 0.72, 0.25), Vector3(0.48, 0.72, 0.25), Vector3(-0.48, 0.78, -1.15), Vector3(0.48, 0.78, -1.15)]},
+		{"net_id": 17, "id": "suv", "name": "دفع رباعي حوث", "model": "res://assets/models/vehicles/suv.glb", "tint": Color(0.90, 0.90, 0.88), "pos": Vector3(95.0, 0.1, -1080.0), "rot": -90.0, "target_h": 1.72, "speed": 23.0, "hp": 300, "seats": [Vector3(-0.48, 0.68, 0.2), Vector3(0.48, 0.68, 0.2), Vector3(-0.48, 0.68, -0.95), Vector3(0.48, 0.68, -0.95)]},
+		{"net_id": 18, "id": "buggy", "name": "عربة حدة", "model": "res://assets/models/vehicles/buggy.glb", "tint": Color(0.28, 0.64, 0.36), "pos": Vector3(95.0, 0.1, 290.0), "rot": 0.0, "target_h": 1.40, "speed": 28.0, "hp": 200, "seats": [Vector3(-0.35, 0.58, 0.0), Vector3(0.35, 0.58, 0.0)]},
+		{"net_id": 19, "id": "pickup", "name": "بيك أب يريم", "model": "res://assets/models/vehicles/pickup_truck.glb", "tint": Color(0.22, 0.44, 0.26), "pos": Vector3(-95.0, 0.1, 960.0), "rot": 180.0, "target_h": 1.85, "speed": 23.0, "hp": 260, "seats": [Vector3(-0.48, 0.72, 0.25), Vector3(0.48, 0.72, 0.25), Vector3(-0.48, 0.78, -1.15), Vector3(0.48, 0.78, -1.15)]},
+		{"net_id": 20, "id": "motorcycle", "name": "دراجة المخا", "model": "res://assets/models/vehicles/motorcycle.glb", "tint": Color(0.16, 0.58, 0.84), "pos": Vector3(-1040.0, 0.1, 520.0), "rot": 90.0, "target_h": 1.35, "speed": 31.0, "hp": 140, "seats": [Vector3(0.0, 0.78, 0.0), Vector3(0.0, 0.80, -0.52)]},
+		{"net_id": 21, "id": "suv", "name": "دفع رباعي زبيد", "model": "res://assets/models/vehicles/suv.glb", "tint": Color(0.84, 0.74, 0.54), "pos": Vector3(-920.0, 0.1, 90.0), "rot": -90.0, "target_h": 1.72, "speed": 22.0, "hp": 300, "seats": [Vector3(-0.48, 0.68, 0.2), Vector3(0.48, 0.68, 0.2), Vector3(-0.48, 0.68, -0.95), Vector3(0.48, 0.68, -0.95)]},
+		{"net_id": 22, "id": "buggy", "name": "عربة صرواح", "model": "res://assets/models/vehicles/buggy.glb", "tint": Color(0.86, 0.48, 0.14), "pos": Vector3(480.0, 0.1, -120.0), "rot": 90.0, "target_h": 1.40, "speed": 29.0, "hp": 200, "seats": [Vector3(-0.35, 0.58, 0.0), Vector3(0.35, 0.58, 0.0)]},
+		{"net_id": 23, "id": "pickup", "name": "بيك أب تريم", "model": "res://assets/models/vehicles/pickup_truck.glb", "tint": Color(0.92, 0.90, 0.84), "pos": Vector3(1220.0, 0.1, 140.0), "rot": 0.0, "target_h": 1.85, "speed": 24.0, "hp": 260, "seats": [Vector3(-0.48, 0.72, 0.25), Vector3(0.48, 0.72, 0.25), Vector3(-0.48, 0.78, -1.15), Vector3(0.48, 0.78, -1.15)]},
+		# سيارات المدن والقرى والمحطات الإضافية (net_id 24..35)
+		{"net_id": 24, "id": "suv", "name": "دفع رباعي حجة", "model": "res://assets/models/vehicles/suv.glb", "tint": Color(0.68, 0.62, 0.50), "pos": Vector3(-760.0, 0.1, -808.0), "rot": 0.0, "target_h": 1.72, "speed": 24.0, "hp": 300, "seats": [Vector3(-0.48, 0.68, 0.2), Vector3(0.48, 0.68, 0.2), Vector3(-0.48, 0.68, -0.95), Vector3(0.48, 0.68, -0.95)]},
+		{"net_id": 25, "id": "pickup", "name": "شاص شبوة", "model": "res://assets/models/vehicles/pickup_truck.glb", "tint": Color(0.82, 0.66, 0.42), "pos": Vector3(1140.0, 0.1, 992.0), "rot": 90.0, "target_h": 1.85, "speed": 25.0, "hp": 270, "seats": [Vector3(-0.48, 0.72, 0.25), Vector3(0.48, 0.72, 0.25), Vector3(-0.48, 0.78, -1.15), Vector3(0.48, 0.78, -1.15)]},
+		{"net_id": 26, "id": "buggy", "name": "عربة المحويت", "model": "res://assets/models/vehicles/buggy.glb", "tint": Color(0.32, 0.62, 0.42), "pos": Vector3(-420.0, 0.1, -540.0), "rot": 0.0, "target_h": 1.40, "speed": 29.0, "hp": 200, "seats": [Vector3(-0.35, 0.58, 0.0), Vector3(0.35, 0.58, 0.0)]},
+		{"net_id": 27, "id": "pickup", "name": "بيك أب السدة", "model": "res://assets/models/vehicles/pickup_truck.glb", "tint": Color(0.28, 0.56, 0.34), "pos": Vector3(240.0, 0.1, 1140.0), "rot": -90.0, "target_h": 1.85, "speed": 24.0, "hp": 260, "seats": [Vector3(-0.48, 0.72, 0.25), Vector3(0.48, 0.72, 0.25), Vector3(-0.48, 0.78, -1.15), Vector3(0.48, 0.78, -1.15)]},
+		{"net_id": 28, "id": "suv", "name": "دفع رباعي باجل", "model": "res://assets/models/vehicles/suv.glb", "tint": Color(0.46, 0.66, 0.68), "pos": Vector3(-720.0, 0.1, -110.0), "rot": 90.0, "target_h": 1.72, "speed": 24.0, "hp": 300, "seats": [Vector3(-0.48, 0.68, 0.2), Vector3(0.48, 0.68, 0.2), Vector3(-0.48, 0.68, -0.95), Vector3(0.48, 0.68, -0.95)]},
+		{"net_id": 29, "id": "pickup", "name": "شاص بيحان", "model": "res://assets/models/vehicles/pickup_truck.glb", "tint": Color(0.84, 0.68, 0.44), "pos": Vector3(840.0, 0.1, 560.0), "rot": 0.0, "target_h": 1.85, "speed": 25.0, "hp": 260, "seats": [Vector3(-0.48, 0.72, 0.25), Vector3(0.48, 0.72, 0.25), Vector3(-0.48, 0.78, -1.15), Vector3(0.48, 0.78, -1.15)]},
+		{"net_id": 30, "id": "suv", "name": "دفع رباعي شبام حضرموت", "model": "res://assets/models/vehicles/suv.glb", "tint": Color(0.90, 0.86, 0.78), "pos": Vector3(1220.0, 0.1, 290.0), "rot": 180.0, "target_h": 1.72, "speed": 24.0, "hp": 300, "seats": [Vector3(-0.48, 0.68, 0.2), Vector3(0.48, 0.68, 0.2), Vector3(-0.48, 0.68, -0.95), Vector3(0.48, 0.68, -0.95)]},
+		{"net_id": 31, "id": "motorcycle", "name": "دراجة لحج", "model": "res://assets/models/vehicles/motorcycle.glb", "tint": Color(0.24, 0.62, 0.44), "pos": Vector3(-140.0, 0.1, 1580.0), "rot": 0.0, "target_h": 1.35, "speed": 32.0, "hp": 140, "seats": [Vector3(0.0, 0.78, 0.0), Vector3(0.0, 0.80, -0.52)]},
+		{"net_id": 32, "id": "buggy", "name": "عربة خط حجة", "model": "res://assets/models/vehicles/buggy.glb", "tint": Color(0.84, 0.50, 0.16), "pos": Vector3(-560.0, 0.1, -626.0), "rot": 0.0, "target_h": 1.40, "speed": 30.0, "hp": 200, "seats": [Vector3(-0.35, 0.58, 0.0), Vector3(0.35, 0.58, 0.0)]},
+		{"net_id": 33, "id": "pickup", "name": "بيك أب محطة إب", "model": "res://assets/models/vehicles/pickup_truck.glb", "tint": Color(0.36, 0.62, 0.40), "pos": Vector3(26.0, 0.1, 1034.0), "rot": 180.0, "target_h": 1.85, "speed": 24.0, "hp": 260, "seats": [Vector3(-0.48, 0.72, 0.25), Vector3(0.48, 0.72, 0.25), Vector3(-0.48, 0.78, -1.15), Vector3(0.48, 0.78, -1.15)]},
+		{"net_id": 34, "id": "suv", "name": "دفع رباعي خط شبوة", "model": "res://assets/models/vehicles/suv.glb", "tint": Color(0.80, 0.64, 0.40), "pos": Vector3(980.0, 0.1, 754.0), "rot": -90.0, "target_h": 1.72, "speed": 25.0, "hp": 300, "seats": [Vector3(-0.48, 0.68, 0.2), Vector3(0.48, 0.68, 0.2), Vector3(-0.48, 0.68, -0.95), Vector3(0.48, 0.68, -0.95)]},
+		{"net_id": 35, "id": "motorcycle", "name": "دراجة خط الحديدة الساحلي", "model": "res://assets/models/vehicles/motorcycle.glb", "tint": Color(0.20, 0.58, 0.80), "pos": Vector3(-1240.0, 0.1, 40.0), "rot": 90.0, "target_h": 1.35, "speed": 32.0, "hp": 140, "seats": [Vector3(0.0, 0.78, 0.0), Vector3(0.0, 0.80, -0.52)]},
 	]
 	for sp in specs:
 		var v := VehicleController.new()
@@ -1598,6 +1656,7 @@ func _on_network_match_start_committed(_match_token: String) -> void:
 		return
 	_match_start_pending = false
 	GameState.match_active = true
+	CrashTrace.mark("LAN: بدأت المباراة")
 	_match_timer_accum = 0.0
 	_world_snapshot_timer = 0.0
 	_match_snapshot_timer = 0.0
@@ -1650,6 +1709,7 @@ func _on_peer_snapshot_net(peer_id: int, snapshot: Dictionary) -> void:
 	if not _remote_players.has(peer_id) or not is_instance_valid(_remote_players.get(peer_id)):
 		var remote := RemotePlayer.new()
 		remote.peer_id = peer_id
+		CrashTrace.mark("LAN: ظهور لاعب آخر")
 		remote.team = str(snapshot.get("team", "red"))
 		remote.display_name = str(snapshot.get("name", "لاعب"))
 		remote.position = snapshot.get("pos", Vector3.ZERO)
@@ -1716,7 +1776,7 @@ func _on_authoritative_world_state(bots: Array, vehicles: Array, civilians: Arra
 			civilian.position = raw_civilian.get("pos", Vector3.ZERO)
 			add_child(civilian)
 		civilian.apply_network_snapshot(raw_civilian)
-	if entity_snapshot:
+	if entity_snapshot and bool(match_state.get("_has_civilians", false)):
 		for node in get_tree().get_nodes_in_group("civilians"):
 			var civilian := node as Civilian
 			if civilian != null and civilian.has_meta("net_id") and not seen_civilians.has(int(civilian.get_meta("net_id"))):
@@ -1824,9 +1884,16 @@ func _on_peer_shot(_peer_id: int, origin: Vector3, end_pos: Vector3) -> void:
 	if origin.distance_to(end_pos) > 0.5:
 		Fx.tracer(get_tree(), origin, end_pos)
 
-func _on_bot_shot_net(_bot_id: int, origin: Vector3, end_pos: Vector3) -> void:
-	# إطلاق البوت يُحسم ضرره على المضيف، ويستقبل العملاء صوته وخط الرصاصة فقط.
-	AudioManager.play_3d("shot_rifle", origin, -12.0, randf_range(0.92, 1.06))
+func _on_bot_shot_net(bot_id: int, origin: Vector3, end_pos: Vector3) -> void:
+	# إطلاق البوت يُحسم ضرره على المضيف، ويستقبل العملاء صوته ووميضه وارتداده وخط الرصاصة.
+	var bot := _find_network_bot(bot_id)
+	var flash_pos := origin
+	if bot != null and is_instance_valid(bot):
+		bot.play_muzzle_fx(origin)
+		flash_pos = origin
+	else:
+		Fx.puff(get_tree(), origin, 0.14, Color(1.0, 0.85, 0.35, 0.95), 0.055)
+	AudioManager.play_3d("shot_rifle", flash_pos, -12.0, randf_range(0.92, 1.06))
 	if origin.distance_to(end_pos) > 0.5:
 		Fx.tracer(get_tree(), origin, end_pos)
 
@@ -1852,7 +1919,7 @@ func _process(delta: float) -> void:
 			return
 		_world_snapshot_timer += delta
 		_match_snapshot_timer += delta
-		if GameState.match_active and _world_snapshot_timer >= (0.2 if PerfOptimizer.is_low_end() else 0.12):
+		if GameState.match_active and _world_snapshot_timer >= WORLD_SNAPSHOT_INTERVAL:
 			_world_snapshot_timer = 0.0
 			_broadcast_authoritative_entities()
 		if _match_snapshot_timer >= 0.35 and (GameState.match_active or _last_match_active_sent):
@@ -1893,6 +1960,11 @@ func _process(delta: float) -> void:
 			_recall_stray_zombies()
 
 func _broadcast_authoritative_entities() -> void:
+	_snapshot_tick += 1
+	# السيارات الساكنة لا تُرسل إلا كل ثانية؛ المدنيون بنصف المعدل.
+	# الروبوتات تُرسل كاملة دائماً لأن العميل يحذف الغائب منها.
+	var all_vehicles := _snapshot_tick % 5 == 0
+	var send_civilians := _snapshot_tick % 2 == 0
 	var bot_states: Array = []
 	for node in get_tree().get_nodes_in_group("bots"):
 		var bot := node as BotAI
@@ -1906,20 +1978,24 @@ func _broadcast_authoritative_entities() -> void:
 		var vehicle_id := int(vehicle.get_meta("net_id", -1))
 		if vehicle_id < 0:
 			continue
-		vehicle_states.append({
+		var state := {
 			"id": vehicle_id,
-			"pos": vehicle.global_position,
-			"yaw": vehicle.rotation.y,
-			"speed": vehicle.current_speed,
+			"pos": vehicle.global_position.snapped(Vector3.ONE * 0.01),
+			"yaw": snappedf(vehicle.rotation.y, 0.001),
+			"speed": snappedf(vehicle.current_speed, 0.01),
 			"hp": vehicle.hp,
 			"destroyed": vehicle.is_destroyed
-		})
+		}
+		if all_vehicles or _sent_vehicle_states.get(vehicle_id) != state:
+			_sent_vehicle_states[vehicle_id] = state
+			vehicle_states.append(state)
 	var civilian_states: Array = []
-	for node in get_tree().get_nodes_in_group("civilians"):
-		var civilian := node as Civilian
-		if civilian != null and civilian.has_method("get_network_snapshot"):
-			civilian_states.append(civilian.get_network_snapshot())
-	NetworkManager.broadcast_authoritative_world_state(bot_states, vehicle_states, civilian_states, {"_entities_snapshot": true})
+	if send_civilians:
+		for node in get_tree().get_nodes_in_group("civilians"):
+			var civilian := node as Civilian
+			if civilian != null and civilian.has_method("get_network_snapshot"):
+				civilian_states.append(civilian.get_network_snapshot())
+	NetworkManager.broadcast_authoritative_world_state(bot_states, vehicle_states, civilian_states, {"_entities_snapshot": true, "_has_civilians": send_civilians})
 	for node in get_tree().get_nodes_in_group("lan_grenades"):
 		var grenade := node as LanGrenade
 		if grenade != null and grenade.authoritative and not grenade.exploded:

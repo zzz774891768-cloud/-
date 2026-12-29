@@ -3,6 +3,7 @@ extends Node3D
 ## مدينة تنمو على 4 مستويات: 8 ثم 12 ثم 18 ثم 24 مبنى.
 
 const HALL_OFFSET := Vector3(11.5, 0, 11.5)
+const LandmarkKit := preload("res://scripts/world/landmarks.gd")
 # توزيع الأنواع: الأقرب للمركز محلات ومسجد، ثم بيوت ومدرسة
 const MIX := [3, 0, 5, 1, 4, 6, 2, 0, 1, 7, 2, 0, 5, 1, 3, 2]
 
@@ -14,6 +15,7 @@ var _mats: Dictionary = {}
 var _grid: AStarGrid2D
 var _pending: Array = [] # مبانٍ تنتظر البناء
 var _build_timer := 0.0
+var _welcomed := false
 
 const CELL := 2.0
 
@@ -27,12 +29,13 @@ func _ready() -> void:
 	# بوابة المدينة على الطريق المؤدي إلى المركز
 	var dir := -position.normalized()
 	var side := Vector3(-dir.z, 0, dir.x).abs()
-	var at := dir * 92.0
+	var at := dir * 116.0
 	for s in [-1.0, 1.0]:
 		_box(self, at + side * (8.0 * s) + Vector3(0, 4, 0), Vector3(2, 8, 2), tint, true)
 	_box(self, at + Vector3(0, 8.6, 0), side * 16.0 + Vector3(2, 1.4, 2), tint.darkened(0.35), false)
 	var sign_label := Label3D.new()
-	sign_label.text = city_name
+	var yinfo := YemenWorld.get_city_by_id(city_id)
+	sign_label.text = city_name + ("\n" + str(yinfo.get("region", "")) if not yinfo.is_empty() else "")
 	sign_label.position = at + Vector3(0, 10.4, 0)
 	sign_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	sign_label.font_size = 128
@@ -75,7 +78,7 @@ func rebuild() -> void:
 	add_child(_growth)
 	var lv := Progress.city_level(city_id)
 	var slots := _slots()
-	var counts := [12, 18, 24, 32]
+	var counts := [24, 34, 48, 64]
 	_pending.clear()
 	for i in range(counts[lv]):
 		_pending.append([i, slots[i], lv])
@@ -92,7 +95,10 @@ func rebuild() -> void:
 			_model("res://assets/models/props/palm_tree.glb", p, 6.5)
 	if lv >= 3:
 		_model("res://assets/models/apoc/water_tower.glb", Vector3(-86, 0, -14), 16.0)
-		_model("res://assets/models/buildings/wall_tower.glb", Vector3(86, 0, 14), 14.0)
+		var batch := StaticBatch.new(_growth)
+		batch.CHUNK_OVERRIDE = 1.0
+		LandmarkKit.tower(batch, Transform3D.IDENTITY, Vector3(86, 0, 14), 6.0, 14.0, tint)
+		batch.commit(420.0)
 	_build_grid(counts[lv], lv)
 	var label := Label3D.new()
 	label.text = "%s — المستوى %d" % [city_name, lv]
@@ -104,6 +110,13 @@ func rebuild() -> void:
 
 # توزيع البناء على الإطارات يمنع تجمّد بداية المعركة
 func _process(delta: float) -> void:
+	if not _welcomed:
+		var cam := get_viewport().get_camera_3d()
+		if cam != null and cam.global_position.distance_to(global_position) < 95.0:
+			_welcomed = true
+			var yinfo := YemenWorld.get_city_by_id(city_id)
+			if not yinfo.is_empty():
+				GameState.show_toast(str(yinfo.get("greeting", city_name)) + " — " + str(yinfo.get("custom", "")))
 	if _pending.is_empty():
 		return
 	var cam := get_viewport().get_camera_3d()
@@ -113,16 +126,19 @@ func _process(delta: float) -> void:
 	if _build_timer > 0.0:
 		return
 	var next: Array = _pending.pop_front()
+	CrashTrace.mark("بناء %s: مبنى %d (متبقٍ %d)" % [city_name, int(next[0]) + 1, _pending.size()])
 	_building(next[0], next[1], next[2])
+	if _pending.is_empty():
+		CrashTrace.mark("اكتمل بناء %s" % city_name)
 	# على الهواتف القديمة نباعد إنشاء المباني لأن كل مبنى يضيف شبكة ورسومات وتصادمات.
-	_build_timer = 0.14 if PerfOptimizer.is_low_end() else 0.025
+	_build_timer = 0.3 if PerfOptimizer.is_low_end() else (0.08 if GameState.is_multiplayer else 0.025)
 
 
 func _spawn_multiplayer_city_loot() -> void:
 	# الغنائم لا تعتمد على قرب كاميرا المضيف من المدينة؛ يجب أن تكون كائنات الالتقاط موجودة
 	# على المضيف والعملاء حتى يستطيع أي لاعب التقاطها من أي مدينة.
 	var lv := Progress.city_level(city_id)
-	var counts := [12, 18, 24, 32]
+	var counts := [24, 34, 48, 64]
 	var slots := _slots()
 	var city_slot := int({"north": 0, "east": 1, "west": 2}.get(city_id, 3))
 	for i in range(counts[lv]):
@@ -149,7 +165,7 @@ func _spawn_multiplayer_city_loot() -> void:
 func footprints() -> Array[Vector3]:
 	var out: Array[Vector3] = []
 	var slots := _slots()
-	var counts := [12, 18, 24, 32]
+	var counts := [24, 34, 48, 64]
 	for i in range(int(counts[Progress.city_level(city_id)])):
 		var slot: Vector2 = slots[i]
 		out.append(global_position + Vector3(slot.x, 0.0, slot.y))
@@ -158,8 +174,8 @@ func footprints() -> Array[Vector3]:
 # 36 قطعة أرض مرتبة من الأقرب إلى المركز
 func _slots() -> Array:
 	var out := []
-	for x in [-72.0, -48.0, -24.0, 24.0, 48.0, 72.0]:
-		for z in [-72.0, -48.0, -24.0, 24.0, 48.0, 72.0]:
+	for x in [-96.0, -72.0, -48.0, -24.0, 24.0, 48.0, 72.0, 96.0]:
+		for z in [-96.0, -72.0, -48.0, -24.0, 24.0, 48.0, 72.0, 96.0]:
 			out.append(Vector2(x, z))
 	out.sort_custom(func(a, b): return a.length_squared() < b.length_squared())
 	return out
@@ -188,7 +204,7 @@ func _building(i: int, s: Vector2, lv: int) -> void:
 # شبكة ملاحة للطابق الأرضي: المباني عوائق
 func _build_grid(count: int, lv: int) -> void:
 	_grid = AStarGrid2D.new()
-	_grid.region = Rect2i(-42, -42, 85, 85)
+	_grid.region = Rect2i(-56, -56, 113, 113)
 	_grid.cell_size = Vector2(CELL, CELL)
 	_grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
 	_grid.update()

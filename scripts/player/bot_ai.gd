@@ -47,6 +47,10 @@ var _last_seen_timer: float = 0.0
 var _anim_player: AnimationPlayer = null
 var _model_root: Node3D = null
 var _bot_gun_node: Node3D = null
+var _bot_gun_muzzle: Marker3D = null
+var _bot_gun_base_pos: Vector3 = Vector3.ZERO
+var _bot_gun_base_rot: Vector3 = Vector3.ZERO
+var _bot_gun_base_scale: Vector3 = Vector3.ONE
 var _gun_recoil: float = 0.0
 var _seated_vehicle: VehicleController = null
 var _seat_idx: int = -1
@@ -358,6 +362,12 @@ func _attach_gun() -> void:
 			bone = skeleton.find_bone(str(bone_name))
 			if bone >= 0:
 				break
+	var muzzle := Marker3D.new()
+	muzzle.name = "Muzzle"
+	# طرف الفوهة الفعلي في مجسمات weapons/*.glb يقع على المحور +X من الصندوق المحلي.
+	muzzle.position = Vector3(box.position.x + box.size.x, box.position.y + box.size.y * 0.55, box.position.z + box.size.z * 0.5)
+	gun.add_child(muzzle)
+	_bot_gun_muzzle = muzzle
 	if skeleton != null and bone >= 0:
 		var hand := BoneAttachment3D.new()
 		hand.name = "VisibleWeaponAttachment"
@@ -368,13 +378,18 @@ func _attach_gun() -> void:
 		holder.transform = ModelUtils.grip_transform(BotClass.grip(_model_name), size)
 		hand.add_child(holder)
 		holder.add_child(gun)
+		_bot_gun_node = holder
 	else:
 		# لا نُسقط السلاح بصمت إذا اختلف اسم العظمة في ملف GLB.
 		_model_root.add_child(gun)
 		gun.position = Vector3(0.28, 1.18, -0.22)
 		gun.rotation_degrees = Vector3(0.0, 90.0, 0.0)
 		gun.scale = Vector3.ONE * size
+		_bot_gun_node = gun
 		push_warning("لم تُعثر عظمة اليد في مجسم الروبوت %s؛ استُخدم موضع حمل احتياطي." % _model_name)
+	_bot_gun_base_pos = _bot_gun_node.position
+	_bot_gun_base_rot = _bot_gun_node.rotation
+	_bot_gun_base_scale = _bot_gun_node.scale
 
 func _on_noise_heard(pos: Vector3, radius: float, source_team: String) -> void:
 	if is_dead or source_team == team or _seated_vehicle != null:
@@ -790,11 +805,12 @@ func _physics_process(delta: float) -> void:
 
 	_brain.think(delta, target, move_spd)
 
-	# Speed-synced foot animation & gun recoil recovery (SFG2 natural walk feel)
+	# Speed-synced foot animation & relative gun recoil recovery
 	_gun_recoil = lerpf(_gun_recoil, 0.0, minf(1.0, delta * 14.0))
-	if _bot_gun_node:
-		_bot_gun_node.position.z = -0.30 + _gun_recoil
-		_bot_gun_node.rotation_degrees.x = _gun_recoil * 160.0
+	if _bot_gun_node != null and is_instance_valid(_bot_gun_node):
+		var kick_scale := _bot_gun_base_scale.x
+		_bot_gun_node.position = _bot_gun_base_pos + Vector3(-0.04 * kick_scale * _gun_recoil, 0.015 * kick_scale * _gun_recoil, 0.0)
+		_bot_gun_node.rotation = _bot_gun_base_rot + Vector3(0.0, 0.0, _gun_recoil * 0.12)
 	if _anim_player and _seated_vehicle == null:
 		var hspd: float = Vector2(velocity.x, velocity.z).length()
 		_anim_player.speed_scale = clampf(hspd / 3.1, 0.72, 1.32) if hspd > 0.25 else 1.0
@@ -1106,10 +1122,40 @@ func hit_by_vehicle(push: Vector3) -> void:
 	if _model_root and not is_dead:
 		_model_root.rotation.x = -1.35
 
+func get_muzzle_position() -> Vector3:
+	if _bot_gun_muzzle != null and is_instance_valid(_bot_gun_muzzle):
+		return _bot_gun_muzzle.global_position
+	return global_position + Vector3(0.0, 1.32, 0.0)
+
+func play_muzzle_fx(origin: Vector3 = Vector3.INF) -> void:
+	_gun_recoil = 1.0
+	var fx_pos := get_muzzle_position() if origin == Vector3.INF else origin
+	Fx.puff(get_tree(), fx_pos, 0.14, Color(1.0, 0.85, 0.35, 0.95), 0.055)
+
 func _bot_shoot(target: Node3D) -> void:
 	if not _can_fire_at(target):
 		return
-	AudioManager.play_3d("shot_rifle", global_position, -12.0, randf_range(0.92, 1.06))
+	# توجيه الروبوت نحو الهدف قبل الإطلاق وتشغيل حركة الرماية الفعلية.
+	var aim_dir := target.global_position - global_position
+	aim_dir.y = 0.0
+	if aim_dir.length_squared() > 0.01:
+		rotation.y = atan2(-aim_dir.x, -aim_dir.z)
+	if not is_zombie and _seated_vehicle == null:
+		var hspd := Vector2(velocity.x, velocity.z).length()
+		_play_anim("Run_Shoot" if hspd > 1.2 else "Gun_Shoot")
+	var chest_pos := global_position + Vector3(0.0, 1.32, 0.0)
+	var shot_origin := get_muzzle_position()
+	# منع اختراق الجدار إذا دخلت فوهة السلاح بداخله
+	if get_world_3d() != null:
+		var wall_q := PhysicsRayQueryParameters3D.create(chest_pos, shot_origin)
+		wall_q.collision_mask = 1
+		wall_q.exclude = [self]
+		var wall_hit := get_world_3d().direct_space_state.intersect_ray(wall_q)
+		if not wall_hit.is_empty():
+			var hit_pos: Vector3 = wall_hit.get("position", chest_pos)
+			var pull_dir := (shot_origin - chest_pos).normalized()
+			shot_origin = hit_pos - pull_dir * 0.08
+	AudioManager.play_3d("shot_rifle", shot_origin, -12.0, randf_range(0.92, 1.06))
 	GameState.emit_noise(global_position, 26.0, team)
 	var acc: float = [0.32, 0.48, 0.66][clampi(GameState.difficulty, 0, 2)]
 	var aim_distance := global_position.distance_to(target.global_position)
@@ -1133,10 +1179,9 @@ func _bot_shoot(target: Node3D) -> void:
 			dmg = maxi(3, int(roundf(float(dmg) * 0.78)))
 		if target.has_method("take_damage"):
 			target.take_damage(dmg, self)
-	_gun_recoil = 0.08
+	play_muzzle_fx(shot_origin)
 	# أثر الرصاصة الخائبة يمر بجانب الهدف
 	var miss := Vector3.ZERO if hit else Vector3(randf_range(-1.4, 1.4), randf_range(-0.3, 0.9), randf_range(-1.4, 1.4))
-	var shot_origin := global_position + Vector3(0, 1.32, 0)
 	var shot_end := target.global_position + Vector3(0, 1.15, 0) + miss
 	_spawn_bot_tracer(shot_origin, shot_end)
 	if GameState.is_multiplayer and multiplayer.is_server() and net_id >= 0:

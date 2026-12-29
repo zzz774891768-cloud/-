@@ -29,7 +29,14 @@ func _ready() -> void:
 		get_tree().node_added.connect(_on_node_added)
 	_apply_device_profile.call_deferred()
 
+static var _low_end_cache: int = -1
+
 static func is_low_end() -> bool:
+	if _low_end_cache < 0:
+		_low_end_cache = 1 if _detect_low_end() else 0
+	return _low_end_cache == 1
+
+static func _detect_low_end() -> bool:
 	if not OS.has_feature("mobile"):
 		return false
 	# عدد الأنوية معيار احتياطي للأجهزة التي لا تكشف اسم GPU بشكل موثوق.

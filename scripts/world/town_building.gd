@@ -13,7 +13,9 @@ const MIN_SIDE := 8.0
 const WOOD := Color(0.45, 0.29, 0.16)
 const WHITE := Color(0.92, 0.91, 0.87)
 const GREY := Color(0.45, 0.47, 0.53)
-const GLASS := Color(0.55, 0.85, 0.90)
+const GLASS := Color(0.16, 0.23, 0.29)
+const PLINTH := Color(0.28, 0.27, 0.25)
+const SILL := Color(0.72, 0.70, 0.65)
 const TEAL := Color(0.10, 0.55, 0.55)
 const DARK := Color(0.16, 0.17, 0.20)
 
@@ -77,7 +79,8 @@ func _box(pos: Vector3, size: Vector3, color: Color, solid: bool, rot: Vector3 =
 	_b.box(_x, pos, size, color, solid, null, 0.0, rot)
 
 func _construct(parent: Node3D, floors: int) -> void:
-	var access_limit: int = 1 if (PerfOptimizer.is_low_end() or GameState.is_multiplayer) else MAX_ACCESS
+	# فتح الطابق الأول والثاني دائماً مع الدرج على كل الأجهزة وفي LAN لتطابق اللعب؛ توفير الأداء يكون بحذف الديكور فقط.
+	var access_limit: int = 2 if (PerfOptimizer.is_low_end() or GameState.is_multiplayer) else MAX_ACCESS
 	var access := mini(floors, access_limit)
 	var wall: Color = _s["wall"]
 	var trim: Color = _s["trim"]
@@ -143,8 +146,21 @@ func _facade(y: float, side: int, color: Color, door: bool) -> void:
 		if str(_s["win"]) == "glass":
 			_wall(side, mid, y + sill + 0.04, len_, 0.08, GLASS, false, 0.04)
 			_wall(side, mid, y + head - 0.04, len_, 0.08, GLASS, false, 0.04)
+	# قاعدة خرسانية داكنة للطابق الأرضي وإطارات بارزة للنوافذ لمظهر معماري واقعي
+	if y < 0.1:
+		_wall(side, 0.0, 0.22, _w if side < 2 else _d, 0.44, PLINTH, false, 0.04)
+	for sp in spans:
+		var a2: float = sp[0]
+		var b2: float = sp[1]
+		_wall(side, (a2 + b2) * 0.5, y + sill - 0.04, b2 - a2, 0.09, SILL, false, 0.06)
+		_wall(side, (a2 + b2) * 0.5, y + head + 0.04, b2 - a2, 0.08, SILL.darkened(0.12), false, 0.05)
 	if door:
 		_wall(side, 0.0, y + (DOOR_H + H) * 0.5, DOOR_W, H - DOOR_H, color, true)
+		# إطار باب بارز وعتبة حجرية
+		_wall(side, -DOOR_W * 0.5 - 0.06, y + DOOR_H * 0.5, 0.12, DOOR_H, DARK, false, 0.05)
+		_wall(side, DOOR_W * 0.5 + 0.06, y + DOOR_H * 0.5, 0.12, DOOR_H, DARK, false, 0.05)
+		_wall(side, 0.0, y + DOOR_H + 0.08, DOOR_W + 0.36, 0.16, DARK, false, 0.08)
+		_wall(side, 0.0, y + 0.05, DOOR_W + 0.4, 0.10, PLINTH, false, 0.12)
 
 # side: 0 أمام، 1 خلف، 2 يسار، 3 يمين
 func _wall(side: int, along: float, y: float, len_: float, h: float, color: Color, solid: bool, out: float = 0.0) -> void:
@@ -202,6 +218,9 @@ func _parapet(y: float, color: Color) -> void:
 	for s in [-1.0, 1.0]:
 		_box(Vector3(0, y + 0.5, (_d * 0.5 - 0.15) * s), Vector3(_w, 1.0, 0.3), color, true)
 		_box(Vector3((_w * 0.5 - 0.15) * s, y + 0.5, 0), Vector3(0.3, 1.0, _d - 0.6), color, true)
+		# تاج خرساني علوي لسور السطح
+		_box(Vector3(0, y + 1.05, (_d * 0.5 - 0.15) * s), Vector3(_w + 0.16, 0.12, 0.42), color.darkened(0.28), false)
+		_box(Vector3((_w * 0.5 - 0.15) * s, y + 1.05, 0), Vector3(0.42, 0.12, _d - 0.4), color.darkened(0.28), false)
 
 # الأبراج: الطوابق العليا كتلة مغلقة بنوافذ مرسومة (مضيئة ليلاً)
 func _shell(from: int, to: int, wall: Color, trim: Color) -> void:

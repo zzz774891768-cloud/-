@@ -3,6 +3,7 @@ extends Node3D
 ## أحياء جديدة في المساحات الفارغة: البلدة القديمة والسوق، الحي التجاري، الحي السكني، محطة الوقود.
 
 const DIR := "res://assets/models/districts/"
+const LandmarkKit := preload("res://scripts/world/landmarks.gd")
 
 var _scenes: Dictionary = {}
 var _batch: StaticBatch
@@ -19,7 +20,12 @@ func _ready() -> void:
 	await _build_old_town()
 	await _build_commercial(190.0)
 	await _build_residential(-190.0)
-	await _build_gas_station(Vector3(175, 0, 24))
+	# 8 محطات بنزين مبنية بالكود على خطوط سفر اليمن الكبرى
+	for gs in YemenWorld.GAS_STATIONS:
+		await _build_gas_station(gs["pos"])
+	# 8 قرى يمنية مبنية بالكود على خطوط السفر
+	for v in YemenWorld.VILLAGES:
+		await _build_village(v)
 	_batch.commit(0.0)
 	if _detail != null:
 		_detail.commit(110.0, false)
@@ -92,16 +98,22 @@ func _building(kind: String, pos: Vector3, yaw: float) -> void:
 
 func _build_old_town() -> void:
 	# بوابة البلدة فوق الطريق الرئيسي
-	_place("alley_arch_simple", Vector3(0, 0, 152), 0.0, 4.6, "mesh", 320.0)
+	# بوابة مبنية بالكود: الفتحة 13م فوق طريق عرضه 12م.
+	LandmarkKit.gate(_batch, Transform3D(Basis.IDENTITY, Vector3(0, 0, 152)), 13.0, 2.8, 10.0, LandmarkKit.STONE)
+	# برجا مراقبة بوابة البلدة القديمة مبنيان بالكود بدلاً من GLB
 	for side in [-1.0, 1.0]:
-		_place("watchtower_small", Vector3(side * 15.0, 0, 152), 0.0, 1.6, "box", 320.0)
+		var tw_xf := Transform3D(Basis.IDENTITY, Vector3(side * 15.0, 0, 152))
+		_batch.box(tw_xf, Vector3(0, 4.0, 0), Vector3(3.6, 8.0, 3.6), Color(0.80, 0.71, 0.56), true)
+		_batch.box(tw_xf, Vector3(0, 8.4, 0), Vector3(4.1, 0.8, 4.1), Color(0.68, 0.59, 0.46), false)
+		_batch.box(tw_xf, Vector3(0, 6.6, 1.85), Vector3(1.1, 0.9, 0.14), Color(0.18, 0.16, 0.14), false)
 		await get_tree().process_frame
 	# صفان من البيوت العربية على جانبي الطريق
 	var houses := ["house_cube_1f", "house_dome", "house_cube_1f"]
-	await _row(0.0, -1.0, 162.0, 182.0, houses, 13.0, 2.5)
-	await _row(0.0, -1.0, 238.0, 292.0, houses, 13.0, 2.5)
-	await _row(0.0, 1.0, 162.0, 292.0, ["house_dome", "house_cube_1f", "house_cube_1f"], 13.0, 3.0)
-	await _row(30.0, 1.0, 170.0, 280.0, houses, 4.0, 6.0)
+	# تباعد أوسع بين المباني لسهولة حركة السيارات والمشاة ورؤية أوضح
+	await _row(0.0, -1.0, 162.0, 182.0, houses, 14.5, 5.5)
+	await _row(0.0, -1.0, 238.0, 292.0, houses, 14.5, 5.5)
+	await _row(0.0, 1.0, 162.0, 292.0, ["house_dome", "house_cube_1f", "house_cube_1f"], 14.5, 6.0)
+	await _row(32.0, 1.0, 170.0, 280.0, houses, 5.0, 7.5)
 	# ساحة السوق غرب الطريق
 	var mid := Vector3(-30, 0, 210)
 	_place("fountain_tiled", mid, 0.0, 2.6)
@@ -114,9 +126,15 @@ func _build_old_town() -> void:
 		_place("rug_red", Vector3(-19, 0.03, z), 90.0, 1.2, "", 60.0)
 		_place("jar_large", Vector3(-46.5, 0, z + 3.0), 0.0, 1.1, "", 60.0)
 		await get_tree().process_frame
-	_place("village_market", Vector3(-30, 0, 190), 0.0, 6.0, "mesh", 140.0)
+	LandmarkKit.market(_batch, Transform3D(Basis.IDENTITY, Vector3(-30, 0, 190)), 0)
 	await get_tree().process_frame
-	_place("village_market", Vector3(-30, 0, 231), 180.0, 6.0, "mesh", 140.0)
+	LandmarkKit.market(_batch, Transform3D(Basis(Vector3.UP, PI), Vector3(-30, 0, 231)), 1)
+	# صناديق فيزيائية تُدفع (الفردي والأجهزة القوية فقط لأنها غير متزامنة في LAN)
+	if not GameState.is_multiplayer and not PerfOptimizer.is_low_end():
+		for spot in [Vector3(-23.5, 0.5, 188), Vector3(-23.5, 0.5, 189.2), Vector3(-36.5, 0.5, 233)]:
+			var crate := PhysicsCrate.new()
+			crate.position = spot
+			add_child(crate)
 	for p in [Vector3(-22, 0, 202), Vector3(-38, 0, 202), Vector3(-22, 0, 218), Vector3(-38, 0, 218)]:
 		_place("planter_stone", p, 0.0, 1.2, "box", 80.0)
 		await get_tree().process_frame
@@ -138,12 +156,9 @@ func _build_old_town() -> void:
 			await get_tree().process_frame
 
 func _build_commercial(x: float) -> void:
-	await _row(x, -1.0, -274.0, -100.0, ["office_a", "tower_a", "shop_a", "office_b", "slim_a", "corner_shop", "tower_c"], 10.0, 4.0)
-	await _row(x, 1.0, -274.0, -100.0, ["tower_b", "office_c", "shop_b", "tower_tall", "office_d", "block_a", "tower_d"], 10.0, 4.0)
-	for i in range(6):
-		var z := -262.0 + i * 30.0
-		_place("parked_car" if i % 2 == 0 else "parked_suv", Vector3(x - 7.4, 0, z), 0.0, _car_scale(i), "box", 100.0)
-		await get_tree().process_frame
+	await _row(x, -1.0, -274.0, -100.0, ["office_a", "tower_a", "shop_a", "office_b", "slim_a", "corner_shop", "tower_c"], 12.0, 7.5)
+	await _row(x, 1.0, -274.0, -100.0, ["tower_b", "office_c", "shop_b", "tower_tall", "office_d", "block_a", "tower_d"], 12.0, 7.5)
+	# تمت إزالة السيارات الثابتة غير القابلة للركوب واستبدالها بسيارات VehicleController حقيقية في map_builder.gd.
 
 func _build_residential(x: float) -> void:
 	await _row(x, 1.0, -274.0, -100.0, ["villa", "town_house", "villa", "apartments", "corner_shop"], 10.0, 5.0)
@@ -157,6 +172,26 @@ func _build_residential(x: float) -> void:
 func _car_scale(i: int) -> float:
 	return _scale_for("parked_car" if i % 2 == 0 else "parked_suv", 1.5 if i % 2 == 0 else 1.75)
 
+func _build_village(v: Dictionary) -> void:
+	var at: Vector3 = v["pos"]
+	var layout := [
+		["house_dome", Vector3(-11, 0, -10), 0.0],
+		["house_cube_1f", Vector3(11, 0, -10), 0.0],
+		["shop_a", Vector3(-11, 0, 12), 180.0],
+		["house_cube_1f", Vector3(11, 0, 12), 180.0],
+	]
+	for item in layout:
+		_building(str(item[0]), at + item[1], float(item[2]))
+		await get_tree().process_frame
+	var lbl := Label3D.new()
+	lbl.text = str(v["name"]) + "\n" + str(v.get("region", ""))
+	lbl.position = at + Vector3(0, 8.5, 0)
+	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	lbl.font_size = 76
+	lbl.pixel_size = 0.011
+	lbl.modulate = Color(0.82, 0.98, 0.84)
+	add_child(lbl)
+
 func _build_gas_station(at: Vector3) -> void:
 	# مظلة المضخات
 	var roof_mat := StandardMaterial3D.new()
@@ -168,10 +203,17 @@ func _build_gas_station(at: Vector3) -> void:
 		for z in [-4.0, 4.0]:
 			_block(at + Vector3(x, 2.3, z), Vector3(0.35, 4.6, 0.35), post_mat, true)
 		await get_tree().process_frame
-	for x in [-5.0, 0.0, 5.0]:
-		_place("fuel_pump_old", at + Vector3(x, 0, 0), 0.0, 1.0, "box", 90.0)
-		_place("traffic_cone", at + Vector3(x + 1.6, 0, -4.6), 0.0, 1.0, "", 60.0)
-		await get_tree().process_frame
+	# مضخات بنزين وجزيرة خرسانية ولوحة أسعار مبنية بالكود ضمن StaticBatch
+	var xf_gs := Transform3D(Basis.IDENTITY, at)
+	_batch.box(xf_gs, Vector3(0, 0.12, 0), Vector3(14.0, 0.24, 2.2), Color(0.45, 0.44, 0.42), true)
+	for px in [-5.0, 0.0, 5.0]:
+		_batch.box(xf_gs, Vector3(px, 1.05, 0), Vector3(0.75, 1.65, 0.55), Color(0.84, 0.84, 0.82), true)
+		_batch.box(xf_gs, Vector3(px, 1.55, 0.30), Vector3(0.55, 0.34, 0.08), Color(0.14, 0.24, 0.30), false)
+		_batch.box(xf_gs, Vector3(px, 0.45, 0.30), Vector3(0.58, 0.42, 0.08), Color(0.76, 0.16, 0.12), false)
+		_batch.box(xf_gs, Vector3(px + 1.6, 0.28, -4.6), Vector3(0.28, 0.56, 0.28), Color(0.95, 0.42, 0.08), false)
+	_batch.box(xf_gs, Vector3(8.5, 3.2, -5.0), Vector3(0.32, 6.4, 0.32), Color(0.26, 0.28, 0.32), true)
+	_batch.box(xf_gs, Vector3(8.5, 5.8, -5.0), Vector3(2.2, 1.8, 0.30), Color(0.76, 0.16, 0.12), false)
+	await get_tree().process_frame
 	_building("shop_a", at + Vector3(0, 0, 14), 180.0)
 	await get_tree().process_frame
 	for x in [-6.0, -4.2]:

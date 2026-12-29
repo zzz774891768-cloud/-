@@ -331,7 +331,6 @@ func save_settings() -> void:
 	cfg.set_value("profile", "time_of_day", time_of_day)
 	cfg.set_value("profile", "weather", weather)
 	cfg.set_value("profile", "graphics", graphics_quality)
-	cfg.set_value("profile", "skin", selected_skin)
 	cfg.set_value("profile", "difficulty", difficulty)
 	cfg.set_value("profile", "weapon", selected_weapon_idx)
 	cfg.set_value("profile", "duration", match_duration)
@@ -371,7 +370,7 @@ func load_settings() -> void:
 	time_of_day = clampi(int(cfg.get_value("profile", "time_of_day", 0)), 0, 2)
 	weather = clampi(int(cfg.get_value("profile", "weather", 0)), 0, 3)
 	graphics_quality = clampi(int(cfg.get_value("profile", "graphics", 1)), 0, 2)
-	selected_skin = clampi(int(cfg.get_value("profile", "skin", 0)), 0, 2)
+	# تم استبدال selected_skin بنظام CharacterData الموحد؛ يُتجاهل المفتاح القديم بأمان.
 	difficulty = clampi(int(cfg.get_value("profile", "difficulty", 1)), 0, 2)
 	selected_weapon_idx = clampi(int(cfg.get_value("profile", "weapon", 0)), 0, WeaponData.WEAPONS.size() - 1)
 	match_duration = clampi(int(cfg.get_value("profile", "duration", 300)), 180, 600)

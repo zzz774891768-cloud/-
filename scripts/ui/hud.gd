@@ -61,7 +61,9 @@ var _foot_group: Control
 var _veh_group: Control
 var _passenger_group: Control
 var _passenger_hidden_controls: Array[Control] = []
-var _btn_request_drive: Button
+var _btn_request_drive: TapButton
+var _swap_pending: bool = false
+var _swap_pending_timer: float = 0.0
 var _was_in_vehicle_seat: int = -1
 var _btn_enter: HudIconButton
 var _btn_door: HudIconButton
@@ -214,6 +216,8 @@ func _ready() -> void:
 	GameState.team_scores_changed.connect(_on_team_scores_changed)
 	GameState.match_time_changed.connect(_on_time_changed)
 	GameState.match_ended.connect(_on_match_ended)
+	if not NetworkManager.swap_answered.is_connected(_on_swap_answered_hud):
+		NetworkManager.swap_answered.connect(_on_swap_answered_hud)
 	GameState.kill_feed_added.connect(_on_killfeed)
 	GameState.settings_changed.connect(_apply_settings_live)
 	GameState.money_changed.connect(_on_money_changed)
@@ -684,16 +688,17 @@ func _build_ui() -> void:
 	_passenger_group.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_passenger_group.visible = false
 	root.add_child(_passenger_group)
-	_btn_request_drive = Button.new()
+	_btn_request_drive = TapButton.new()
 	_btn_request_drive.text = "طلب القيادة"
 	_btn_request_drive.custom_minimum_size = Vector2(190, 64)
 	_btn_request_drive.add_theme_font_size_override("font_size", 18)
-	_place_fixed(_btn_request_drive, 1.0, 0.0, -210.0, 118.0, 190.0, 64.0)
+	# إبعاد الزر 14px عن زر النزول وتحت عدّاد الذخيرة لمنع أي تداخل على 16:9 و20:9
+	_place_fixed(_btn_request_drive, 1.0, 0.0, -288.0, 126.0, 190.0, 64.0)
 	UITheme.style_button(_btn_request_drive, UITheme.BLUE, UITheme.GOLD, 12, 1)
 	_btn_request_drive.pressed.connect(_on_request_drive_pressed)
 	_passenger_group.add_child(_btn_request_drive)
 	var passenger_exit := _make_icon_btn("car_exit", 74.0, Color(1.0, 0.72, 0.36), Color(0.16, 0.08, 0.04, 0.65), Color(1.0, 0.62, 0.22, 0.90))
-	_place_fixed(passenger_exit, 1.0, 0.0, -84.0, 118.0, 74.0, 74.0)
+	_place_fixed(passenger_exit, 1.0, 0.0, -84.0, 122.0, 74.0, 74.0)
 	passenger_exit.pressed.connect(_on_vehicle_interact)
 	_passenger_group.add_child(passenger_exit)
 
@@ -1404,6 +1409,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			player.look_delta(clampf(delta.x, -220.0, 220.0), clampf(delta.y, -220.0, 220.0))
 
 func _process(delta: float) -> void:
+	if _swap_pending:
+		_swap_pending_timer -= delta
+		if _swap_pending_timer <= 0.0:
+			_on_swap_answered_hud(NetworkManager.get_my_peer_id(), false)
 	if _toast_timer > 0.0:
 		_toast_timer -= delta
 		if _toast_timer <= 0.0 and _toast_label:
@@ -1549,7 +1558,19 @@ func _on_context_changed(_prompt: String, can_v: bool, can_d: bool, can_b: bool,
 	_passenger_group.visible = is_passenger
 	_veh_dash.visible = in_v
 	if _btn_request_drive:
-		_btn_request_drive.disabled = not is_passenger
+		if not is_passenger:
+			_swap_pending = false
+			_swap_pending_timer = 0.0
+			_btn_request_drive.text = "طلب القيادة"
+			_btn_request_drive.disabled = true
+		else:
+			var driver_empty := player != null and player.current_vehicle != null and player.current_vehicle.seats.size() > 0 and (player.current_vehicle.seats[0] == null or not is_instance_valid(player.current_vehicle.seats[0]))
+			if _swap_pending:
+				_btn_request_drive.text = "بانتظار الموافقة…"
+				_btn_request_drive.disabled = true
+			else:
+				_btn_request_drive.text = "انتقل للقيادة" if driver_empty else "طلب القيادة"
+				_btn_request_drive.disabled = false
 	if _weapon_btn:
 		_weapon_btn.visible = not is_driver
 	if _lbl_ammo_top:
@@ -1562,9 +1583,28 @@ func _on_context_changed(_prompt: String, can_v: bool, can_d: bool, can_b: bool,
 		_veh_reverse_btn.queue_redraw()
 
 func _on_request_drive_pressed() -> void:
+	if _swap_pending or player == null or player.current_vehicle == null:
+		return
+	# إن كان مقعد السائق فارغاً، نطلب أخذه مباشرة عبر المضيف.
+	if player.current_vehicle.seats.size() > 0 and (player.current_vehicle.seats[0] == null or not is_instance_valid(player.current_vehicle.seats[0])):
+		player.switch_vehicle_seat()
+		return
 	var vehicle_net := get_tree().get_first_node_in_group("vehicle_net") as VehicleNet
-	if vehicle_net == null or not vehicle_net.request_swap():
+	if vehicle_net != null and vehicle_net.request_swap():
+		_swap_pending = true
+		_swap_pending_timer = 8.0
+		if _btn_request_drive:
+			_btn_request_drive.text = "بانتظار الموافقة…"
+			_btn_request_drive.disabled = true
+	else:
 		GameState.show_toast("لا يوجد سائق متصل يمكنه قبول طلب القيادة")
+
+func _on_swap_answered_hud(_peer: int, _accepted: bool) -> void:
+	_swap_pending = false
+	_swap_pending_timer = 0.0
+	if _btn_request_drive:
+		_btn_request_drive.text = "طلب القيادة"
+		_btn_request_drive.disabled = not (player != null and player.current_vehicle != null and player.current_seat > 0)
 
 func _on_vehicle_hud_updated(vis: bool, speed_kmh: int, vhp: int, vmax: int) -> void:
 	_veh_dash.visible = vis

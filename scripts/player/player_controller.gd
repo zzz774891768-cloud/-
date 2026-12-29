@@ -1222,6 +1222,7 @@ func interact_vehicle() -> void:
 		_update_sniper_scope()
 		return
 	if _nearby_vehicle != null:
+		CrashTrace.mark("ركوب مركبة")
 		var seat := _nearby_vehicle.try_enter(self)
 		if seat != -1:
 			current_vehicle = _nearby_vehicle
@@ -1241,11 +1242,32 @@ func move_to_free_seat() -> void:
 func switch_vehicle_seat() -> void:
 	var net := get_tree().get_first_node_in_group("vehicle_net") as VehicleNet
 	if GameState.is_multiplayer:
-		# في LAN لا يسمح بتغيير مقعد محلي قد يجعل الراكب سائقاً دون
-		# موافقة المضيف والسائق الحالي؛ كل نقل قيادة يمر عبر طلب الشبكة.
-		if current_vehicle != null and current_seat > 0 and net != null and net.request_swap():
+		if current_vehicle == null:
 			return
-		GameState.show_toast("تبديل مقعد الشبكة يحتاج طلب قيادة وموافقة السائق")
+		var vid := int(current_vehicle.get_meta("net_id", -1))
+		# إن كان مقعد السائق فارغاً، اطلب الانتقال إليه مباشرة عبر المضيف دون تغيير محلي.
+		if current_seat > 0 and current_vehicle.seats.size() > 0 and (current_vehicle.seats[0] == null or not is_instance_valid(current_vehicle.seats[0])):
+			NetworkManager.request_seat_change(vid, 0)
+			GameState.show_toast("جارٍ طلب مقعد السائق…")
+			return
+		# انتقال إلى أول مقعد فارغ (للراكب أو السائق) عبر اعتماد المضيف دون تعديل محلي.
+		if current_seat == 0:
+			for idx in range(1, current_vehicle.seats.size()):
+				if current_vehicle.seats[idx] == null or not is_instance_valid(current_vehicle.seats[idx]):
+					NetworkManager.request_seat_change(vid, idx)
+					GameState.show_toast("جارٍ الانتقال إلى مقعد فارغ…")
+					return
+			GameState.show_toast("لا يوجد مقعد فارغ في المركبة")
+			return
+		# وجود سائق: نرسل طلب موافقة
+		if net != null and net.request_swap():
+			return
+		for idx in range(current_vehicle.seats.size()):
+			if idx != current_seat and (current_vehicle.seats[idx] == null or not is_instance_valid(current_vehicle.seats[idx])):
+				NetworkManager.request_seat_change(vid, idx)
+				GameState.show_toast("جارٍ الانتقال إلى مقعد فارغ…")
+				return
+		GameState.show_toast("لا يوجد مقعد فارغ أو سائق متصل للمبادلة")
 		return
 	if current_vehicle != null:
 		current_seat = current_vehicle.switch_seat(self)

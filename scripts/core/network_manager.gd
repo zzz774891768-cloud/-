@@ -16,6 +16,7 @@ signal door_state_received(door_id: int, is_open: bool)
 signal kill_received(killer_team: String, killer_name: String, victim_name: String)
 signal build_order_received(plot_id: int, tier: int, buyer_name: String)
 signal seat_received(peer_id: int, vehicle_id: int, seat: int)
+signal seat_swap_received(vehicle_id: int, new_driver: int, old_driver: int, old_driver_seat: int)
 signal drive_received(peer_id: int, vehicle_id: int, pos: Vector3, yaw: float, speed: float)
 signal swap_requested(peer_id: int)
 signal swap_answered(peer_id: int, accepted: bool)
@@ -34,10 +35,10 @@ enum MatchPreparationPhase { NONE, WAITING_CONFIG_ACKS, LOADING_WORLD, WAITING_W
 const GAME_PORT := 45455
 const DISCOVERY_PORT := 45454
 const MAX_PLAYERS := 12
-const MAGIC := "IRONSQUAD_LAN_V9"
-const LEGACY_MAGICS: Array[String] = ["IRONSQUAD_LAN_V8", "IRONSQUAD_LAN_V7", "IRONSQUAD_LAN_V6", "IRONSQUAD_LAN_V5", "IRONSQUAD_LAN_V4", "IRONSQUAD_LAN_V3"]
-const GAME_VERSION := "8.0.17"
-const NETWORK_PROTOCOL_VERSION := 9
+const MAGIC := "IRONSQUAD_LAN_V12"
+const LEGACY_MAGICS: Array[String] = ["IRONSQUAD_LAN_V11", "IRONSQUAD_LAN_V10", "IRONSQUAD_LAN_V9", "IRONSQUAD_LAN_V8", "IRONSQUAD_LAN_V7", "IRONSQUAD_LAN_V6", "IRONSQUAD_LAN_V5", "IRONSQUAD_LAN_V4", "IRONSQUAD_LAN_V3"]
+const GAME_VERSION := "8.0.28"
+const NETWORK_PROTOCOL_VERSION := 12
 const CLIENT_CONNECT_TIMEOUT_MS := 20000
 const CLIENT_HANDSHAKE_TIMEOUT_MS := 12000
 const PEER_HANDSHAKE_TIMEOUT_MS := 10000
@@ -223,7 +224,7 @@ func _process(delta: float) -> void:
 			var parts := msg.split("|")
 			if parts.size() >= 4 and (parts[0] == MAGIC or LEGACY_MAGICS.has(parts[0])) and sender_ip.is_valid_ip_address():
 				var is_current_discovery := parts[0] == MAGIC
-				# الإعلانات القديمة تُعرض للتشخيص فقط؛ لا يُسمح بالاتصال إلا ببصمة V9 والبروتوكول المطابق.
+				# الإعلانات القديمة تُعرض للتشخيص فقط؛ لا يُسمح بالاتصال إلا ببصمة V11 والبروتوكول المطابق.
 				var has_protocol_info := parts.size() >= 8
 				var room_version := str(parts[4]) if has_protocol_info else "إصدار أقدم (LAN V3)"
 				var room_protocol := int(parts[5]) if has_protocol_info else -1
@@ -792,7 +793,7 @@ func get_peer_state_snapshot() -> Array[Dictionary]:
 	return snapshot
 
 func _is_valid_network_position(value: Vector3) -> bool:
-	return is_finite(value.x) and is_finite(value.y) and is_finite(value.z) and absf(value.x) <= 500.0 and absf(value.y) <= 150.0 and absf(value.z) <= 500.0
+	return is_finite(value.x) and is_finite(value.y) and is_finite(value.z) and absf(value.x) <= 2300.0 and absf(value.y) <= 150.0 and absf(value.z) <= 2300.0
 
 func _is_valid_network_velocity(value: Vector3) -> bool:
 	return is_finite(value.x) and is_finite(value.y) and is_finite(value.z) and absf(value.x) <= 100.0 and absf(value.y) <= 100.0 and absf(value.z) <= 100.0
@@ -1386,6 +1387,28 @@ func _rpc_build_order(plot_id: int, tier: int, buyer_name: String) -> void:
 	if plot_id >= 0:
 		build_order_received.emit(plot_id, clampi(tier, 0, 2), buyer_name.substr(0, 32))
 
+func request_seat_change(vehicle_id: int, seat: int) -> void:
+	if not GameState.is_multiplayer or _peer == null or vehicle_id < 0 or seat < 0:
+		return
+	var sender_id: int = get_my_peer_id()
+	if multiplayer.is_server():
+		var car := _find_net_entity("vehicles", "net_id", vehicle_id) as VehicleController
+		if car == null or seat >= car.seats.size() or car.is_destroyed:
+			return
+		var occupant: Node = car.seats[seat]
+		if occupant != null and is_instance_valid(occupant):
+			return
+		for owner_value in _peer_vehicle_seats.keys():
+			var owner_id := int(owner_value)
+			var claim: Vector2i = _peer_vehicle_seats[owner_id]
+			if owner_id != sender_id and claim.x == vehicle_id and claim.y == seat:
+				return
+		_peer_vehicle_seats[sender_id] = Vector2i(vehicle_id, seat)
+		seat_received.emit(sender_id, vehicle_id, seat)
+		rpc("_rpc_seat", sender_id, vehicle_id, seat)
+	else:
+		rpc_id(1, "_rpc_submit_seat", sender_id, vehicle_id, seat)
+
 func send_seat(vehicle_id: int, seat: int) -> void:
 	if not GameState.is_multiplayer or _peer == null:
 		return
@@ -1488,6 +1511,12 @@ func _rpc_seat(peer_id: int, vehicle_id: int, seat: int) -> void:
 		return
 	seat_received.emit(peer_id, vehicle_id, seat)
 
+@rpc("authority", "reliable")
+func _rpc_seat_swap(vehicle_id: int, new_driver: int, old_driver: int, old_driver_seat: int) -> void:
+	if multiplayer.get_remote_sender_id() != 1:
+		return
+	seat_swap_received.emit(vehicle_id, new_driver, old_driver, old_driver_seat)
+
 @rpc("any_peer", "unreliable_ordered")
 func _rpc_submit_drive(peer_id: int, vehicle_id: int, pos: Vector3, yaw: float, speed: float) -> void:
 	if not multiplayer.is_server():
@@ -1501,7 +1530,7 @@ func _rpc_submit_drive(peer_id: int, vehicle_id: int, pos: Vector3, yaw: float, 
 	var claim: Vector2i = _peer_vehicle_seats.get(sender_id, Vector2i(-1, -1))
 	if claim.x != vehicle_id or claim.y != 0:
 		return
-	if absf(pos.x) > 500.0 or absf(pos.z) > 500.0 or absf(pos.y) > 40.0:
+	if absf(pos.x) > 2300.0 or absf(pos.z) > 2300.0 or absf(pos.y) > 40.0:
 		return
 	if pos.distance_to(car.global_position) > 36.0:
 		return
@@ -1576,12 +1605,9 @@ func _authority_complete_vehicle_swap(driver_peer: int, requester_peer: int, acc
 		# يغيّر المضيف المقعدين كمعاملة واحدة، ثم يرسل النتيجة الموثوقة لكل الأجهزة.
 		_peer_vehicle_seats[requester_peer] = Vector2i(vehicle_id, 0)
 		_peer_vehicle_seats[driver_peer] = Vector2i(vehicle_id, passenger_seat)
-		# يحرر الراكب مقعده أولاً على كل عميل، ثم ينتقل السائق السابق
-		# إلى مقعد الراكب؛ ترتيب الرسائل يمنع تعارض المقعد 0 مؤقتاً.
-		seat_received.emit(requester_peer, vehicle_id, 0)
-		seat_received.emit(driver_peer, vehicle_id, passenger_seat)
-		rpc("_rpc_seat", requester_peer, vehicle_id, 0)
-		rpc("_rpc_seat", driver_peer, vehicle_id, passenger_seat)
+		# بث ذري واحد لتبديل المقعدين معاً لمنع انتقال السائق السابق لحظياً إلى مقعد ثالث.
+		seat_swap_received.emit(vehicle_id, requester_peer, driver_peer, passenger_seat)
+		rpc("_rpc_seat_swap", vehicle_id, requester_peer, driver_peer, passenger_seat)
 		_log_network_event("اعتمد المضيف نقل القيادة: السائق الجديد=%d والمقعد السابق للسائق=%d في المركبة=%d" % [requester_peer, driver_peer, vehicle_id])
 	if requester_peer == 1:
 		swap_answered.emit(requester_peer, accepted_now)

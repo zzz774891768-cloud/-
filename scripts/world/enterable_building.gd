@@ -50,6 +50,8 @@ func _ready() -> void:
 	if kind == Kind.MOSQUE:
 		trim = GREEN
 	var slab := Color(0.55, 0.52, 0.48)
+	# الديكور شكلي. يُحذف على الأجهزة الضعيفة وفي LAN مثل بيوت الأحياء.
+	var detailed := not (PerfOptimizer.is_low_end() or GameState.is_multiplayer)
 	for f in range(floors):
 		var y := f * FLOOR_H
 		_facade(y, Vector3.BACK, f == 0)
@@ -63,13 +65,17 @@ func _ready() -> void:
 			_box(Vector3(0, y + FLOOR_H - 0.1, 7.12 * s), Vector3(14.6, 0.2, 0.25), trim, false)
 			_box(Vector3(7.12 * s, y + FLOOR_H - 0.1, 0), Vector3(0.25, 0.2, 14.6), trim, false)
 		_furnish(y, f)
-		_decorate(y, f)
+		if detailed:
+			_decorate(y, f)
 	var roof := floors * FLOOR_H
 	for s in [-1.0, 1.0]:
 		_box(Vector3(0, roof + 0.5, 6.8 * s), Vector3(14, 1.0, 0.4), trim, true)
 		_box(Vector3(6.8 * s, roof + 0.5, 0), Vector3(0.4, 1.0, 13.2), trim, true)
+		_box(Vector3(0, roof + 1.05, 6.8 * s), Vector3(14.2, 0.12, 0.52), trim.darkened(0.25), false)
+		_box(Vector3(6.8 * s, roof + 1.05, 0), Vector3(0.52, 0.12, 13.4), trim.darkened(0.25), false)
 	_exterior(roof, trim)
-	_decorate_outside(roof)
+	if detailed:
+		_decorate_outside(roof)
 	_add_spots()
 	_commit()
 
@@ -87,8 +93,28 @@ func _facade(y: float, side: Vector3, door: bool) -> void:
 		for i in range(count + 1):
 			var x := clampf(a + w * i / count, a + 0.4, b - 0.4)
 			_wall_part(side, x, y + 1.7, 0.8, 1.4, wall_color.lightened(0.1))
+	# قاعدة خرسانية داكنة، عتبات نوافذ، وإطار باب واقعي مدمج في StaticBatch
+	if y < 0.1:
+		if absf(side.z) > 0.5:
+			_box(Vector3(0.0, 0.22, side.z * 7.03), Vector3(14.1, 0.44, 0.08), Color(0.28, 0.27, 0.25), false)
+		else:
+			_box(Vector3(side.x * 7.03, 0.22, 0.0), Vector3(0.08, 0.44, 14.1), Color(0.28, 0.27, 0.25), false)
+	for sp2 in spans:
+		var mid2 := (float(sp2[0]) + float(sp2[1])) * 0.5
+		var w2 := float(sp2[1]) - float(sp2[0])
+		if absf(side.z) > 0.5:
+			_box(Vector3(mid2, y + 0.98, side.z * 7.04), Vector3(w2, 0.09, 0.12), Color(0.70, 0.68, 0.63), false)
+			_box(Vector3(mid2, y + 2.42, side.z * 7.03), Vector3(w2, 0.08, 0.10), Color(0.56, 0.54, 0.50), false)
+		else:
+			_box(Vector3(side.x * 7.04, y + 0.98, mid2), Vector3(0.12, 0.09, w2), Color(0.70, 0.68, 0.63), false)
+			_box(Vector3(side.x * 7.03, y + 2.42, mid2), Vector3(0.10, 0.08, w2), Color(0.56, 0.54, 0.50), false)
 	if door:
 		_wall_part(side, 0.0, y + 2.95, 2.6, 0.5, wall_color)
+		var dz := side.z * 7.04
+		_box(Vector3(-1.32, y + 1.35, dz), Vector3(0.14, 2.7, 0.14), Color(0.20, 0.19, 0.18), false)
+		_box(Vector3(1.32, y + 1.35, dz), Vector3(0.14, 2.7, 0.14), Color(0.20, 0.19, 0.18), false)
+		_box(Vector3(0.0, y + 2.72, dz), Vector3(2.86, 0.16, 0.18), Color(0.20, 0.19, 0.18), false)
+		_box(Vector3(0.0, y + 0.05, side.z * 7.10), Vector3(2.9, 0.10, 0.36), Color(0.32, 0.30, 0.28), false)
 
 func _wall_part(side: Vector3, along: float, y: float, w: float, h: float, color: Color) -> void:
 	if absf(side.z) > 0.5:
@@ -180,6 +206,8 @@ func _furnish(y: float, f: int) -> void:
 			for p in [Vector3(0.8, y, -1.5), Vector3(4.6, y, -1.5), Vector3(4.6, y, 2.4)]:
 				_table(p, RED)
 		Kind.RESTAURANT:
+			# طاولة المطبخ صلبة: تبقى على كل الأجهزة حتى يتطابق التصادم.
+			_box(Vector3(-0.8, y + 0.55, -6.05), Vector3(2.0, 1.1, 0.8), HouseProps.METAL, true)
 			_box(Vector3(3.6, y + 0.55, -5.4), Vector3(4.6, 1.1, 0.8), RED, true)
 			_box(Vector3(3.6, y + 1.14, -5.4), Vector3(4.8, 0.08, 1.0), WHITE, false)
 			for p in [Vector3(0.6, y, -1.8), Vector3(4.6, y, -1.8), Vector3(0.9, y, 1.9), Vector3(4.6, y, 2.6)]:
@@ -294,7 +322,6 @@ func _decorate(y: float, f: int) -> void:
 			HouseProps.shelf(d, Vector3(-1.4, y, -6.35), false, n, true)
 			HouseProps.majlis(d, Vector3(3.2, y, 6.15), 3.4, false, 1.0, n)
 		Kind.RESTAURANT:
-			_box(Vector3(-0.8, y + 0.55, -6.05), Vector3(2.0, 1.1, 0.8), HouseProps.METAL, true)
 			HouseProps.kitchen_top(d, Vector3(-0.6, y + 1.1, -6.05), false)
 			for p in [Vector3(0.6, y, -1.8), Vector3(4.6, y, -1.8), Vector3(0.9, y, 1.9), Vector3(4.6, y, 2.6)]:
 				for side in [-0.3, 0.3]:

@@ -20,6 +20,13 @@ var _summary: Label
 var _outer_scroll: ScrollContainer
 var _pending_entry_action: Callable = Callable()
 var _preview_instance: Node3D = null
+var _preview_box: SubViewportContainer = null
+var _preview_viewport: SubViewport = null
+var _preview_anim_player: AnimationPlayer = null
+var _preview_anim_action: String = "idle"
+var _preview_yaw: float = 0.35
+var _preview_dragging: bool = false
+var _preview_drag_finger: int = -1
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -199,6 +206,7 @@ func _refresh_info() -> void:
 	for builder in _nav:
 		var active: bool = builder == _current
 		UITheme.style_button(_nav[builder], UITheme.GOLD_DARK if active else UITheme.SLATE, UITheme.GOLD if active else Color(1, 1, 1, 0.16), 12, 2 if active else 1)
+	_update_preview_rendering()
 
 func _nav_button(parent: Node, text: String, builder: Callable) -> void:
 	var button := _button(parent, text, UITheme.SLATE, _show.bind(builder))
@@ -313,24 +321,112 @@ func _page_missions() -> void:
 	_note("كل مهمة منجزة تمنحك مكافأة مالية عند بداية الجولة.")
 
 func _page_characters() -> void:
-	_title("اختر شخصيتك قبل دخول المباراة")
-	_note("سيظهر هذا المقاتل لدى صديقك أيضاً. اختر الشخصية ثم اضغط تأكيد للمتابعة.")
+	_title("اختر مقاتلك (عرض 3D)")
+	_note("اسحب يميناً أو يساراً لتدوير الشخصية، وجرّب الحركات، ثم اضغط تأكيد للمتابعة.")
+	var current_idx := CharacterData.selected()
+	var current_char: Dictionary = CharacterData.info(current_idx)
+
+	# منصة العرض 3D الكبيرة (تعيد استخدام SubViewport الواحد لتخفيف الذاكرة على الأجهزة الضعيفة)
+	var stage_panel := PanelContainer.new()
+	stage_panel.add_theme_stylebox_override("panel", UITheme.make_panel_style(Color(0.06, 0.08, 0.12, 0.92), UITheme.GOLD, 16, 2, 10, 10))
+	_page.add_child(stage_panel)
+	var stage_v := VBoxContainer.new()
+	stage_v.add_theme_constant_override("separation", 8)
+	stage_panel.add_child(stage_v)
+
+	var stage_holder := Control.new()
+	stage_holder.custom_minimum_size = Vector2(0, 260)
+	stage_holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	stage_holder.mouse_filter = Control.MOUSE_FILTER_STOP
+	stage_holder.gui_input.connect(_on_preview_drag_input)
+	stage_v.add_child(stage_holder)
+	_ensure_preview_viewport()
+	if _preview_box.get_parent() != null:
+		_preview_box.get_parent().remove_child(_preview_box)
+	_preview_box.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_preview_box.custom_minimum_size = Vector2(0, 260)
+	_preview_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stage_holder.add_child(_preview_box)
+	_refresh_preview_character()
+	_update_preview_rendering()
+
+	var name_row := HBoxContainer.new()
+	name_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	name_row.add_theme_constant_override("separation", 12)
+	stage_v.add_child(name_row)
+	name_row.add_child(UITheme.make_label("%s  —  %s" % [str(current_char["name"]), str(current_char.get("role", ""))], 22, UITheme.GOLD, HORIZONTAL_ALIGNMENT_CENTER))
+
+	# أزرار معاينة الحركات
+	var anim_row := HBoxContainer.new()
+	anim_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	anim_row.add_theme_constant_override("separation", 8)
+	stage_v.add_child(anim_row)
+	for anim_item in [["وقوف", "idle"], ["مشي", "walk"], ["جري", "run"], ["إطلاق", "shoot"]]:
+		var action_key := str(anim_item[1])
+		var ab := TapButton.new()
+		ab.text = str(anim_item[0])
+		ab.custom_minimum_size = Vector2(96, 52)
+		ab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		ab.add_theme_font_size_override("font_size", 16)
+		var is_active := (_preview_anim_action == action_key)
+		UITheme.style_button(ab, UITheme.GOLD_DARK if is_active else UITheme.SLATE, UITheme.GOLD if is_active else Color(1, 1, 1, 0.2), 10, 2 if is_active else 1)
+		ab.pressed.connect(func():
+			_preview_anim_action = action_key
+			_play_preview_animation(action_key)
+			_show(_page_characters)
+		)
+		anim_row.add_child(ab)
+
+	# أشرطة الخصائص للشخصية المختارة
+	_bar("الصحة", float(current_char["hp"]) / 135.0)
+	_bar("الدرع", float(current_char["armor"]) / 95.0)
+	_bar("السرعة", float(current_char["speed"]) / 7.0)
+
+	var confirmation_text := "تأكيد %s والمتابعة" % CharacterData.current_name()
+	var confirm_button := _button(_page, confirmation_text, UITheme.EMERALD, _confirm_character_and_continue)
+	confirm_button.custom_minimum_size.y = 70
+	confirm_button.add_theme_font_size_override("font_size", 20)
+
+	# بطاقات مصوّرة بالألوان للتنقل بين كل الشخصيات
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 10)
+	_page.add_child(grid)
 	for i in range(CharacterData.CHARACTERS.size()):
-		var character: Dictionary = CharacterData.CHARACTERS[i]
-		var selected: bool = i == CharacterData.selected()
-		var button := _button(_page, str(character["name"]) + ("  ✓ مختارة" if selected else "  اختر هذه الشخصية"), UITheme.EMERALD if selected else UITheme.SLATE, func():
-			CharacterData.select(i)
+		var ch: Dictionary = CharacterData.CHARACTERS[i]
+		var selected: bool = (i == current_idx)
+		var card := PanelContainer.new()
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		card.add_theme_stylebox_override("panel", UITheme.make_panel_style(
+			Color(0.10, 0.22, 0.16, 0.96) if selected else UITheme.SURFACE_ALT,
+			UITheme.EMERALD if selected else Color(1, 1, 1, 0.16), 12, 2 if selected else 1, 8, 8
+		))
+		var cv := VBoxContainer.new()
+		cv.add_theme_constant_override("separation", 4)
+		card.add_child(cv)
+		var header := HBoxContainer.new()
+		header.add_theme_constant_override("separation", 8)
+		cv.add_child(header)
+		var swatch := ColorRect.new()
+		swatch.color = ch.get("uniform", Color.GRAY)
+		swatch.custom_minimum_size = Vector2(22, 22)
+		header.add_child(swatch)
+		var title_lbl := UITheme.make_label(str(ch["name"]) + (" ✓" if selected else ""), 17, UITheme.GOLD if selected else UITheme.TEXT_MAIN)
+		header.add_child(title_lbl)
+		cv.add_child(UITheme.make_label(str(ch.get("role", "")), 13, UITheme.TEXT_MUTED))
+		var choose_btn := TapButton.new()
+		choose_btn.text = "مختارة" if selected else "اختر"
+		choose_btn.custom_minimum_size.y = 48
+		UITheme.style_button(choose_btn, UITheme.EMERALD if selected else UITheme.SLATE, UITheme.GOLD if selected else Color(1, 1, 1, 0.18), 10, 1)
+		var pick_idx := i
+		choose_btn.pressed.connect(func():
+			CharacterData.select(pick_idx)
 			_refresh_preview_character()
 			_show(_page_characters)
 		)
-		button.custom_minimum_size.y = 74
-		_bar("الصحة", float(character["hp"]) / 140.0)
-		_bar("الدرع", float(character["armor"]) / 100.0)
-		_bar("السرعة", float(character["speed"]) / 7.0)
-	var confirmation_text := "تأكيد %s والمتابعة" % CharacterData.current_name()
-	var confirm_button := _button(_page, confirmation_text, UITheme.EMERALD, _confirm_character_and_continue)
-	confirm_button.custom_minimum_size.y = 78
-	confirm_button.add_theme_font_size_override("font_size", 20)
+		cv.add_child(choose_btn)
+		grid.add_child(card)
 
 func _bar(text: String, ratio: float) -> void:
 	var row := HBoxContainer.new()
@@ -366,54 +462,110 @@ func _page_stats() -> void:
 	_page.add_child(confirm)
 	_button(_page, "تصفير التطوير", UITheme.CRIMSON, func(): confirm.popup_centered())
 
-func _build_preview() -> Control:
-	var box := SubViewportContainer.new()
-	box.custom_minimum_size = Vector2(150, 138)
-	box.stretch = true
-	var viewport := SubViewport.new()
-	viewport.size = Vector2i(240, 200)
-	viewport.own_world_3d = true
-	viewport.transparent_bg = true
-	box.add_child(viewport)
+func _ensure_preview_viewport() -> void:
+	if _preview_box != null and is_instance_valid(_preview_box):
+		return
+	_preview_box = SubViewportContainer.new()
+	_preview_box.custom_minimum_size = Vector2(150, 138)
+	_preview_box.stretch = true
+	_preview_viewport = SubViewport.new()
+	_preview_viewport.size = Vector2i(360, 300)
+	_preview_viewport.own_world_3d = true
+	_preview_viewport.transparent_bg = true
+	_preview_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	_preview_box.add_child(_preview_viewport)
 	var camera := Camera3D.new()
-	camera.position = Vector3(0, 1.0, 3.4)
-	camera.fov = 40.0
-	viewport.add_child(camera)
+	camera.position = Vector3(0, 1.05, 3.1)
+	camera.fov = 38.0
+	_preview_viewport.add_child(camera)
 	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-35, 30, 0)
-	sun.light_energy = 1.6
-	viewport.add_child(sun)
+	sun.rotation_degrees = Vector3(-30, 35, 0)
+	sun.light_energy = 1.7
+	_preview_viewport.add_child(sun)
+	var fill := DirectionalLight3D.new()
+	fill.rotation_degrees = Vector3(-15, -140, 0)
+	fill.light_energy = 0.65
+	_preview_viewport.add_child(fill)
+	# قاعدة العرض الدائرية
+	var base_mesh := MeshInstance3D.new()
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 0.85
+	cyl.bottom_radius = 0.96
+	cyl.height = 0.14
+	cyl.radial_segments = 20
+	base_mesh.mesh = cyl
+	var base_mat := StandardMaterial3D.new()
+	base_mat.albedo_color = Color(0.14, 0.17, 0.22)
+	base_mat.metallic = 0.55
+	base_mat.roughness = 0.45
+	base_mesh.material_override = base_mat
+	base_mesh.position = Vector3(0, -0.07, 0)
+	_preview_viewport.add_child(base_mesh)
 	_model = Node3D.new()
-	viewport.add_child(_model)
-	var path := CharacterData.model_path()
-	if ResourceLoader.exists(path):
-		var packed := load(path) as PackedScene
-		if packed != null:
-			var instance := packed.instantiate() as Node3D
-			if instance != null:
-				ModelUtils.fit_to_height(instance, 1.8, true)
-				_model.add_child(instance)
-				_preview_instance = instance
-				for node in instance.find_children("*", "AnimationPlayer", true, false):
-					var animation_player := node as AnimationPlayer
-					for animation_name in animation_player.get_animation_list():
-						if animation_name.to_lower().contains("idle"):
-							animation_player.get_animation(animation_name).loop_mode = Animation.LOOP_LINEAR
-							animation_player.play(animation_name)
-							break
-	return box
+	_model.rotation.y = _preview_yaw
+	_preview_viewport.add_child(_model)
+
+func _build_preview() -> Control:
+	_ensure_preview_viewport()
+	if _preview_box.get_parent() != null:
+		_preview_box.get_parent().remove_child(_preview_box)
+	_preview_box.custom_minimum_size = Vector2(128, 124)
+	_refresh_preview_character()
+	_update_preview_rendering()
+	return _preview_box
+
+func _update_preview_rendering() -> void:
+	if _preview_viewport == null or not is_instance_valid(_preview_viewport):
+		return
+	var should_render := visible and (_current == _page_characters or _current == _page_play)
+	_preview_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if should_render else SubViewport.UPDATE_DISABLED
+
+func _on_preview_drag_input(event: InputEvent) -> void:
+	if _model == null or not is_instance_valid(_model):
+		return
+	if event is InputEventScreenTouch:
+		var touch := event as InputEventScreenTouch
+		if touch.pressed:
+			_preview_drag_finger = touch.index
+		elif touch.index == _preview_drag_finger:
+			_preview_drag_finger = -1
+	elif event is InputEventScreenDrag:
+		var drag := event as InputEventScreenDrag
+		if drag.index == _preview_drag_finger:
+			_preview_yaw += drag.relative.x * 0.014
+			_model.rotation.y = _preview_yaw
+	elif event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_LEFT:
+			_preview_dragging = mb.pressed
+	elif event is InputEventMouseMotion and _preview_dragging:
+		var mm := event as InputEventMouseMotion
+		_preview_yaw += mm.relative.x * 0.012
+		_model.rotation.y = _preview_yaw
+
+func _play_preview_animation(action: String) -> void:
+	if _preview_anim_player == null or not is_instance_valid(_preview_anim_player):
+		return
+	var clip := CharacterData.find_clip(_preview_anim_player, action)
+	if clip.is_empty():
+		clip = CharacterData.find_clip(_preview_anim_player, "idle")
+	if not clip.is_empty():
+		_preview_anim_player.play(clip)
 
 func _refresh_preview_character() -> void:
+	_ensure_preview_viewport()
 	if _model == null or not is_instance_valid(_model):
 		return
 	for child in _model.get_children():
 		_model.remove_child(child)
 		child.queue_free()
 	_preview_instance = null
-	var path := CharacterData.model_path()
+	_preview_anim_player = null
+	var char_idx := CharacterData.selected()
+	var path := CharacterData.model_path(char_idx)
 	if not ResourceLoader.exists(path):
 		return
-	var packed := load(path) as PackedScene
+	var packed := ModelUtils.load_scene(path)
 	if packed == null:
 		return
 	var instance := packed.instantiate() as Node3D
@@ -421,14 +573,15 @@ func _refresh_preview_character() -> void:
 		return
 	ModelUtils.fit_to_height(instance, 1.8, true)
 	_model.add_child(instance)
+	_model.rotation.y = _preview_yaw
 	_preview_instance = instance
+	CharacterData.apply_appearance(instance, char_idx)
+	CharacterData.attach_weapon_to_model(instance, char_idx, GameState.selected_weapon_idx)
 	for node in instance.find_children("*", "AnimationPlayer", true, false):
-		var animation_player := node as AnimationPlayer
-		for animation_name in animation_player.get_animation_list():
-			if animation_name.to_lower().contains("idle"):
-				animation_player.get_animation(animation_name).loop_mode = Animation.LOOP_LINEAR
-				animation_player.play(animation_name)
-				break
+		_preview_anim_player = node as AnimationPlayer
+		CharacterData.configure_animations(_preview_anim_player)
+		_play_preview_animation(_preview_anim_action)
+		break
 
 func _request_entry_action(action: Callable) -> void:
 	if CharacterData.is_confirmed():
@@ -489,6 +642,8 @@ func _button(parent: Node, text: String, color: Color, action: Callable) -> Butt
 	return button
 
 func _notification(what: int) -> void:
+	if what == NOTIFICATION_VISIBILITY_CHANGED:
+		_update_preview_rendering()
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
 		visible = true
 		if _page != null:

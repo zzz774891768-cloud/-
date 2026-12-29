@@ -22,6 +22,7 @@ var is_reloading: bool = false
 var weapon_idx: int = 0
 var character_id: int = -1
 var _model_path: String = ""
+var _applied_character_id: int = -1
 var grounded: bool = true
 var seated_vehicle_id: int = -1
 var seat_index: int = -1
@@ -52,7 +53,8 @@ func _ready() -> void:
 	add_child(col)
 	_shape = col
 
-	_set_character_model(_pick_team_model(team))
+	var initial_char := 1 if team == "blue" else 0
+	_set_character_model(CharacterData.model_path(initial_char), initial_char)
 
 	var dot := MeshInstance3D.new()
 	var sph := SphereMesh.new()
@@ -75,14 +77,17 @@ func _ready() -> void:
 	_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	add_child(_label)
 
-func _pick_team_model(t: String) -> String:
-	match t:
-		"blue": return "res://assets/models/characters/swat.glb"
-		"green": return "res://assets/models/characters/soldier.glb"
-		_: return "res://assets/models/characters/soldier.glb"
-
-func _set_character_model(path: String) -> void:
-	if path.is_empty() or path == _model_path:
+func _set_character_model(path: String, char_idx: int) -> void:
+	var safe_char := clampi(char_idx, 0, CharacterData.CHARACTERS.size() - 1)
+	if path.is_empty():
+		return
+	# إن كان المجسم نفسه محمّلاً، طبّق الألوان والعتاد فقط دون إعادة بناء الهيكل العظمي.
+	if path == _model_path and _model != null and is_instance_valid(_model):
+		if _applied_character_id != safe_char:
+			CharacterData.apply_appearance(_model, safe_char)
+			_applied_character_id = safe_char
+			_applied_weapon_idx = -1
+			_rebuild_remote_weapon()
 		return
 	if _model != null and is_instance_valid(_model):
 		remove_child(_model)
@@ -90,9 +95,11 @@ func _set_character_model(path: String) -> void:
 	_model = null
 	_anim_player = null
 	_model_path = path
+	_applied_character_id = -1
+	_current_animation = ""
 	if not ResourceLoader.exists(path):
 		return
-	var packed := load(path) as PackedScene
+	var packed := ModelUtils.load_scene(path)
 	if packed == null:
 		return
 	var instance := packed.instantiate() as Node3D
@@ -100,18 +107,21 @@ func _set_character_model(path: String) -> void:
 		return
 	ModelUtils.fit_to_height(instance, 1.82, true)
 	instance.rotation_degrees = Vector3(0, 180, 0)
+	instance.position.y = -0.55 if seated else 0.0
 	add_child(instance)
 	_model = instance
 	_weapon_attachment = null
 	_weapon_holder = null
 	_applied_weapon_idx = -1
+	CharacterData.apply_appearance(instance, safe_char)
+	_applied_character_id = safe_char
 	_anim_player = _find_anim_player(instance)
+	CharacterData.configure_animations(_anim_player)
 	_rebuild_remote_weapon()
-	if _anim_player:
-		for animation_name in _anim_player.get_animation_list():
-			if animation_name.to_lower().contains("idle_gun"):
-				_anim_player.play(animation_name)
-				break
+	var idle_clip := CharacterData.find_clip(_anim_player, "idle")
+	if not idle_clip.is_empty() and _anim_player != null:
+		_current_animation = idle_clip
+		_anim_player.play(idle_clip)
 
 func _find_anim_player(node: Node) -> AnimationPlayer:
 	if node is AnimationPlayer:
@@ -126,16 +136,20 @@ func apply_network_snapshot(snapshot: Dictionary) -> void:
 	var pos_value: Variant = snapshot.get("pos", global_position)
 	if typeof(pos_value) != TYPE_VECTOR3:
 		return
+	var was_dead := is_dead
 	_target_pos = pos_value
 	var vel_value: Variant = snapshot.get("velocity", Vector3.ZERO)
 	_target_velocity = vel_value if typeof(vel_value) == TYPE_VECTOR3 else Vector3.ZERO
-	# تُستخدم السرعة أيضاً لحساب التخفي والحركة، رغم أن الشخصية البعيدة لا تقود الفيزياء.
 	velocity = _target_velocity
 	_target_yaw = float(snapshot.get("yaw", rotation.y))
 	_target_pitch = float(snapshot.get("pitch", 0.0))
 	hp = int(snapshot.get("hp", hp))
 	armor = int(snapshot.get("armor", armor))
 	is_dead = bool(snapshot.get("dead", hp <= 0))
+	if was_dead and not is_dead:
+		_current_animation = ""
+		if _anim_player != null:
+			_anim_player.stop()
 	team = str(snapshot.get("team", team))
 	display_name = str(snapshot.get("name", display_name))
 	is_crouching = bool(snapshot.get("crouching", false))
@@ -147,9 +161,10 @@ func apply_network_snapshot(snapshot: Dictionary) -> void:
 		var incoming_character := clampi(int(snapshot.get("character_id", 0)), 0, CharacterData.CHARACTERS.size() - 1)
 		if incoming_character != character_id:
 			character_id = incoming_character
-			_set_character_model(CharacterData.model_path(character_id))
+			_set_character_model(CharacterData.model_path(character_id), character_id)
 	elif character_id < 0:
-		_set_character_model(_pick_team_model(team))
+		var fallback_char := 1 if team == "blue" else 0
+		_set_character_model(CharacterData.model_path(fallback_char), fallback_char)
 	grounded = bool(snapshot.get("grounded", true))
 	seated_vehicle_id = int(snapshot.get("vehicle_id", -1))
 	seat_index = int(snapshot.get("seat", -1))
@@ -169,107 +184,45 @@ func apply_network_snapshot(snapshot: Dictionary) -> void:
 		_rebuild_remote_weapon()
 	_update_remote_animation()
 
-func _find_skeleton(node: Node) -> Skeleton3D:
-	if node is Skeleton3D:
-		return node as Skeleton3D
-	for child in node.get_children():
-		var found := _find_skeleton(child)
-		if found != null:
-			return found
-	return null
-
 func _rebuild_remote_weapon() -> void:
 	if _weapon_attachment != null and is_instance_valid(_weapon_attachment):
 		_weapon_attachment.queue_free()
 	elif _weapon_holder != null and is_instance_valid(_weapon_holder):
-		# في نماذج GLB التي لا تملك عظمة يد، يكون السلاح ابناً مباشراً للمجسم.
-		# احذف السلاح السابق عند التبديل حتى لا تتراكم أسلحة مخفية فوق بعضها.
 		_weapon_holder.queue_free()
 	_weapon_attachment = null
 	_weapon_holder = null
 	_applied_weapon_idx = weapon_idx
 	if _model == null or not is_instance_valid(_model) or weapon_idx < 0 or weapon_idx >= WeaponData.WEAPONS.size():
 		return
-	var weapon_info: Dictionary = WeaponData.WEAPONS[weapon_idx]
-	var path := str(weapon_info.get("model", ""))
-	if path.is_empty() or not ResourceLoader.exists(path):
-		return
-	var packed := ModelUtils.load_scene(path)
-	if packed == null:
-		return
-	var gun := packed.instantiate() as Node3D
-	if gun == null:
-		return
-	var box := ModelUtils.compute_local_aabb(gun)
-	var desired_len := float(weapon_info.get("desired_len", 0.62))
-	var size := desired_len / maxf(0.001, box.size.x)
-	var skeleton := _find_skeleton(_model)
-	if skeleton == null:
-		_model.add_child(gun)
-		gun.position = Vector3(0.28, 1.18, -0.22)
-		gun.rotation_degrees = Vector3(0, 90, 0)
-		gun.scale = Vector3.ONE * size
-		_weapon_holder = gun
-		push_warning("لم يُعثر على Skeleton3D للشخصية البعيدة؛ استُخدم موضع حمل احتياطي للسلاح.")
-		return
-	var bone := -1
-	for bone_name in ["Wrist.R", "Wrist_R", "Hand.R", "Hand_R", "LowerArm.R", "LowerArm_R"]:
-		bone = skeleton.find_bone(str(bone_name))
-		if bone >= 0:
-			break
-	if bone < 0:
-		_model.add_child(gun)
-		gun.position = Vector3(0.28, 1.18, -0.22)
-		gun.rotation_degrees = Vector3(0, 90, 0)
-		gun.scale = Vector3.ONE * size
-		_weapon_holder = gun
-		push_warning("لم تُعثر عظمة يد متوافقة للشخصية البعيدة؛ استُخدم موضع حمل احتياطي للسلاح.")
-		return
-	# اختَر تحويل القبضة وفق المجسم الفعلي، لا لون الفريق؛ قد يختار لاعب أزرق شخصية الجندي.
-	var character_model := "swat" if character_id == 1 else "soldier"
-	var holder := Node3D.new()
-	holder.name = "RemoteWeapon_%d" % weapon_idx
-	holder.transform = ModelUtils.grip_transform(BotClass.grip(character_model), size)
-	var attachment := BoneAttachment3D.new()
-	attachment.name = "RemoteWeaponAttachment"
-	attachment.bone_name = skeleton.get_bone_name(bone)
-	skeleton.add_child(attachment)
-	attachment.add_child(holder)
-	holder.add_child(gun)
-	_weapon_attachment = attachment
-	_weapon_holder = holder
-
-func _find_animation(fragment: String) -> String:
-	if _anim_player == null:
-		return ""
-	for anim_name in _anim_player.get_animation_list():
-		if String(anim_name).to_lower().contains(fragment.to_lower()):
-			return String(anim_name)
-	return ""
+	var char_idx := maxi(0, character_id)
+	var attached := CharacterData.attach_weapon_to_model(_model, char_idx, weapon_idx)
+	_weapon_attachment = attached.get("attachment") as BoneAttachment3D
+	_weapon_holder = attached.get("holder") as Node3D
 
 func _update_remote_animation() -> void:
 	if _anim_player == null:
 		return
-	var desired := "idle_gun"
+	var speed := Vector2(_target_velocity.x, _target_velocity.z).length()
+	var desired := "idle"
 	if is_dead:
 		desired = "death"
 	elif is_reloading:
 		desired = "reload"
+	elif is_firing and (speed > 1.2 or is_sprinting):
+		desired = "run_shoot"
 	elif is_firing:
 		desired = "shoot"
-	elif not grounded:
+	elif not grounded and not seated:
 		desired = "jump"
-	elif is_crouching:
+	elif is_crouching or seated:
 		desired = "crouch"
-	elif _target_velocity.length() > 6.0 or is_sprinting:
+	elif speed > 6.0 or is_sprinting:
 		desired = "run"
-	elif _target_velocity.length() > 0.35:
+	elif speed > 0.35:
 		desired = "walk"
-	var clip := _find_animation(desired)
-	if clip.is_empty() and desired != "idle_gun":
-		clip = _find_animation("idle_gun")
+	var clip := CharacterData.find_clip(_anim_player, desired)
 	if clip.is_empty():
-		clip = _find_animation("idle")
+		clip = CharacterData.find_clip(_anim_player, "idle")
 	if not clip.is_empty() and clip != _current_animation:
 		_current_animation = clip
 		_anim_player.play(clip)
@@ -284,13 +237,11 @@ func set_seated(value: bool) -> void:
 	seated = value
 	if _shape:
 		_shape.disabled = value or is_dead
-	if _model:
-		_model.position.y += -0.55 if value else 0.55
+	if _model and is_instance_valid(_model):
+		_model.position.y = -0.55 if value else 0.0
 	_update_remote_animation()
 
 func set_cover_zone(inside: bool, source_id: int = -1) -> void:
-	# Keep overlapping smoke/cover volumes independent; leaving one must not
-	# reveal a player who is still inside another one.
 	if inside:
 		_cover_sources[source_id] = true
 	else:
@@ -312,7 +263,6 @@ func _update_remote_stealth() -> void:
 	is_hidden = in_cover_zone or (is_crouching and is_indoors) or (is_crouching and not moving_fast and GameState.time_of_day == 2)
 
 func _physics_process(delta: float) -> void:
-	# حساب التمويه قد يستخدم direct_space_state؛ نفّذه في callback الفيزياء فقط.
 	_stealth_refresh_timer -= delta
 	if _stealth_refresh_timer <= 0.0:
 		_stealth_refresh_timer = 0.18

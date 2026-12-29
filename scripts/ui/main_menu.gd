@@ -343,20 +343,20 @@ func _build_tab_loadout() -> Control:
 	sh.add_theme_constant_override("v_separation", 8)
 	v.add_child(sh)
 	_skin_btns.clear()
-	for s_i in range(3):
-		var sb := Button.new()
-		sb.text = GameState.get_skin_name(s_i)
-		sb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		sb.custom_minimum_size = Vector2(0, 60)
-		var s_idx := s_i
-		sb.pressed.connect(func():
-			AudioManager.play("ui_click")
-			GameState.selected_skin = s_idx
-			GameState.save_settings()
-			_refresh_loadout()
-		)
-		_skin_btns.append(sb)
-		sh.add_child(sb)
+	var open_chars_btn := TapButton.new()
+	open_chars_btn.text = "تغيير الشخصية (عرض 3D)"
+	open_chars_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	open_chars_btn.custom_minimum_size = Vector2(0, 64)
+	UITheme.style_button(open_chars_btn, UITheme.GOLD_DARK, UITheme.GOLD, 12, 2)
+	open_chars_btn.pressed.connect(func():
+		AudioManager.play("ui_click")
+		if _title_screen != null:
+			_title_screen.request_character_confirmation(Callable(self, "_refresh_loadout"))
+		else:
+			NetworkManager.report_status("افتح صفحة الشخصيات لاختيار مقاتلك.", false)
+	)
+	_skin_btns.append(open_chars_btn)
+	sh.add_child(open_chars_btn)
 
 	return v
 
@@ -846,10 +846,7 @@ func _refresh_loadout() -> void:
 			Color(0.16, 0.14, 0.08, 0.96) if active else UITheme.SURFACE_ALT,
 			UITheme.GOLD if active else Color(1, 1, 1, 0.14), 14, 2 if active else 1, 10, 10
 		))
-	_skin_lbl.text = "شخصية المقاتل: " + GameState.get_skin_name(GameState.selected_skin)
-	for s_i in range(_skin_btns.size()):
-		var act := (s_i == GameState.selected_skin)
-		UITheme.style_button(_skin_btns[s_i], UITheme.GOLD_DARK if act else UITheme.SLATE, UITheme.GOLD if act else Color(1, 1, 1, 0.15), 12, 2 if act else 1)
+	_skin_lbl.text = "شخصية المقاتل: " + CharacterData.current_name()
 
 func _on_lan_mode_selected(mode_id: int) -> void:
 	if NetworkManager.in_lobby:

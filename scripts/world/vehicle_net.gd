@@ -13,6 +13,7 @@ var _prompt: CanvasLayer = null
 func _ready() -> void:
 	add_to_group("vehicle_net")
 	NetworkManager.seat_received.connect(_on_seat)
+	NetworkManager.seat_swap_received.connect(_on_seat_swap)
 	NetworkManager.drive_received.connect(_on_drive)
 	NetworkManager.swap_requested.connect(_on_swap_requested)
 	NetworkManager.swap_answered.connect(_on_swap_answered)
@@ -106,6 +107,55 @@ func _on_seat(peer: int, vehicle_id: int, seat: int) -> void:
 		return
 	_seats[peer] = Vector2i(vehicle_id, seat)
 	_apply_remote(peer)
+
+func _on_seat_swap(vehicle_id: int, new_driver: int, old_driver: int, old_driver_seat: int) -> void:
+	var car := _vehicle(vehicle_id)
+	if car == null or old_driver_seat <= 0 or old_driver_seat >= car.seats.size():
+		return
+	var my_id := NetworkManager.get_my_peer_id()
+	# تحديث جدول المقاعد البعيدة أولاً
+	if new_driver != my_id:
+		_seats[new_driver] = Vector2i(vehicle_id, 0)
+	else:
+		_seats.erase(new_driver)
+	if old_driver != my_id:
+		_seats[old_driver] = Vector2i(vehicle_id, old_driver_seat)
+	else:
+		_seats.erase(old_driver)
+	# تفريغ المقعدين داخل كل المركبات قبل تعيينهما ذرياً (يمنع القفز إلى مقعد ثالث)
+	for node in get_tree().get_nodes_in_group("vehicles"):
+		var c := node as VehicleController
+		if c == null:
+			continue
+		for i in range(c.seats.size()):
+			var occ = c.seats[i]
+			if occ == null or not is_instance_valid(occ):
+				c.seats[i] = null
+			elif occ == player and (my_id == new_driver or my_id == old_driver):
+				c.seats[i] = null
+			elif occ is RemotePlayer and ((occ as RemotePlayer).peer_id == new_driver or (occ as RemotePlayer).peer_id == old_driver):
+				c.seats[i] = null
+	var new_driver_node: Node = player if new_driver == my_id else remotes.get(new_driver)
+	var old_driver_node: Node = player if old_driver == my_id else remotes.get(old_driver)
+	if new_driver_node != null and is_instance_valid(new_driver_node):
+		car.seats[0] = new_driver_node
+		if new_driver_node is RemotePlayer:
+			(new_driver_node as RemotePlayer).set_seated(true)
+		elif new_driver_node == player:
+			player.current_vehicle = car
+			player.current_seat = 0
+			_sent = Vector2i(vehicle_id, 0)
+	if old_driver_node != null and is_instance_valid(old_driver_node):
+		car.seats[old_driver_seat] = old_driver_node
+		if old_driver_node is RemotePlayer:
+			(old_driver_node as RemotePlayer).set_seated(true)
+		elif old_driver_node == player:
+			player.current_vehicle = car
+			player.current_seat = old_driver_seat
+			player.vehicle_reverse_mode = false
+			_sent = Vector2i(vehicle_id, old_driver_seat)
+	car.net_position = Vector3.INF
+	car.net_speed = 0.0
 
 func _clear_from_all(rp: RemotePlayer) -> void:
 	for node in get_tree().get_nodes_in_group("vehicles"):
