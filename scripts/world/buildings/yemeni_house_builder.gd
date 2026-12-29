@@ -130,7 +130,7 @@ static func build_house(parent: Node3D, xf: Transform3D, style_id: String, seed_
 		# نوافذ بزجاج وقمريات ملونة فوقها (في الطوابق العليا)
 		if f > 0:
 			for sx in [-1.0, 1.0]:
-				var wx := sx * w * 0.26
+				var wx: float = float(sx) * w * 0.26
 				batch.box(xf, Vector3(wx, yb + 1.4, d * 0.5 + 0.03), Vector3(1.25, 1.0, 0.06), glass_col, false)
 				batch.box(xf, Vector3(wx, yb + 0.88, d * 0.5 + 0.08), Vector3(1.42, 0.10, 0.16), trim_col, false)
 				if bool(st["has_qamariya"]):
