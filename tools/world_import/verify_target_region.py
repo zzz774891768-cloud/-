@@ -1,14 +1,22 @@
 #!/usr/bin/env python3
-"""Verify the selected map extent contains every Hodeidah and Raymah district centre."""
+"""Verify the geographic import extent includes all target district centres."""
 from __future__ import annotations
 import argparse
 import json
 import sys
 from pathlib import Path
 
-DEFAULT_BBOX = (42.20, 13.40, 44.25, 16.10)
-EXPECTED_COUNTS = {"YE18": 26, "YE31": 6}
-REQUIRED_IDS = {"YE1809", "YE1810", "YE3103"}  # Ad Dahi, Bajil, Al Jabin
+DEFAULT_BBOX = (42.20, 13.40, 45.10, 16.25)
+# Hodeidah, Raymah, Sana'a governorate, Amanat Al-Asimah, and Al-Mahwit.
+EXPECTED_COUNTS = {"YE18": 26, "YE31": 6, "YE23": 16, "YE13": 12, "YE27": 9}
+REQUIRED_IDS = {
+    "YE1809",  # Ad Dahi
+    "YE1810",  # Bajil
+    "YE3103",  # Al Jabin, Raymah
+    "YE2310",  # Manakhah, Sana'a governorate
+    "YE2709",  # Al Mahwit
+    "YE1301",  # Old Sana'a
+}
 
 
 def main() -> int:
@@ -28,9 +36,13 @@ def main() -> int:
         if not isinstance(districts, list):
             raise ValueError("districts is not an array")
         selected = [item for item in districts if item.get("governorate_id") in EXPECTED_COUNTS]
-        counts = {code: sum(1 for item in selected if item.get("governorate_id") == code) for code in EXPECTED_COUNTS}
+        counts = {
+            code: sum(1 for item in selected if item.get("governorate_id") == code)
+            for code in EXPECTED_COUNTS
+        }
         outside = [
-            {"id": item.get("id"), "name_ar": item.get("name_ar"), "lat": item.get("lat"), "lon": item.get("lon")}
+            {"id": item.get("id"), "name_ar": item.get("name_ar"), "governorate_id": item.get("governorate_id"),
+             "lat": item.get("lat"), "lon": item.get("lon")}
             for item in selected
             if not (south <= float(item["lat"]) <= north and west <= float(item["lon"]) <= east)
         ]
@@ -40,14 +52,15 @@ def main() -> int:
             "bbox_wgs84": list(bbox),
             "governorate_district_counts": counts,
             "target_centres_total": len(selected),
-            "required_focus_ids_present": not missing,
+            "required_route_and_city_centres_present": not missing,
             "centres_outside_bbox": outside,
             "missing_focus_ids": missing,
+            "scope": ["Al Hudaydah", "Raymah", "Sana'a", "Amanat Al-Asimah", "Al Mahwit"],
         }
         print(json.dumps(report, ensure_ascii=False, indent=2))
         if counts != EXPECTED_COUNTS or outside or missing:
             return 1
-        print("TARGET REGION: ALL 32 HODEIDAH/RAYMAH DISTRICT CENTRES ARE INSIDE THE IMPORT EXTENT")
+        print("TARGET REGION: ALL 69 DISTRICT CENTRES IN THE FIVE TARGET GOVERNORATES ARE INSIDE THE IMPORT EXTENT")
         return 0
     except Exception as exc:
         print(f"TARGET REGION CHECK FAILED: {exc}", file=sys.stderr)

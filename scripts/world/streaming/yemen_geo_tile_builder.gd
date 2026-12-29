@@ -17,12 +17,13 @@ static func build_tile(parent: Node3D, data: Dictionary, tile_id: String, tile_s
 		_build_flat_fallback(root, tile_size)
 	_build_land_areas(root, data.get("land_areas", []), heights, sample_count, tile_size)
 	_build_roads(root, data.get("roads", []), heights, sample_count, tile_size)
+	_build_road_signs(root, data.get("roads", []), heights, sample_count, tile_size)
 	_build_buildings(root, data.get("buildings", []), heights, sample_count, tile_size)
 	_build_pois(root, data.get("pois", []), heights, sample_count, tile_size)
 	_build_district_centers(root, data.get("district_centers", []), heights, sample_count, tile_size)
 	_build_admin_boundaries(root, data.get("boundaries", []), heights, sample_count, tile_size)
 	_build_geographic_traffic(root, data.get("roads", []), heights, sample_count, tile_size, tile_id)
-	_build_geographic_people(root, data.get("roads", []), data.get("pois", []), heights, sample_count, tile_size, tile_id)
+	_build_geographic_people(root, data.get("roads", []), data.get("pois", []), data.get("land_areas", []), heights, sample_count, tile_size, tile_id)
 	return root
 
 static func _height_at(x: float, north: float, heights: PackedFloat32Array, count: int, tile_size: float) -> float:
@@ -177,27 +178,64 @@ static func _build_roads(parent: Node3D, roads: Variant, heights: PackedFloat32A
 		if not points is Array or points.size() < 2:
 			continue
 		var width := clampf(float(road.get("width_m", 4.0)), 1.2, 18.0)
-		for i in range(points.size() - 1):
-			var p0 := _point2(points[i])
-			var p1 := _point2(points[i + 1])
-			var direction := p1 - p0
-			if direction.length_squared() < 0.05:
+		var half_width := width * 0.5
+		var left_edge := PackedVector2Array()
+		var right_edge := PackedVector2Array()
+		left_edge.resize(points.size())
+		right_edge.resize(points.size())
+		# Build a bounded miter join at each OSM vertex. It preserves the source
+		# centreline while closing the wedge gaps that simple per-segment quads leave.
+		for point_index in range(points.size()):
+			var current: Vector2 = _point2(points[point_index])
+			var previous: Vector2 = current if point_index == 0 else _point2(points[point_index - 1])
+			var following: Vector2 = current if point_index == points.size() - 1 else _point2(points[point_index + 1])
+			var incoming := (current - previous).normalized()
+			var outgoing := (following - current).normalized()
+			if incoming.length_squared() < 0.0001:
+				incoming = outgoing
+			if outgoing.length_squared() < 0.0001:
+				outgoing = incoming
+			if incoming.length_squared() < 0.0001:
+				incoming = Vector2.RIGHT
+			if outgoing.length_squared() < 0.0001:
+				outgoing = incoming
+			var incoming_side := Vector2(-incoming.y, incoming.x)
+			var outgoing_side := Vector2(-outgoing.y, outgoing.x)
+			var join_offset: Vector2 = outgoing_side * half_width
+			if point_index == points.size() - 1:
+				join_offset = incoming_side * half_width
+			elif point_index > 0:
+				var miter_axis := incoming_side + outgoing_side
+				if miter_axis.length_squared() > 0.0001:
+					miter_axis = miter_axis.normalized()
+					var denominator := absf(miter_axis.dot(outgoing_side))
+					if denominator > 0.35:
+						var miter_length := minf(half_width / denominator, half_width * 2.5)
+						join_offset = miter_axis * miter_length
+			left_edge[point_index] = current + join_offset
+			right_edge[point_index] = current - join_offset
+
+		var road_color := _road_color(str(road.get("highway", "road")), str(road.get("surface", "")))
+		for segment_index in range(points.size() - 1):
+			var center_a: Vector2 = _point2(points[segment_index])
+			var center_b: Vector2 = _point2(points[segment_index + 1])
+			if center_a.distance_squared_to(center_b) < 0.05:
 				continue
-			var side := Vector2(-direction.y, direction.x).normalized() * width * 0.5
-			var a := p0 + side
-			var b := p0 - side
-			var c := p1 + side
-			var d := p1 - side
-			var y0 := _height_at(p0.x, p0.y, heights, count, tile_size) + 0.12
-			var y1 := _height_at(p1.x, p1.y, heights, count, tile_size) + 0.12
-			var mat_color := _road_color(str(road.get("highway", "road")), str(road.get("surface", "")))
-			tool.set_color(mat_color)
-			tool.add_vertex(Vector3(a.x, y0, -a.y))
-			tool.add_vertex(Vector3(c.x, y1, -c.y))
-			tool.add_vertex(Vector3(b.x, y0, -b.y))
-			tool.add_vertex(Vector3(b.x, y0, -b.y))
-			tool.add_vertex(Vector3(c.x, y1, -c.y))
-			tool.add_vertex(Vector3(d.x, y1, -d.y))
+			var a2: Vector2 = left_edge[segment_index]
+			var b2: Vector2 = right_edge[segment_index]
+			var c2: Vector2 = left_edge[segment_index + 1]
+			var d2: Vector2 = right_edge[segment_index + 1]
+			var y_a := _height_at(a2.x, a2.y, heights, count, tile_size) + 0.12
+			var y_b := _height_at(b2.x, b2.y, heights, count, tile_size) + 0.12
+			var y_c := _height_at(c2.x, c2.y, heights, count, tile_size) + 0.12
+			var y_d := _height_at(d2.x, d2.y, heights, count, tile_size) + 0.12
+			tool.set_color(road_color)
+			tool.add_vertex(Vector3(a2.x, y_a, -a2.y))
+			tool.add_vertex(Vector3(c2.x, y_c, -c2.y))
+			tool.add_vertex(Vector3(b2.x, y_b, -b2.y))
+			tool.add_vertex(Vector3(b2.x, y_b, -b2.y))
+			tool.add_vertex(Vector3(c2.x, y_c, -c2.y))
+			tool.add_vertex(Vector3(d2.x, y_d, -d2.y))
 	tool.generate_normals()
 	var mesh := tool.commit()
 	if mesh == null or mesh.get_surface_count() == 0:
@@ -209,11 +247,89 @@ static func _build_roads(parent: Node3D, roads: Variant, heights: PackedFloat32A
 	material.uv1_world_triplanar = true
 	material.roughness = 0.93
 	var instance := MeshInstance3D.new()
-	instance.name = "OSM_RoadNetwork"
+	instance.name = "OSM_RoadNetwork_Mitered"
 	instance.mesh = mesh
 	instance.material_override = material
 	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(instance)
+
+static func _build_road_signs(parent: Node3D, roads_value: Variant, heights: PackedFloat32Array, count: int, tile_size: float) -> void:
+	if not roads_value is Array:
+		return
+	var signs_built := 0
+	for road_value in roads_value:
+		if signs_built >= 2 or not road_value is Dictionary:
+			break
+		var road: Dictionary = road_value
+		var road_ref := str(road.get("ref", "")).to_upper().replace(" ", "")
+		var road_name := str(road.get("name", ""))
+		var is_n3 := road_ref.contains("N3") or road_name.contains("صنعاء الحديدة") or road_name.to_lower().contains("sanaa-hodeidah")
+		if not is_n3:
+			continue
+		var raw_points: Variant = road.get("points", [])
+		if not raw_points is Array or raw_points.size() < 2:
+			continue
+		var total_length := 0.0
+		for i in range(raw_points.size() - 1):
+			total_length += _point2(raw_points[i]).distance_to(_point2(raw_points[i + 1]))
+		if total_length < 45.0:
+			continue
+		var target_distance := total_length * 0.5
+		var walked := 0.0
+		var sign_point := _point2(raw_points[0])
+		var sign_direction := Vector2.RIGHT
+		for i in range(raw_points.size() - 1):
+			var a := _point2(raw_points[i])
+			var b := _point2(raw_points[i + 1])
+			var segment_length := a.distance_to(b)
+			if segment_length < 0.01:
+				continue
+			if walked + segment_length >= target_distance:
+				var ratio := clampf((target_distance - walked) / segment_length, 0.0, 1.0)
+				sign_point = a.lerp(b, ratio)
+				sign_direction = (b - a).normalized()
+				break
+			walked += segment_length
+		var side := Vector2(-sign_direction.y, sign_direction.x)
+		var side_offset := clampf(float(road.get("width_m", 4.0)), 2.0, 18.0) * 0.5 + 1.5
+		sign_point += side * side_offset
+		var ground_y := _height_at(sign_point.x, sign_point.y, heights, count, tile_size)
+		var sign_root := Node3D.new()
+		sign_root.name = "Mapped_N3_RoadSign_%d" % signs_built
+		sign_root.position = Vector3(sign_point.x, ground_y, -sign_point.y)
+		parent.add_child(sign_root)
+		var pole := MeshInstance3D.new()
+		var pole_mesh := CylinderMesh.new()
+		pole_mesh.top_radius = 0.045
+		pole_mesh.bottom_radius = 0.065
+		pole_mesh.height = 2.8
+		pole.mesh = pole_mesh
+		pole.position.y = 1.4
+		var pole_material := StandardMaterial3D.new()
+		pole_material.albedo_color = Color(0.27, 0.28, 0.26)
+		pole.material_override = pole_material
+		sign_root.add_child(pole)
+		var board := MeshInstance3D.new()
+		var board_mesh := BoxMesh.new()
+		board_mesh.size = Vector3(2.7, 0.9, 0.14)
+		board.mesh = board_mesh
+		board.position.y = 2.55
+		var board_material := StandardMaterial3D.new()
+		board_material.albedo_color = Color(0.035, 0.20, 0.13)
+		board_material.roughness = 0.75
+		board.material_override = board_material
+		sign_root.add_child(board)
+		var label := Label3D.new()
+		label.text = "N3\nطريق صنعاء - الحديدة"
+		label.font_size = 34
+		label.pixel_size = 0.009
+		label.outline_size = 7
+		label.modulate = Color(1.0, 0.97, 0.84)
+		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		label.no_depth_test = true
+		label.position.y = 2.48
+		sign_root.add_child(label)
+		signs_built += 1
 
 static func _road_color(highway: String, surface: String) -> Color:
 	if highway in ["motorway", "trunk", "primary"]:
@@ -497,7 +613,7 @@ static func _build_geographic_traffic(parent: Node3D, roads: Variant, heights: P
 	if not roads is Array:
 		return
 	var rng := RandomNumberGenerator.new()
-	rng.seed = abs(hash("traffic:" + tile_id))
+	rng.seed = absi(hash("traffic:" + tile_id))
 	var car_limit := 2 if PerfOptimizer.is_low_end() else 5
 	var spawned := 0
 	var eligible: Array = []
@@ -541,7 +657,8 @@ static func _build_geographic_traffic(parent: Node3D, roads: Variant, heights: P
 		car.color_index = rng.randi_range(0, 4)
 		var models := ["res://assets/models/vehicles/pickup_truck.glb", "res://assets/models/vehicles/suv.glb", "res://assets/models/vehicles/motorcycle.glb"]
 		car.vehicle_model = models[rng.randi_range(0, models.size() - 1)]
-		car.cruise = rng.randf_range(5.0, 8.5)
+		var posted_speed_mps := clampf(float(road.get("speed_mps", 8.0)), 3.0, 22.0)
+		car.cruise = clampf(posted_speed_mps * rng.randf_range(0.70, 0.88), 3.5, 16.0)
 		parent.add_child(car)
 		spawned += 1
 
@@ -570,35 +687,67 @@ static func _nearest_road_segment(point: Vector2, roads: Array) -> Dictionary:
 				best_direction = ab.normalized()
 	return {"distance": best_distance, "point": best_point, "direction": best_direction}
 
-static func _build_geographic_people(parent: Node3D, roads_value: Variant, pois_value: Variant, heights: PackedFloat32Array, count: int, tile_size: float, tile_id: String) -> void:
-	if not roads_value is Array or not pois_value is Array:
+static func _build_geographic_people(parent: Node3D, roads_value: Variant, pois_value: Variant, land_areas_value: Variant, heights: PackedFloat32Array, count: int, tile_size: float, tile_id: String) -> void:
+	if not roads_value is Array:
 		return
 	var roads: Array = roads_value
-	var pois: Array = pois_value
+	if roads.is_empty():
+		return
 	var rng := RandomNumberGenerator.new()
-	rng.seed = abs(hash("people:" + tile_id))
+	rng.seed = absi(hash("people:" + tile_id))
 	var people_limit := 3 if PerfOptimizer.is_low_end() else 9
+	var candidates: Array[Dictionary] = []
+	if pois_value is Array:
+		for poi_value in pois_value:
+			if not poi_value is Dictionary:
+				continue
+			var poi: Dictionary = poi_value
+			var poi_category := str(poi.get("category", ""))
+			var poi_is_farm := poi_category.contains("landuse:farmland") or poi_category.contains("landuse:orchard") or poi_category.contains("landuse:farmyard") or poi_category.contains("landuse:plant_nursery") or poi_category.contains("landuse:vineyard")
+			var civilian_spot := poi_is_farm or poi_category.contains("shop:") or poi_category.contains("marketplace") or poi_category.contains("restaurant") or poi_category.contains("fuel") or poi_category.contains("cafe") or poi_category.contains("bus_station")
+			if civilian_spot:
+				candidates.append(poi)
+			if candidates.size() >= 24:
+				break
+	# Most OSM agricultural areas are mapped as polygons, not POI nodes.
+	# Add one representative farmer candidate per mapped field/orchard, without inventing a place name.
+	if land_areas_value is Array:
+		for area_value in land_areas_value:
+			if candidates.size() >= 32 or not area_value is Dictionary:
+				break
+			var area: Dictionary = area_value
+			var landuse := str(area.get("landuse", ""))
+			if landuse not in ["farmland", "farmyard", "orchard", "vineyard", "plant_nursery"]:
+				continue
+			var raw_points: Variant = area.get("points", [])
+			if not raw_points is Array or raw_points.size() < 3:
+				continue
+			var center := Vector2.ZERO
+			for raw_point in raw_points:
+				center += _point2(raw_point)
+			center /= float(raw_points.size())
+			candidates.append({"x": center.x, "y": center.y, "category": "landuse:" + landuse, "id": str(area.get("id", ""))})
+	if candidates.is_empty():
+		return
+	var start_index := rng.randi_range(0, candidates.size() - 1)
+	var examined := 0
 	var spawned := 0
-	for poi_value in pois:
-		if spawned >= people_limit or not poi_value is Dictionary:
-			break
-		var poi: Dictionary = poi_value
+	while examined < candidates.size() and spawned < people_limit:
+		var candidate_index := (start_index + examined * 7) % candidates.size()
+		examined += 1
+		var poi: Dictionary = candidates[candidate_index]
 		var category := str(poi.get("category", ""))
-		# لا نولد مشاة داخل المدارس أو المساجد أو المستشفيات؛ هذه مناطق حساسة.
 		var farm_spot := category.contains("landuse:farmland") or category.contains("landuse:orchard") or category.contains("landuse:farmyard") or category.contains("landuse:plant_nursery") or category.contains("landuse:vineyard")
-		var civilian_spot := farm_spot or category.contains("shop:") or category.contains("marketplace") or category.contains("restaurant") or category.contains("fuel") or category.contains("cafe") or category.contains("bus_station")
-		if not civilian_spot:
-			continue
 		var point := Vector2(float(poi.get("x", 0.0)), float(poi.get("y", 0.0)))
 		var nearest := _nearest_road_segment(point, roads)
-		if float(nearest.get("distance", 999999.0)) > 22.0:
+		if float(nearest.get("distance", 999999.0)) > 40.0:
 			continue
 		var road_point: Vector2 = nearest.get("point", point)
 		var direction: Vector2 = nearest.get("direction", Vector2.RIGHT)
 		var side := (point - road_point).normalized()
 		if side.length_squared() < 0.1:
 			side = Vector2(-direction.y, direction.x)
-		var center := road_point + side * 3.0
+		var center := road_point + side * (5.0 if farm_spot else 3.0)
 		center.x = clampf(center.x, 2.0, tile_size - 2.0)
 		center.y = clampf(center.y, 2.0, tile_size - 2.0)
 		var a2 := center - direction * 2.3
@@ -640,7 +789,7 @@ static func _style_color(style: String, seed_text: String) -> Color:
 		"socotra_stone": base = Color(0.62, 0.59, 0.49)
 		"desert_mud": base = Color(0.69, 0.49, 0.32)
 		"central_stone": base = Color(0.62, 0.54, 0.43)
-	var hash_value := abs(hash(seed_text)) % 13
+	var hash_value: int = absi(hash(seed_text)) % 13
 	return base.lightened(float(hash_value) * 0.008)
 
 static func _point2(value: Variant) -> Vector2:

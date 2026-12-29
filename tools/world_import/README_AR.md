@@ -24,7 +24,7 @@ python -m pip install -r tools/world_import/requirements.txt
 
 إعداد GitHub Actions في `.github/workflows/build-apk.yml` أصبح ينفّذ تنزيل البيانات واستيرادها تلقائيًا قبل فحص Godot وتصدير APK؛ لا يحتاج صاحب المشروع إلى وضع PBF يدويًا. النطاق الجغرافي الافتراضي هو:
 
-- الغرب/الجنوب/الشرق/الشمال: `42.20,13.40,44.25,16.10` بدرجات WGS84.
+- الغرب/الجنوب/الشرق/الشمال: `42.20,13.40,45.10,16.25` بدرجات WGS84.
 - يغطي جميع نقاط مراكز المديريات الـ26 المسجلة لمحافظة الحديدة، وجميع نقاط مراكز المديريات الـ6 المسجلة لمحافظة ريمة، مع هامش محيط. يتحقق `verify_target_region.py` من ذلك في كل بناء.
 - يتضمن المسار الحديدة ← الضحي ← باجل ← الجبين/ريمة، ويستورد الطرق والأبنية والأماكن والمدارس والخدمات والمزارع والقرى المسجلة داخل مستطيل الاستيراد.
 
@@ -33,7 +33,7 @@ python -m pip install -r tools/world_import/requirements.txt
 ```powershell
 python tools/world_import/verify_target_region.py
 python tools/world_import/download_yemen_osm.py
-python tools/world_import/import_yemen_osm.py --input tools/source_data/yemen-latest.osm.pbf --output data/world --tile-size 1000 --bbox 42.20,13.40,44.25,16.10
+python tools/world_import/import_yemen_osm.py --input tools/source_data/yemen-latest.osm.pbf --output data/world --tile-size 1000 --bbox 42.20,13.40,45.10,16.25
 ```
 
 المستورد يقص الطرق وبصمات المباني ونقاط الأماكن إلى نطاق المنطقة، ثم يقسمها إلى قطاعات 1 كم. كما يحفظ مضلعات الأراضي الزراعية والبساتين والمراعي والغابات المسجلة كطبقة `land_areas` مستقلة ليتم رسمها فوق نموذج الارتفاع. المستوطنات المسماة تحفظ في `data/world/place_index.json` ويصبح البحث عنها متاحًا داخل المستكشف. أضيفت وسوم `landuse` و`education` و`healthcare` والخدمات والمرافق إلى استيراد نقاط الاهتمام. لا تعني نقطة المدرسة أو الأرض الزراعية أن كل عناصر الموقع رُسمت في المصدر.
@@ -44,7 +44,7 @@ python tools/world_import/import_yemen_osm.py --input tools/source_data/yemen-la
 
 ```powershell
 python tools/world_import/download_yemen_admin_boundaries.py
-python tools/world_import/import_yemen_admin_boundaries.py --input tools/source_data/yemen_adm2.geojson --output data/world/boundaries --source-label "geoBoundaries Yemen ADM2" --license "CC BY 3.0 IGO" --bbox 42.20,13.40,44.25,16.10
+python tools/world_import/import_yemen_admin_boundaries.py --input tools/source_data/yemen_adm2.geojson --output data/world/boundaries --source-label "geoBoundaries Yemen ADM2" --license "CC BY 3.0 IGO" --bbox 42.20,13.40,45.10,16.25
 ```
 
 المستورد يقتطع خطوط الحدود للمديريات التي يقطعها نطاق الخريطة. الحدود توضح النطاق الإداري فقط؛ لا تمثل حدود الأراضي أو الشوارع أو قطع المباني. أسماء الحدود تأتي وفق خصائص GeoJSON المصدر، وقد تظهر بالإنجليزية؛ أسماء المراكز العربية تُعرض من قاعدة Open Admin Data المنفصلة.
@@ -54,8 +54,8 @@ python tools/world_import/import_yemen_admin_boundaries.py --input tools/source_
 أصبح GitHub Actions يجلب بلاطات Copernicus العامة تلقائيًا ضمن نطاق القص. تحاول الأداة استخدام GLO-30 أولًا، وإذا لم تكن بلاطة 30م متاحة تنتقل إلى GLO-90، ثم تدمج البلاطات وتحوّلها إلى شبكات ارتفاع 10×10 كم:
 
 ```powershell
-python tools/world_import/download_copernicus_dem.py --bbox 42.20,13.40,44.25,16.10
-python tools/world_import/import_yemen_dem.py --input tools/source_data/yemen_region_dem.tif --tiles data/world/tiles --admin-geojson tools/source_data/yemen_adm2.geojson --output data/world/terrain --tile-size 10000 --samples 334 --bbox 42.20,13.40,44.25,16.10
+python tools/world_import/download_copernicus_dem.py --bbox 42.20,13.40,45.10,16.25
+python tools/world_import/import_yemen_dem.py --input tools/source_data/yemen_region_dem.tif --tiles data/world/tiles --admin-geojson tools/source_data/yemen_adm2.geojson --output data/world/terrain --tile-size 10000 --samples 334 --bbox 42.20,13.40,45.10,16.25
 ```
 
 GLO-30 نموذج سطح رقمي بدقة اسمية 30 مترًا، وليس مسحًا أرضيًا تفصيليًا لكل منزل أو زقاق. يعرض وضع الاستكشاف سطح بحر عند منسوب الصفر فقط؛ لا توجد بعد بيانات bathymetry لقاع البحر. قد يتضمن ارتفاع الأشجار والمباني، ويجب مراجعة فجوات البيانات. تُحفظ الارتفاعات في قطاعات 10×10 كم، كل قطاع 334×334 عينة (قرابة 30م)، بصيغة uint16 بدقة 0.1م مع إزاحة -500م؛ ثم يستخرج محرك اللعبة شبكة 34×34 لقطاع اللعب 1×1 كم عند الحاجة. هذا يقلل عدد الملفات من مئات الآلاف إلى بضعة آلاف تقريبًا، لكنه لا يلغي حجم بيانات DEM الكلي الذي قد يتجاوز 1GB بحسب التغطية والفجوات. خيار `--admin-geojson` ينشئ قطاعات تضاريس تغطي مضلعات اليابسة حتى الأرياف غير المرسومة في OSM؛ لا تستخدمه دون مساحة تخزين كافية ووقت معالجة.

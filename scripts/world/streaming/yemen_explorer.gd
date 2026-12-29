@@ -14,6 +14,8 @@ var _empty_data_panel: PanelContainer
 var _ui_layer: CanvasLayer
 var _ocean_surface: MeshInstance3D
 var _update_timer := 0.0
+const SANAA_CITY_LAT := 15.3694
+const SANAA_CITY_LON := 44.1910
 
 func _ready() -> void:
 	_build_environment()
@@ -33,6 +35,7 @@ func _ready() -> void:
 	else:
 		_ocean_surface.visible = _streamer.has_terrain_data()
 		var start_candidates: Array[Dictionary] = [
+			{"lat": SANAA_CITY_LAT, "lon": SANAA_CITY_LON, "name": "صنعاء القديمة"},
 			{"lat": 14.798, "lon": 42.955, "name": "مدينة الحديدة"},
 			{"lat": 15.21467, "lon": 43.06974, "name": "بلدة الضحي"},
 			{"lat": 15.041, "lon": 43.183, "name": "باجل"},
@@ -49,7 +52,7 @@ func _ready() -> void:
 		if not started:
 			_ocean_surface.visible = false
 			_add_empty_world_platform()
-			_show_coverage_notice("ملفات العالم موجودة، لكن لا توجد بيانات مستوردة حول الحديدة أو الضحي أو باجل أو الجبين. لم أنقلك إلى منطقة بلا بيانات جغرافية.")
+			_show_coverage_notice("ملفات العالم موجودة، لكن لا توجد بيانات مستوردة حول صنعاء أو الحديدة أو الضحي أو باجل أو الجبين. لم أنقلك إلى منطقة بلا بيانات جغرافية.")
 
 func _process(delta: float) -> void:
 	_update_timer -= delta
@@ -199,6 +202,10 @@ func _build_ui() -> void:
 	var quick := HBoxContainer.new()
 	quick.add_theme_constant_override("separation", 7)
 	quick_scroll.add_child(quick)
+	var sanaa := _button("صنعاء", UITheme.GOLD)
+	sanaa.custom_minimum_size.x = 112.0
+	sanaa.pressed.connect(func(): _teleport_to_coordinates(SANAA_CITY_LAT, SANAA_CITY_LON, "صنعاء القديمة"))
+	quick.add_child(sanaa)
 	var hodeidah := _button("الحديدة", UITheme.BLUE)
 	hodeidah.custom_minimum_size.x = 112.0
 	hodeidah.pressed.connect(func(): _teleport_to_coordinates(14.798, 42.955, "مدينة الحديدة"))
@@ -338,6 +345,9 @@ func _on_initial_tiles_ready() -> void:
 
 func _search_location(query: String) -> void:
 	var normalized := query.strip_edges().to_lower()
+	if normalized in ["صنعاء", "مدينة صنعاء", "صنعاء القديمة", "العاصمة", "sanaa", "sana'a", "san'a"]:
+		_teleport_to_coordinates(SANAA_CITY_LAT, SANAA_CITY_LON, "صنعاء القديمة")
+		return
 	if normalized in ["الحديدة", "مدينة الحديدة", "hodeidah", "hudaydah", "al hudaydah"]:
 		_teleport_to_coordinates(14.798, 42.955, "مدينة الحديدة")
 		return

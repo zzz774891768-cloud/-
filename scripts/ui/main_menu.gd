@@ -207,7 +207,7 @@ func _build_menu() -> void:
 	stack.custom_minimum_size.y = maxf(460.0, tab_min_height + 20.0)
 
 	# Subtle footer credit
-	var credit := UITheme.make_label("تطوير عبدالرحمن الراشدي  |  الإصدار v8.0.33", 12, UITheme.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+	var credit := UITheme.make_label("تطوير عبدالرحمن الراشدي  |  الإصدار v8.0.34", 12, UITheme.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER)
 	root_v.add_child(credit)
 
 func _build_tab_play() -> Control:

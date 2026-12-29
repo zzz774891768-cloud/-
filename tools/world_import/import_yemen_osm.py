@@ -34,7 +34,7 @@ HIGHWAY_WIDTHS = {
     "cycleway": 2.0, "bridleway": 1.8,
 }
 POI_KEYS = ("place", "amenity", "shop", "tourism", "historic", "leisure", "natural", "man_made", "public_transport", "landuse", "office", "craft", "industrial", "healthcare", "education", "emergency", "railway", "aeroway", "waterway", "power")
-DEFAULT_TARGET_BBOX = (42.20, 13.40, 44.25, 16.10)  # غرب/جنوب/شرق/شمال؛ يشمل مراكز الحديدة وريمة مع هامش
+DEFAULT_TARGET_BBOX = (42.20, 13.40, 45.10, 16.25)  # غرب/جنوب/شرق/شمال؛ يشمل مراكز الحديدة وريمة وصنعاء وأمانة العاصمة والمحويت مع هامش
 
 
 def region_style(lat: float, lon: float) -> str:
@@ -79,6 +79,54 @@ def _safe_height(tags: dict[str, str], osm_id: str) -> tuple[float, int]:
     height = min(48.0, max(2.8, height))
     levels = max(1, min(16, levels if levels > 0 else int(round(height / 3.0))))
     return round(height, 1), levels
+
+
+
+
+def _safe_road_width(tags: dict[str, str], highway: str) -> float:
+    """Prefer mapped width, then lane count, then conservative road-class defaults."""
+    raw_width = str(tags.get("width", "")).strip().lower()
+    if raw_width:
+        match = re.search(r"[0-9]+(?:\.[0-9]+)?", raw_width)
+        if match:
+            width = float(match.group(0))
+            if "ft" in raw_width or "feet" in raw_width or "'" in raw_width:
+                width *= 0.3048
+            if 1.2 <= width <= 30.0:
+                return round(width, 2)
+    raw_lanes = str(tags.get("lanes", "")).split(";")[0].strip()
+    try:
+        lanes = int(float(raw_lanes))
+    except (ValueError, TypeError):
+        lanes = 0
+    if 1 <= lanes <= 8:
+        lane_width = 3.25 if highway in {"motorway", "trunk", "primary", "secondary", "tertiary"} else 2.9
+        return round(min(30.0, max(1.2, lanes * lane_width + 0.5)), 2)
+    return HIGHWAY_WIDTHS.get(highway, 4.0)
+
+
+def _safe_road_speed_mps(tags: dict[str, str], highway: str) -> float:
+    """Convert an OSM maxspeed tag to metres/second; fallback is a class-based estimate."""
+    raw_speed = str(tags.get("maxspeed", "")).strip().lower()
+    match = re.search(r"[0-9]+(?:\.[0-9]+)?", raw_speed)
+    if match:
+        speed = float(match.group(0))
+        if "mph" in raw_speed or "m.p.h" in raw_speed:
+            speed *= 0.44704
+        elif "knots" in raw_speed or "knot" in raw_speed:
+            speed *= 0.514444
+        else:
+            speed /= 3.6
+        if 2.0 <= speed <= 35.0:
+            return round(speed, 3)
+    defaults = {
+        "motorway": 27.8, "trunk": 22.2, "primary": 16.7,
+        "secondary": 13.9, "tertiary": 11.1,
+        "residential": 8.3, "unclassified": 8.3,
+        "living_street": 5.6, "service": 5.6,
+        "track": 4.2, "road": 8.3, "path": 3.0,
+    }
+    return defaults.get(highway, 6.0)
 
 
 def _tag_dict(tags: Any) -> dict[str, str]:
@@ -337,9 +385,16 @@ class YemenHandler(osm.SimpleHandler):
                 highway = tags.get("highway", "road")
                 self.store.add_geometry("roads", osm_id, geom, {
                     "highway": highway,
-                    "width_m": HIGHWAY_WIDTHS.get(highway, 4.0),
+                    "width_m": _safe_road_width(tags, highway),
+                    "speed_mps": _safe_road_speed_mps(tags, highway),
                     "surface": tags.get("surface", "unknown"),
+                    "width_source": "OSM width tag" if tags.get("width") else ("OSM lane count" if tags.get("lanes") else "highway class estimate"),
                     "name": tags.get("name:ar", tags.get("name", "")),
+                    "ref": tags.get("ref", ""),
+                    "lanes": tags.get("lanes", ""),
+                    "maxspeed": tags.get("maxspeed", ""),
+                    "smoothness": tags.get("smoothness", ""),
+                    "lit": tags.get("lit", "no"),
                     "bridge": tags.get("bridge", "no") != "no",
                     "tunnel": tags.get("tunnel", "no") != "no",
                     "oneway": tags.get("oneway", "no"),
@@ -412,7 +467,7 @@ def main() -> int:
     parser.add_argument("--input", required=True, help="ملف PBF من Geofabrik")
     parser.add_argument("--output", default="data/world")
     parser.add_argument("--tile-size", type=float, default=1000.0)
-    parser.add_argument("--bbox", default=",".join(str(v) for v in DEFAULT_TARGET_BBOX), help="نطاق غرب,جنوب,شرق,شمال بدرجات WGS84؛ الافتراضي يغطي الحديدة وريمة")
+    parser.add_argument("--bbox", default=",".join(str(v) for v in DEFAULT_TARGET_BBOX), help="نطاق غرب,جنوب,شرق,شمال بدرجات WGS84؛ الافتراضي يغطي الحديدة وريمة ومحافظة صنعاء وأمانة العاصمة والمحويت")
     args = parser.parse_args()
     source = Path(args.input)
     if not source.is_file():

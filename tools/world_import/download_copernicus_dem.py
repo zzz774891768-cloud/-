@@ -13,8 +13,8 @@ from pathlib import Path
 import rasterio
 from rasterio.merge import merge
 
-DEFAULT_BBOX = (42.20, 13.40, 44.25, 16.10)
-USER_AGENT = "RashidiYemenExplorer/8.0.33 (Copernicus DEM tile importer)"
+DEFAULT_BBOX = (42.20, 13.40, 45.10, 16.25)
+USER_AGENT = "RashidiYemenExplorer/8.0.34 (Copernicus DEM tile importer)"
 BASES = {
     "GLO30": "https://copernicus-dem-30m.s3.amazonaws.com/",
     "GLO90": "https://copernicus-dem-90m.s3.amazonaws.com/",

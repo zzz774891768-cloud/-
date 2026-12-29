@@ -171,6 +171,59 @@ class GeoImportTests(unittest.TestCase):
             self.assertEqual(manifest["feature_counts"]["settlements"], 1)
 
 
+    def test_n3_road_reference_and_real_road_tags_are_preserved(self):
+        sys.modules.setdefault("osmium", types.SimpleNamespace(SimpleHandler=object))
+        spec = importlib.util.spec_from_file_location("import_yemen_osm_n3_test", TOOLS / "import_yemen_osm.py")
+        module = importlib.util.module_from_spec(spec)
+        assert spec and spec.loader
+        spec.loader.exec_module(module)
+        from types import SimpleNamespace
+        class FakeLocation:
+            def __init__(self, lon, lat):
+                self.lon = lon
+                self.lat = lat
+            def valid(self):
+                return True
+        with tempfile.TemporaryDirectory() as temp:
+            store = module.TileStore(Path(temp), 1000.0)
+            handler = module.YemenHandler(store)
+            way = SimpleNamespace(
+                id=1001,
+                tags=[
+                    SimpleNamespace(k="highway", v="primary"),
+                    SimpleNamespace(k="ref", v="N3"),
+                    SimpleNamespace(k="name:ar", v="طريق صنعاء الحديدة"),
+                    SimpleNamespace(k="lanes", v="2"),
+                    SimpleNamespace(k="maxspeed", v="50 km/h"),
+                    SimpleNamespace(k="width", v="6.5 m"),
+                    SimpleNamespace(k="smoothness", v="good"),
+                    SimpleNamespace(k="lit", v="yes"),
+                ],
+                nodes=[
+                    SimpleNamespace(location=FakeLocation(43.17, 15.04)),
+                    SimpleNamespace(location=FakeLocation(43.18, 15.05)),
+                ],
+            )
+            handler.way(way)
+            store.write()
+            tile_files = list((Path(temp) / "tiles").glob("*.json"))
+            roads = []
+            for tile_file in tile_files:
+                roads.extend(json.loads(tile_file.read_text(encoding="utf-8"))["roads"])
+            # Ways crossing tile boundaries are intentionally split into per-tile
+            # fragments. Every fragment must retain the route metadata.
+            self.assertGreaterEqual(len(roads), 1)
+            for road in roads:
+                self.assertEqual(road["ref"], "N3")
+                self.assertEqual(road["name"], "طريق صنعاء الحديدة")
+                self.assertEqual(road["lanes"], "2")
+                self.assertEqual(road["maxspeed"], "50 km/h")
+                self.assertEqual(road["width_m"], 6.5)
+                self.assertAlmostEqual(road["speed_mps"], 13.889, places=3)
+                self.assertEqual(road["width_source"], "OSM width tag")
+                self.assertEqual(road["smoothness"], "good")
+                self.assertEqual(road["lit"], "yes")
+
     def test_regional_tile_store_clips_features_and_records_bbox(self):
         sys.modules.setdefault("osmium", types.SimpleNamespace(SimpleHandler=object))
         spec = importlib.util.spec_from_file_location("import_yemen_osm_region_test", TOOLS / "import_yemen_osm.py")
@@ -188,14 +241,33 @@ class GeoImportTests(unittest.TestCase):
             self.assertEqual(manifest["region_bbox_wgs84"], [42.35, 13.70, 44.05, 15.90])
             self.assertGreaterEqual(manifest["tile_count"], 1)
 
-    def test_target_region_script_checks_32_hodeidah_and_raymah_centres(self):
+    def test_target_region_script_checks_69_centres_for_hodeidah_raymah_sanaa_amanat_and_mah_wit(self):
         result = subprocess.run([
             sys.executable, str(TOOLS / "verify_target_region.py"),
             "--districts", str(ROOT / "data" / "geo" / "yemen_districts.json"),
-            "--bbox", "42.20,13.40,44.25,16.10"
+            "--bbox", "42.20,13.40,45.10,16.25"
         ], capture_output=True, text=True, check=False)
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
-        self.assertIn("32 HODEIDAH/RAYMAH DISTRICT CENTRES", result.stdout)
+        self.assertIn("69 DISTRICT CENTRES IN THE FIVE TARGET GOVERNORATES", result.stdout)
+
+
+    def test_road_width_and_speed_tags_use_physical_units(self):
+        sys.modules.setdefault("osmium", types.SimpleNamespace(SimpleHandler=object))
+        spec = importlib.util.spec_from_file_location("import_yemen_osm_road_physics_test", TOOLS / "import_yemen_osm.py")
+        module = importlib.util.module_from_spec(spec)
+        assert spec and spec.loader
+        spec.loader.exec_module(module)
+        self.assertEqual(module._safe_road_width({"width": "12 ft"}, "residential"), 3.66)
+        self.assertEqual(module._safe_road_width({"lanes": "3"}, "secondary"), 10.25)
+        self.assertAlmostEqual(module._safe_road_speed_mps({"maxspeed": "30 mph"}, "primary"), 13.411, places=3)
+        self.assertEqual(module._safe_road_speed_mps({}, "residential"), 8.3)
+
+    def test_godot_hash_values_use_explicit_integer_absolute(self):
+        builder = (ROOT / "scripts" / "world" / "streaming" / "yemen_geo_tile_builder.gd").read_text(encoding="utf-8")
+        self.assertNotIn("abs(hash(", builder)
+        self.assertIn("var hash_value: int = absi(hash(seed_text)) % 13", builder)
+        self.assertIn('rng.seed = absi(hash("traffic:" + tile_id))', builder)
+        self.assertIn('rng.seed = absi(hash("people:" + tile_id))', builder)
 
     def test_world_validator_accepts_consistent_minimal_dataset(self):
         spec = importlib.util.spec_from_file_location("validate_yemen_world_test", TOOLS / "validate_yemen_world.py")
@@ -269,7 +341,7 @@ class GeoImportTests(unittest.TestCase):
 
             output = root / "regional.tif"
             with mock.patch.object(module, "download_tile", side_effect=fake_download), mock.patch.object(
-                sys, "argv", ["download_copernicus_dem.py", "--bbox", "42.20,13.40,44.25,16.10", "--tile-dir", str(tile_dir), "--output", str(output)]
+                sys, "argv", ["download_copernicus_dem.py", "--bbox", "42.20,13.40,45.10,16.25", "--tile-dir", str(tile_dir), "--output", str(output)]
             ):
                 self.assertEqual(module.main(), 0)
             self.assertTrue(output.is_file())
@@ -280,7 +352,7 @@ class GeoImportTests(unittest.TestCase):
                 self.assertLess(dataset.width, 35)
                 self.assertLess(dataset.height, 35)
             manifest = json.loads(output.with_suffix(".tif.manifest.json").read_text(encoding="utf-8"))
-            self.assertEqual(len(manifest["tiles"]), 12)
+            self.assertEqual(len(manifest["tiles"]), 16)
             self.assertEqual(manifest["missing_tiles"], [])
 
     def test_dem_converter_argument_contract(self):

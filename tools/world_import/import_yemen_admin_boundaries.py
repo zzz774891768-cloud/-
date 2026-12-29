@@ -53,7 +53,7 @@ def main() -> int:
     parser.add_argument("--source-label", default="")
     parser.add_argument("--source-url", default="")
     parser.add_argument("--license", default="")
-    parser.add_argument("--bbox", default="42.20,13.40,44.25,16.10", help="غرب,جنوب,شرق,شمال بدرجات WGS84؛ يطابق نطاق الحديدة وريمة")
+    parser.add_argument("--bbox", default="42.20,13.40,45.10,16.25", help="غرب,جنوب,شرق,شمال بدرجات WGS84؛ يطابق نطاق الحديدة وريمة وصنعاء وأمانة العاصمة والمحويت")
     args = parser.parse_args()
     source = Path(args.input)
     if not source.is_file():

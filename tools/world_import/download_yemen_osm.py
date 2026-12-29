@@ -18,7 +18,7 @@ def main() -> int:
     args = parser.parse_args()
     dest = Path(args.output)
     dest.parent.mkdir(parents=True, exist_ok=True)
-    request = urllib.request.Request(args.url, headers={"User-Agent": "RashidiYemenWorld/8.0.33 (offline game data importer)"})
+    request = urllib.request.Request(args.url, headers={"User-Agent": "RashidiYemenWorld/8.0.34 (offline game data importer)"})
     digest = hashlib.sha256()
     total = 0
     temp = dest.with_suffix(dest.suffix + ".part")
