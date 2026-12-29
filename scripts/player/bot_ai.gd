@@ -365,7 +365,7 @@ func _attach_gun() -> void:
 		skeleton.add_child(hand)
 		var holder := Node3D.new()
 		holder.name = "VisibleWeapon"
-		holder.transform = ModelUtils.normalized_scaled_transform(BotClass.grip(_model_name), size)
+		holder.transform = ModelUtils.grip_transform(BotClass.grip(_model_name), size)
 		hand.add_child(holder)
 		holder.add_child(gun)
 	else:

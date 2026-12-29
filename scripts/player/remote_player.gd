@@ -229,7 +229,7 @@ func _rebuild_remote_weapon() -> void:
 	var character_model := "swat" if character_id == 1 else "soldier"
 	var holder := Node3D.new()
 	holder.name = "RemoteWeapon_%d" % weapon_idx
-	holder.transform = ModelUtils.normalized_scaled_transform(BotClass.grip(character_model), size)
+	holder.transform = ModelUtils.grip_transform(BotClass.grip(character_model), size)
 	var attachment := BoneAttachment3D.new()
 	attachment.name = "RemoteWeaponAttachment"
 	attachment.bone_name = skeleton.get_bone_name(bone)

@@ -36,7 +36,7 @@ const DISCOVERY_PORT := 45454
 const MAX_PLAYERS := 12
 const MAGIC := "IRONSQUAD_LAN_V9"
 const LEGACY_MAGICS: Array[String] = ["IRONSQUAD_LAN_V8", "IRONSQUAD_LAN_V7", "IRONSQUAD_LAN_V6", "IRONSQUAD_LAN_V5", "IRONSQUAD_LAN_V4", "IRONSQUAD_LAN_V3"]
-const GAME_VERSION := "8.0.15"
+const GAME_VERSION := "8.0.17"
 const NETWORK_PROTOCOL_VERSION := 9
 const CLIENT_CONNECT_TIMEOUT_MS := 20000
 const CLIENT_HANDSHAKE_TIMEOUT_MS := 12000
@@ -1657,6 +1657,8 @@ func _on_peer_disconnected(id: int) -> void:
 	_emit_lobby_list()
 	if was_known:
 		_log_network_event("انقطع اللاعب peer_id=%d من الجلسة" % id)
+		if session_state == SessionState.MATCH:
+			GameState.show_toast("غادر لاعب المباراة")
 		peer_left.emit(id)
 		if multiplayer.is_server():
 			rpc("_rpc_lobby_player_left", id)

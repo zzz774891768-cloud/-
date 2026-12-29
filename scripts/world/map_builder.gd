@@ -1852,7 +1852,7 @@ func _process(delta: float) -> void:
 			return
 		_world_snapshot_timer += delta
 		_match_snapshot_timer += delta
-		if GameState.match_active and _world_snapshot_timer >= 0.12:
+		if GameState.match_active and _world_snapshot_timer >= (0.2 if PerfOptimizer.is_low_end() else 0.12):
 			_world_snapshot_timer = 0.0
 			_broadcast_authoritative_entities()
 		if _match_snapshot_timer >= 0.35 and (GameState.match_active or _last_match_active_sent):
