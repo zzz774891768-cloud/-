@@ -74,9 +74,9 @@ func _process(delta: float) -> void:
 func _build_environment() -> void:
 	var environment := Environment.new()
 	var sky_material := ProceduralSkyMaterial.new()
-	sky_material.sky_top_color = Color(0.18, 0.42, 0.72)
-	sky_material.sky_horizon_color = Color(0.74, 0.81, 0.83)
-	sky_material.ground_horizon_color = Color(0.48, 0.43, 0.35)
+	sky_material.sky_top_color = Color(0.16, 0.40, 0.74)
+	sky_material.sky_horizon_color = Color(0.84, 0.82, 0.76)
+	sky_material.ground_horizon_color = Color(0.56, 0.47, 0.36)
 	sky_material.ground_bottom_color = Color(0.23, 0.21, 0.18)
 	var sky := Sky.new()
 	sky.sky_material = sky_material
@@ -94,7 +94,8 @@ func _build_environment() -> void:
 	add_child(world_environment)
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-48.0, -32.0, 0.0)
-	sun.light_energy = 1.15
+	sun.light_color = Color(1.0, 0.94, 0.83)
+	sun.light_energy = 1.25
 	sun.shadow_enabled = not PerfOptimizer.is_low_end()
 	add_child(sun)
 
@@ -222,6 +223,30 @@ func _build_ui() -> void:
 	raymah.custom_minimum_size.x = 130.0
 	raymah.pressed.connect(func(): _teleport_to_place("YE3103"))
 	quick.add_child(raymah)
+	var extra_spots: Array[Dictionary] = [
+		{"label": "باب اليمن", "lat": 15.3510, "lon": 44.2146, "name": "باب اليمن — صنعاء القديمة", "color": UITheme.GOLD_DARK},
+		{"label": "سوق الملح", "lat": 15.3535, "lon": 44.2122, "name": "سوق الملح — صنعاء القديمة", "color": UITheme.GOLD_DARK},
+		{"label": "الجامع الكبير", "lat": 15.3536, "lon": 44.2116, "name": "الجامع الكبير — صنعاء", "color": UITheme.GOLD_DARK},
+		{"label": "شارع الزبيري", "lat": 15.3490, "lon": 44.1980, "name": "شارع الزبيري — صنعاء", "color": UITheme.GOLD_DARK},
+		{"label": "شارع حدة", "lat": 15.3240, "lon": 44.1850, "name": "شارع حدة — صنعاء", "color": UITheme.GOLD_DARK},
+		{"label": "عمران", "lat": 15.6594, "lon": 43.9439, "name": "مدينة عمران", "color": UITheme.SLATE},
+		{"label": "حجة", "lat": 15.6943, "lon": 43.6058, "name": "مدينة حجة", "color": UITheme.SLATE},
+		{"label": "صعدة", "lat": 16.9402, "lon": 43.7639, "name": "مدينة صعدة", "color": UITheme.SLATE},
+		{"label": "ذمار", "lat": 14.5427, "lon": 44.4051, "name": "مدينة ذمار", "color": UITheme.SLATE},
+		{"label": "إب", "lat": 13.9667, "lon": 44.1833, "name": "مدينة إب", "color": UITheme.SLATE},
+		{"label": "تعز", "lat": 13.5789, "lon": 44.0219, "name": "مدينة تعز", "color": UITheme.SLATE},
+		{"label": "عدن", "lat": 12.7855, "lon": 45.0187, "name": "مدينة عدن", "color": UITheme.SLATE},
+		{"label": "مأرب", "lat": 15.4620, "lon": 45.3258, "name": "مدينة مأرب", "color": UITheme.SLATE},
+		{"label": "المكلا", "lat": 14.5425, "lon": 49.1242, "name": "مدينة المكلا — حضرموت", "color": UITheme.SLATE},
+	]
+	for spot in extra_spots:
+		var sbtn := _button(str(spot["label"]), spot["color"] as Color)
+		sbtn.custom_minimum_size.x = 118.0
+		var slat := float(spot["lat"])
+		var slon := float(spot["lon"])
+		var sname := str(spot["name"])
+		sbtn.pressed.connect(func(): _teleport_to_coordinates(slat, slon, sname))
+		quick.add_child(sbtn)
 
 	var move_panel := PanelContainer.new()
 	move_panel.anchor_left = 0.0
@@ -347,6 +372,24 @@ func _search_location(query: String) -> void:
 	var normalized := query.strip_edges().to_lower()
 	if normalized in ["صنعاء", "مدينة صنعاء", "صنعاء القديمة", "العاصمة", "sanaa", "sana'a", "san'a"]:
 		_teleport_to_coordinates(SANAA_CITY_LAT, SANAA_CITY_LON, "صنعاء القديمة")
+		return
+	if normalized in ["باب اليمن", "bab al-yemen", "bab al yemen"]:
+		_teleport_to_coordinates(15.3510, 44.2146, "باب اليمن — صنعاء القديمة")
+		return
+	if normalized in ["سوق الملح", "souq al milh", "suq al-milh"]:
+		_teleport_to_coordinates(15.3535, 44.2122, "سوق الملح — صنعاء القديمة")
+		return
+	if normalized in ["الجامع الكبير", "great mosque"]:
+		_teleport_to_coordinates(15.3536, 44.2116, "الجامع الكبير — صنعاء")
+		return
+	if normalized in ["سوق حجر", "حجر", "hajar"]:
+		_teleport_to_coordinates(15.3550, 44.2050, "منطقة حجر — صنعاء")
+		return
+	if normalized in ["شارع الزبيري", "الزبيري", "zubairi"]:
+		_teleport_to_coordinates(15.3490, 44.1980, "شارع الزبيري — صنعاء")
+		return
+	if normalized in ["شارع حدة", "حدة", "hadda"]:
+		_teleport_to_coordinates(15.3240, 44.1850, "شارع حدة — صنعاء")
 		return
 	if normalized in ["الحديدة", "مدينة الحديدة", "hodeidah", "hudaydah", "al hudaydah"]:
 		_teleport_to_coordinates(14.798, 42.955, "مدينة الحديدة")

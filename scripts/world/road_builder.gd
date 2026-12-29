@@ -175,6 +175,7 @@ func _ready() -> void:
 	await get_tree().process_frame
 	_build_walls(extra)
 	extra.commit(260.0, false)
+	_build_sanaa_street_signs()
 	_setup_air_dust()
 	build_complete = true
 	build_completed.emit()
@@ -529,3 +530,68 @@ func _process(_delta: float) -> void:
 	var cam := get_viewport().get_camera_3d()
 	if cam != null:
 		_air_dust.global_position = Vector3(cam.global_position.x, 0.5, cam.global_position.z)
+
+# لافتات ومظلات محلات يمنية بطابع شوارع صنعاء داخل المركز
+func _build_sanaa_street_signs() -> void:
+	var spots := [
+		{"pos": Vector3(-11.5, 0.0, -28.0), "rot": 90.0, "text": "بهارات صنعاء", "awning": Color(0.68, 0.16, 0.14)},
+		{"pos": Vector3(11.5, 0.0, -28.0), "rot": -90.0, "text": "صيدلية الوادي", "awning": Color(0.11, 0.40, 0.25)},
+		{"pos": Vector3(-11.5, 0.0, 26.0), "rot": 90.0, "text": "زبيب ولوز خولان", "awning": Color(0.76, 0.50, 0.14)},
+		{"pos": Vector3(11.5, 0.0, 26.0), "rot": -90.0, "text": "مخبز السلام • خبز يومي", "awning": Color(0.14, 0.31, 0.56)},
+		{"pos": Vector3(-28.0, 0.0, -11.5), "rot": 0.0, "text": "سوق الملح • عقيق وفضة", "awning": Color(0.45, 0.24, 0.14)},
+		{"pos": Vector3(28.0, 0.0, -11.5), "rot": 0.0, "text": "سمسرة القهوة اليمنية", "awning": Color(0.68, 0.16, 0.14)},
+		{"pos": Vector3(-28.0, 0.0, 11.5), "rot": 180.0, "text": "مطعم الديمة • أكلات شعبية", "awning": Color(0.11, 0.40, 0.25)},
+		{"pos": Vector3(28.0, 0.0, 11.5), "rot": 180.0, "text": "بقالة باب اليمن", "awning": Color(0.76, 0.50, 0.14)},
+	]
+	var holder := Node3D.new()
+	holder.name = "SanaaLocalShopSigns"
+	add_child(holder)
+	# محل حقيقي يُدخَل تحت كل لافتة
+	var shops := StaticBatch.new(self)
+	var shop_detail: StaticBatch = null if PerfOptimizer.is_low_end() else StaticBatch.new(self)
+	for i in range(spots.size()):
+		var yaw := deg_to_rad(float(spots[i]["rot"]))
+		var face := Transform3D(Basis(Vector3.UP, yaw), spots[i]["pos"] as Vector3)
+		SanaaHouse.build(shops, shop_detail, face * Transform3D(Basis.IDENTITY, Vector3(0, 0, -0.09)), 4.4, 5.0, 2 + i % 2, i, true)
+	shops.commit(0.0)
+	if shop_detail != null:
+		shop_detail.commit(110.0, false)
+	for spot in spots:
+		var node := Node3D.new()
+		node.position = spot["pos"] as Vector3
+		node.rotation_degrees = Vector3(0.0, float(spot["rot"]), 0.0)
+		holder.add_child(node)
+		var awning := MeshInstance3D.new()
+		var am := BoxMesh.new()
+		am.size = Vector3(4.2, 0.15, 1.8)
+		awning.mesh = am
+		awning.position = Vector3(0.0, 2.7, 0.55)
+		awning.rotation_degrees = Vector3(14.0, 0.0, 0.0)
+		var amat := StandardMaterial3D.new()
+		amat.albedo_color = spot["awning"] as Color
+		amat.roughness = 0.88
+		awning.material_override = amat
+		awning.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		awning.visibility_range_end = 180.0
+		node.add_child(awning)
+		var board := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(4.0, 0.78, 0.16)
+		board.mesh = bm
+		board.position = Vector3(0.0, 3.3, 0.0)
+		var bmat := StandardMaterial3D.new()
+		bmat.albedo_color = Color(0.08, 0.21, 0.17)
+		bmat.roughness = 0.74
+		board.material_override = bmat
+		board.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		board.visibility_range_end = 200.0
+		node.add_child(board)
+		var lbl := Label3D.new()
+		lbl.text = str(spot["text"])
+		lbl.font_size = 32
+		lbl.pixel_size = 0.0085
+		lbl.outline_size = 6
+		lbl.modulate = Color(1.0, 0.94, 0.74)
+		lbl.position = Vector3(0.0, 3.3, 0.11)
+		lbl.visibility_range_end = 150.0
+		node.add_child(lbl)

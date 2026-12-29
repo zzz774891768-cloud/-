@@ -19,6 +19,7 @@ static func build_tile(parent: Node3D, data: Dictionary, tile_id: String, tile_s
 	_build_roads(root, data.get("roads", []), heights, sample_count, tile_size)
 	_build_road_signs(root, data.get("roads", []), heights, sample_count, tile_size)
 	_build_buildings(root, data.get("buildings", []), heights, sample_count, tile_size)
+	_build_sanaa_shops_and_props(root, data.get("roads", []), data.get("pois", []), heights, sample_count, tile_size, tile_id)
 	_build_pois(root, data.get("pois", []), heights, sample_count, tile_size)
 	_build_district_centers(root, data.get("district_centers", []), heights, sample_count, tile_size)
 	_build_admin_boundaries(root, data.get("boundaries", []), heights, sample_count, tile_size)
@@ -165,6 +166,12 @@ static func _build_roads(parent: Node3D, roads: Variant, heights: PackedFloat32A
 		return
 	var tool := SurfaceTool.new()
 	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var curbs := SurfaceTool.new()
+	curbs.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var curb_verts := 0
+	var markings := SurfaceTool.new()
+	markings.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var marking_verts := 0
 	var road_limit := 1800 if PerfOptimizer.is_low_end() else 9000
 	var processed_roads := 0
 	for road_value in roads:
@@ -215,11 +222,16 @@ static func _build_roads(parent: Node3D, roads: Variant, heights: PackedFloat32A
 			left_edge[point_index] = current + join_offset
 			right_edge[point_index] = current - join_offset
 
-		var road_color := _road_color(str(road.get("highway", "road")), str(road.get("surface", "")))
+		var highway_type := str(road.get("highway", "road"))
+		var road_color := _road_color(highway_type, str(road.get("surface", "")))
+		var has_sidewalk := highway_type in ["primary", "secondary", "tertiary", "residential", "unclassified", "living_street"]
+		var has_markings := highway_type in ["motorway", "trunk", "primary", "secondary"]
 		for segment_index in range(points.size() - 1):
 			var center_a: Vector2 = _point2(points[segment_index])
 			var center_b: Vector2 = _point2(points[segment_index + 1])
-			if center_a.distance_squared_to(center_b) < 0.05:
+			var seg_vec := center_b - center_a
+			var seg_len := seg_vec.length()
+			if seg_len < 0.22:
 				continue
 			var a2: Vector2 = left_edge[segment_index]
 			var b2: Vector2 = right_edge[segment_index]
@@ -236,6 +248,49 @@ static func _build_roads(parent: Node3D, roads: Variant, heights: PackedFloat32A
 			tool.add_vertex(Vector3(b2.x, y_b, -b2.y))
 			tool.add_vertex(Vector3(c2.x, y_c, -c2.y))
 			tool.add_vertex(Vector3(d2.x, y_d, -d2.y))
+			var seg_dir := seg_vec / seg_len
+			var seg_side := Vector2(-seg_dir.y, seg_dir.x)
+			if has_sidewalk and not PerfOptimizer.is_low_end():
+				var sw_w := 1.45 if highway_type in ["primary", "secondary", "tertiary"] else 0.95
+				curbs.set_color(Color(0.58, 0.53, 0.45))
+				var la_out := a2 + seg_side * sw_w
+				var lc_out := c2 + seg_side * sw_w
+				var rb_out := b2 - seg_side * sw_w
+				var rd_out := d2 - seg_side * sw_w
+				curbs.add_vertex(Vector3(la_out.x, y_a + 0.08, -la_out.y))
+				curbs.add_vertex(Vector3(lc_out.x, y_c + 0.08, -lc_out.y))
+				curbs.add_vertex(Vector3(a2.x, y_a + 0.08, -a2.y))
+				curbs.add_vertex(Vector3(a2.x, y_a + 0.08, -a2.y))
+				curbs.add_vertex(Vector3(lc_out.x, y_c + 0.08, -lc_out.y))
+				curbs.add_vertex(Vector3(c2.x, y_c + 0.08, -c2.y))
+				curbs.add_vertex(Vector3(b2.x, y_b + 0.08, -b2.y))
+				curbs.add_vertex(Vector3(d2.x, y_d + 0.08, -d2.y))
+				curbs.add_vertex(Vector3(rb_out.x, y_b + 0.08, -rb_out.y))
+				curbs.add_vertex(Vector3(rb_out.x, y_b + 0.08, -rb_out.y))
+				curbs.add_vertex(Vector3(d2.x, y_d + 0.08, -d2.y))
+				curbs.add_vertex(Vector3(rd_out.x, y_d + 0.08, -rd_out.y))
+				curb_verts += 12
+			if has_markings and seg_len >= 5.0:
+				var dash_cursor := 1.0
+				var mark_hw := 0.11
+				markings.set_color(Color(0.87, 0.72, 0.24) if highway_type in ["motorway", "trunk", "primary"] else Color(0.86, 0.85, 0.80))
+				while dash_cursor + 2.8 <= seg_len - 0.8:
+					var m0 := center_a + seg_dir * dash_cursor
+					var m1 := center_a + seg_dir * (dash_cursor + 2.8)
+					var my0 := _height_at(m0.x, m0.y, heights, count, tile_size) + 0.165
+					var my1 := _height_at(m1.x, m1.y, heights, count, tile_size) + 0.165
+					var ml0 := m0 + seg_side * mark_hw
+					var mr0 := m0 - seg_side * mark_hw
+					var ml1 := m1 + seg_side * mark_hw
+					var mr1 := m1 - seg_side * mark_hw
+					markings.add_vertex(Vector3(ml0.x, my0, -ml0.y))
+					markings.add_vertex(Vector3(ml1.x, my1, -ml1.y))
+					markings.add_vertex(Vector3(mr0.x, my0, -mr0.y))
+					markings.add_vertex(Vector3(mr0.x, my0, -mr0.y))
+					markings.add_vertex(Vector3(ml1.x, my1, -ml1.y))
+					markings.add_vertex(Vector3(mr1.x, my1, -mr1.y))
+					marking_verts += 6
+					dash_cursor += 6.2
 	tool.generate_normals()
 	var mesh := tool.commit()
 	if mesh == null or mesh.get_surface_count() == 0:
@@ -246,12 +301,37 @@ static func _build_roads(parent: Node3D, roads: Variant, heights: PackedFloat32A
 	material.uv1_triplanar = true
 	material.uv1_world_triplanar = true
 	material.roughness = 0.93
+	material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	var instance := MeshInstance3D.new()
 	instance.name = "OSM_RoadNetwork_Mitered"
 	instance.mesh = mesh
 	instance.material_override = material
 	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(instance)
+	if curb_verts > 0:
+		curbs.generate_normals()
+		var curb_mesh := curbs.commit()
+		var curb_mat := StandardMaterial3D.new()
+		curb_mat.vertex_color_use_as_albedo = true
+		curb_mat.roughness = 0.96
+		var curb_inst := MeshInstance3D.new()
+		curb_inst.name = "OSM_RoadSidewalks_And_Curbs"
+		curb_inst.mesh = curb_mesh
+		curb_inst.material_override = curb_mat
+		curb_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		parent.add_child(curb_inst)
+	if marking_verts > 0:
+		markings.generate_normals()
+		var mark_mesh := markings.commit()
+		var mark_mat := StandardMaterial3D.new()
+		mark_mat.vertex_color_use_as_albedo = true
+		mark_mat.roughness = 0.85
+		var mark_inst := MeshInstance3D.new()
+		mark_inst.name = "OSM_RoadLaneMarkings"
+		mark_inst.mesh = mark_mesh
+		mark_inst.material_override = mark_mat
+		mark_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		parent.add_child(mark_inst)
 
 static func _build_road_signs(parent: Node3D, roads_value: Variant, heights: PackedFloat32Array, count: int, tile_size: float) -> void:
 	if not roads_value is Array:
@@ -347,8 +427,11 @@ static func _build_buildings(parent: Node3D, buildings: Variant, heights: Packed
 	shells.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var windows := SurfaceTool.new()
 	windows.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var trims := SurfaceTool.new()
+	trims.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var building_count := 0
 	var window_vertex_count := 0
+	var trim_vertex_count := 0
 	var building_limit := 350 if PerfOptimizer.is_low_end() else 1800
 	for building_value in buildings:
 		if building_count >= building_limit:
@@ -392,6 +475,8 @@ static func _build_buildings(parent: Node3D, buildings: Variant, heights: Packed
 			shells.add_vertex(top_b)
 			if not PerfOptimizer.is_low_end():
 				window_vertex_count += _add_windows(windows, p0, p1, base_y, height, levels)
+				if str(building.get("style", "central_stone")) in ["sanaani_tower", "central_stone"] and levels >= 2:
+					trim_vertex_count += _add_sanaa_gypsum_bands(trims, p0, p1, edge_base_a, edge_base_b, height, levels)
 		var triangles := Geometry2D.triangulate_polygon(points)
 		for index in range(0, triangles.size(), 3):
 			var p_a := points[triangles[index]]
@@ -429,6 +514,18 @@ static func _build_buildings(parent: Node3D, buildings: Variant, heights: Packed
 		window_instance.material_override = window_mat
 		window_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		parent.add_child(window_instance)
+	if trim_vertex_count > 0:
+		trims.generate_normals()
+		var trim_mesh := trims.commit()
+		var trim_mat := StandardMaterial3D.new()
+		trim_mat.albedo_color = Color(0.95, 0.93, 0.89)
+		trim_mat.roughness = 0.82
+		var trim_instance := MeshInstance3D.new()
+		trim_instance.name = "YemeniGypsumBands"
+		trim_instance.mesh = trim_mesh
+		trim_instance.material_override = trim_mat
+		trim_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		parent.add_child(trim_instance)
 
 static func _add_windows(tool: SurfaceTool, p0: Vector2, p1: Vector2, base_y: float, height: float, levels: int) -> int:
 	var vertex_count := 0
@@ -614,7 +711,7 @@ static func _build_geographic_traffic(parent: Node3D, roads: Variant, heights: P
 		return
 	var rng := RandomNumberGenerator.new()
 	rng.seed = absi(hash("traffic:" + tile_id))
-	var car_limit := 2 if PerfOptimizer.is_low_end() else 5
+	var car_limit := 4 if PerfOptimizer.is_low_end() else 10
 	var spawned := 0
 	var eligible: Array = []
 	for road_value in roads:
@@ -655,11 +752,29 @@ static func _build_geographic_traffic(parent: Node3D, roads: Variant, heights: P
 		car.route_is_local = true
 		car.add_to_group("traffic")
 		car.color_index = rng.randi_range(0, 4)
-		var models := ["res://assets/models/vehicles/pickup_truck.glb", "res://assets/models/vehicles/suv.glb", "res://assets/models/vehicles/motorcycle.glb"]
-		car.vehicle_model = models[rng.randi_range(0, models.size() - 1)]
+		var models := [
+			"res://assets/models/vehicles/pickup_truck.glb",
+			"res://assets/models/vehicles/suv.glb",
+			"res://assets/models/vehicles/motorcycle.glb",
+			"res://assets/models/vehicles/buggy.glb",
+			"res://assets/models/districts/parked_car.glb",
+		]
+		var chosen_model: String = models[rng.randi_range(0, models.size() - 1)]
+		car.vehicle_model = chosen_model
 		var posted_speed_mps := clampf(float(road.get("speed_mps", 8.0)), 3.0, 22.0)
 		car.cruise = clampf(posted_speed_mps * rng.randf_range(0.70, 0.88), 3.5, 16.0)
 		parent.add_child(car)
+		if chosen_model.ends_with("pickup_truck.glb") and rng.randf() < 0.65:
+			var slogans := ["يا مسهّل", "ما شاء الله", "اليمن أصل العرب", "توكلت على الله"]
+			var decal := Label3D.new()
+			decal.text = slogans[rng.randi_range(0, slogans.size() - 1)]
+			decal.font_size = 24
+			decal.pixel_size = 0.008
+			decal.outline_size = 4
+			decal.modulate = Color(1.0, 0.96, 0.82)
+			decal.position = Vector3(0.0, 1.15, -2.05)
+			decal.rotation_degrees = Vector3(0.0, 180.0, 0.0)
+			car.add_child(decal)
 		spawned += 1
 
 static func _nearest_road_segment(point: Vector2, roads: Array) -> Dictionary:
@@ -695,7 +810,7 @@ static func _build_geographic_people(parent: Node3D, roads_value: Variant, pois_
 		return
 	var rng := RandomNumberGenerator.new()
 	rng.seed = absi(hash("people:" + tile_id))
-	var people_limit := 3 if PerfOptimizer.is_low_end() else 9
+	var people_limit := 5 if PerfOptimizer.is_low_end() else 14
 	var candidates: Array[Dictionary] = []
 	if pois_value is Array:
 		for poi_value in pois_value:
@@ -813,3 +928,178 @@ static func _add_static_mesh_collision(parent: Node3D, mesh: Mesh, node_name: St
 	collision.shape = shape
 	body.add_child(collision)
 	parent.add_child(body)
+
+static func _add_sanaa_gypsum_bands(tool: SurfaceTool, p0: Vector2, p1: Vector2, base_a: float, base_b: float, height: float, levels: int) -> int:
+	var edge := p1 - p0
+	var edge_length := edge.length()
+	if edge_length < 2.8:
+		return 0
+	var direction := edge / edge_length
+	var side := Vector2(-direction.y, direction.x) * 0.035
+	var lp0 := p0 + side
+	var lp1 := p1 + side
+	var floor_h := height / float(maxi(levels, 1))
+	var bands := mini(levels, 6)
+	var verts := 0
+	for b_idx in range(1, bands + 1):
+		var y_off := float(b_idx) * floor_h - 0.14
+		if y_off < 0.8 or y_off > height - 0.02:
+			continue
+		var band_h := 0.24 if b_idx == bands else 0.16
+		var v0 := Vector3(lp0.x, base_a + y_off, -lp0.y)
+		var v1 := Vector3(lp1.x, base_b + y_off, -lp1.y)
+		var v2 := Vector3(lp0.x, base_a + y_off + band_h, -lp0.y)
+		var v3 := Vector3(lp1.x, base_b + y_off + band_h, -lp1.y)
+		tool.add_vertex(v0)
+		tool.add_vertex(v2)
+		tool.add_vertex(v1)
+		tool.add_vertex(v1)
+		tool.add_vertex(v2)
+		tool.add_vertex(v3)
+		verts += 6
+	return verts
+
+static func _build_sanaa_shops_and_props(parent: Node3D, roads_value: Variant, pois_value: Variant, heights: PackedFloat32Array, count: int, tile_size: float, tile_id: String) -> void:
+	if not roads_value is Array or (roads_value as Array).is_empty():
+		return
+	var roads: Array = roads_value
+	var rng := RandomNumberGenerator.new()
+	var tile_seed: int = absi(hash("shops:" + tile_id))
+	rng.seed = tile_seed
+	var shop_names := [
+		"بهارات صنعاء",
+		"صيدلية الوادي",
+		"زبيب ولوز خولان",
+		"مخبز السلام • خبز يومي",
+		"سوق الملح • عقيق وفضة",
+		"سوق الزمر",
+		"سمسرة القهوة اليمنية",
+		"مطعم الديمة • أكلات شعبية",
+		"بقالة باب اليمن",
+		"تمور وعسل دوعني",
+		"عطارة السائلة",
+		"محلات الأقمشة والجنابي",
+		"مطاحن وبهارات حجر",
+		"شاي عدني ومقيل",
+	]
+	var awning_colors := [
+		Color(0.68, 0.16, 0.14),
+		Color(0.11, 0.40, 0.25),
+		Color(0.14, 0.31, 0.56),
+		Color(0.76, 0.50, 0.14),
+		Color(0.45, 0.24, 0.14),
+	]
+	var board_colors := [
+		Color(0.08, 0.23, 0.19),
+		Color(0.32, 0.10, 0.08),
+		Color(0.10, 0.18, 0.32),
+		Color(0.28, 0.20, 0.09),
+	]
+	var shop_limit := 6 if PerfOptimizer.is_low_end() else 16
+	var palm_limit := 4 if PerfOptimizer.is_low_end() else 10
+	var shop_built := 0
+	var urban_roads: Array[Dictionary] = []
+	for road_value in roads:
+		if not road_value is Dictionary:
+			continue
+		var r: Dictionary = road_value
+		if str(r.get("highway", "")) in ["primary", "secondary", "tertiary", "residential", "living_street"]:
+			var pts: Variant = r.get("points", [])
+			if pts is Array and (pts as Array).size() >= 2:
+				urban_roads.append(r)
+	if urban_roads.is_empty():
+		return
+	var shop_group := Node3D.new()
+	shop_group.name = "SanaaShops_And_Props"
+	parent.add_child(shop_group)
+	var step := maxi(1, int(ceil(float(urban_roads.size()) / float(maxi(shop_limit, 1)))))
+	for i in range(0, urban_roads.size(), step):
+		if shop_built >= shop_limit:
+			break
+		var road: Dictionary = urban_roads[i]
+		var raw_points: Array = road.get("points", [])
+		var p0 := _point2(raw_points[0])
+		var p1 := _point2(raw_points[mini(1, raw_points.size() - 1)])
+		var seg := p1 - p0
+		if seg.length() < 10.0:
+			continue
+		var dir := seg.normalized()
+		var side_sign := 1.0 if (shop_built % 2 == 0) else -1.0
+		var normal := Vector2(-dir.y, dir.x) * side_sign
+		var road_hw := clampf(float(road.get("width_m", 6.0)), 3.0, 16.0) * 0.5
+		var pos2 := p0.lerp(p1, rng.randf_range(0.3, 0.7)) + normal * (road_hw + 2.6)
+		if pos2.x < 4.0 or pos2.x > tile_size - 4.0 or pos2.y < 4.0 or pos2.y > tile_size - 4.0:
+			continue
+		var gy := _height_at(pos2.x, pos2.y, heights, count, tile_size)
+		var shop_root := Node3D.new()
+		shop_root.position = Vector3(pos2.x, gy, -pos2.y)
+		shop_root.rotation.y = atan2(-normal.x, normal.y)
+		shop_group.add_child(shop_root)
+		var awning := MeshInstance3D.new()
+		var awning_mesh := BoxMesh.new()
+		awning_mesh.size = Vector3(3.8, 0.14, 1.55)
+		awning.mesh = awning_mesh
+		awning.position = Vector3(0.0, 2.55, 0.45)
+		awning.rotation_degrees = Vector3(14.0, 0.0, 0.0)
+		var awning_mat := StandardMaterial3D.new()
+		awning_mat.albedo_color = awning_colors[rng.randi_range(0, awning_colors.size() - 1)]
+		awning_mat.roughness = 0.88
+		awning.material_override = awning_mat
+		awning.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		awning.visibility_range_end = 170.0
+		shop_root.add_child(awning)
+		var sign_board := MeshInstance3D.new()
+		var sign_mesh := BoxMesh.new()
+		sign_mesh.size = Vector3(3.6, 0.72, 0.14)
+		sign_board.mesh = sign_mesh
+		sign_board.position = Vector3(0.0, 3.12, 0.0)
+		var sign_mat := StandardMaterial3D.new()
+		sign_mat.albedo_color = board_colors[rng.randi_range(0, board_colors.size() - 1)]
+		sign_mat.roughness = 0.72
+		sign_board.material_override = sign_mat
+		sign_board.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		sign_board.visibility_range_end = 190.0
+		shop_root.add_child(sign_board)
+		var label := Label3D.new()
+		label.text = shop_names[rng.randi_range(0, shop_names.size() - 1)]
+		label.font_size = 30
+		label.pixel_size = 0.008
+		label.outline_size = 5
+		label.modulate = Color(1.0, 0.94, 0.72)
+		label.position = Vector3(0.0, 3.12, 0.10)
+		label.visibility_range_end = 140.0
+		shop_root.add_child(label)
+		shop_built += 1
+	var palm_paths := ["res://assets/models/districts/palm_date.glb", "res://assets/models/districts/palm_young.glb"]
+	var palm_built := 0
+	for j in range(0, urban_roads.size(), maxi(1, int(ceil(float(urban_roads.size()) / float(maxi(palm_limit, 1)))))):
+		if palm_built >= palm_limit:
+			break
+		var proad: Dictionary = urban_roads[j]
+		var pr_pts: Array = proad.get("points", [])
+		var pp0 := _point2(pr_pts[0])
+		var pp1 := _point2(pr_pts[mini(1, pr_pts.size() - 1)])
+		var pseg := pp1 - pp0
+		if pseg.length() < 12.0:
+			continue
+		var pdir := pseg.normalized()
+		var pnorm := Vector2(-pdir.y, pdir.x) * (1.0 if palm_built % 2 == 0 else -1.0)
+		var p_hw := clampf(float(proad.get("width_m", 6.0)), 3.0, 16.0) * 0.5
+		var ppos := pp0.lerp(pp1, 0.5) + pnorm * (p_hw + 1.9)
+		if ppos.x < 4.0 or ppos.x > tile_size - 4.0 or ppos.y < 4.0 or ppos.y > tile_size - 4.0:
+			continue
+		var chosen_palm: String = palm_paths[rng.randi_range(0, palm_paths.size() - 1)]
+		if not ResourceLoader.exists(chosen_palm):
+			continue
+		var packed := ModelUtils.load_scene(chosen_palm)
+		if packed == null:
+			continue
+		var inst := packed.instantiate() as Node3D
+		if inst == null:
+			continue
+		ModelUtils.fit_to_height(inst, rng.randf_range(5.8, 8.2), true)
+		ModelUtils.set_view_range(inst, 210.0)
+		inst.position = Vector3(ppos.x, _height_at(ppos.x, ppos.y, heights, count, tile_size), -ppos.y)
+		inst.rotation.y = rng.randf() * TAU
+		shop_group.add_child(inst)
+		palm_built += 1

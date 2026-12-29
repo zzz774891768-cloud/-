@@ -99,6 +99,7 @@ func _ready() -> void:
 	_set_loading_status("بناء المنازل والمباني القابلة للدخول…")
 	CrashTrace.mark("تجهيز المباني القابلة للدخول")
 	await _build_enterable_houses()
+	add_child(SanaaQuarter.new())
 	_set_loading_status("تجهيز الأحياء والمعالم…")
 	await _build_scenic_town_and_cover()
 	await _build_cover_bushes_and_beacons()
@@ -301,7 +302,7 @@ func _build_backdrop_scaled() -> void:
 	var k := WORLD_HALF / 145.0
 	for i in range(first, get_child_count()):
 		var n := get_child(i) as Node3D
-		if n:
+		if n and not n is HorizonMountains:
 			n.position = Vector3(n.position.x * k, n.position.y, n.position.z * k)
 			n.scale = Vector3(n.scale.x * k, n.scale.y, n.scale.z * k)
 
@@ -506,40 +507,7 @@ func _build_map_backdrop() -> void:
 			corner += 1
 			await get_tree().process_frame
 	else:
-		# Clean natural sandstone mountain & desert dune ridges framing all 4 horizons (no cartoon cactus blobs!)
-		var ridge_colors: Array[Color] = [
-			Color(0.76, 0.62, 0.44),
-			Color(0.68, 0.52, 0.36),
-			Color(0.72, 0.58, 0.42),
-		]
-		for side_cfg in [
-			{"base": Vector3(0, 0, -172), "yaw": 0.0},
-			{"base": Vector3(0, 0, 172),  "yaw": 180.0},
-			{"base": Vector3(-172, 0, 0), "yaw": 90.0},
-			{"base": Vector3(172, 0, 0),  "yaw": -90.0},
-		]:
-			var s_root := Node3D.new()
-			s_root.position = side_cfg["base"]
-			s_root.rotation_degrees = Vector3(0, float(side_cfg["yaw"]), 0)
-			add_child(s_root)
-			for idx in range(-4, 5):
-				var peak := MeshInstance3D.new()
-				var pm := CylinderMesh.new()
-				var h_val: float = 16.0 + float((abs(idx * 7) % 18))
-				var r_bot: float = 28.0 + float((abs(idx * 5) % 14))
-				pm.top_radius = r_bot * 0.28
-				pm.bottom_radius = r_bot
-				pm.height = h_val
-				pm.radial_segments = 7
-				peak.mesh = pm
-				var rmat := StandardMaterial3D.new()
-				rmat.albedo_color = ridge_colors[abs(idx) % ridge_colors.size()]
-				rmat.roughness = 0.96
-				peak.material_override = rmat
-				peak.position = Vector3(float(idx) * 38.0, h_val * 0.42 - 1.5, -float((abs(idx) % 3) * 14))
-				s_root.add_child(peak)
-				if abs(idx) % 3 == 0:
-					await get_tree().process_frame
+		add_child(HorizonMountains.new())
 
 func _build_enterable_houses() -> void:
 	# كل البيوت الستة عشر تبقى متاحة؛ توزيع الإنشاء على إطارات يمنع قفزة التحميل.
@@ -935,8 +903,8 @@ func _build_cover_bushes_and_beacons() -> void:
 	var bush_spots := [
 		Vector3(-12, 0, -10), Vector3(12, 0, -10),
 		Vector3(-12, 0, 10), Vector3(12, 0, 10),
-		Vector3(-30, 0, -12), Vector3(30, 0, 12),
-		Vector3(14, 0, 26), Vector3(-14, 0, -26),
+		Vector3(-33, 0, -12), Vector3(32.5, 0, 18),
+		Vector3(14, 0, 30.5), Vector3(-12, 0, -23),
 	]
 	var bush_mat := StandardMaterial3D.new()
 	bush_mat.albedo_color = Color(0.22, 0.42, 0.18)

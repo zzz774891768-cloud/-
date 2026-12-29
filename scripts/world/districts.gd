@@ -155,10 +155,21 @@ func _build_old_town() -> void:
 			_place("rampart_low_straight", Vector3(i * 6.0, 0, 298), 180.0, 1.5, "box", 250.0)
 			await get_tree().process_frame
 
+# حارة صنعانية على جانبي الشارع (حلّت محل الأبراج المكتبية الحديثة)
 func _build_commercial(x: float) -> void:
-	await _row(x, -1.0, -274.0, -100.0, ["office_a", "tower_a", "shop_a", "office_b", "slim_a", "corner_shop", "tower_c"], 12.0, 7.5)
-	await _row(x, 1.0, -274.0, -100.0, ["tower_b", "office_c", "shop_b", "tower_tall", "office_d", "block_a", "tower_d"], 12.0, 7.5)
-	# تمت إزالة السيارات الثابتة غير القابلة للركوب واستبدالها بسيارات VehicleController حقيقية في map_builder.gd.
+	for side in [-1.0, 1.0]:
+		var z := -274.0
+		var n := 0 if side < 0.0 else 3
+		while true:
+			var width := [7.0, 8.5, 6.5, 9.0][n % 4] as float
+			if z + width > -100.0:
+				break
+			var face := Transform3D(Basis(Vector3.UP, -side * PI * 0.5), Vector3(x + side * 12.0, 0, z + width * 0.5))
+			SanaaHouse.build(_batch, _detail, face, width, 8.0, 3 + (n * 7) % 3, n)
+			# زقاق بعد كل ثلاثة بيوت
+			z += width + (3.5 if n % 3 == 2 else 0.4)
+			n += 1
+			await get_tree().process_frame
 
 func _build_residential(x: float) -> void:
 	await _row(x, 1.0, -274.0, -100.0, ["villa", "town_house", "villa", "apartments", "corner_shop"], 10.0, 5.0)
