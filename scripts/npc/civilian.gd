@@ -45,9 +45,14 @@ var geographic_mode: bool = false
 
 const MODEL_DIR := "res://assets/models/people/"
 const LOOKS := {
-	"thobe": ["casual", "business_man"], "elder": ["farmer"], "abaya": ["woman", "woman_b", "woman_c"],
-	"worker": ["worker_man"], "vendor": ["farmer", "man_b"], "farmer": ["farmer"], "police": ["business_man"],
-	"casual": ["man", "man_b", "punk", "casual", "woman_b"],
+	"thobe": ["yemeni_man_young"],
+	"elder": ["yemeni_man_elder"],
+	"abaya": ["yemeni_woman_abaya", "woman_c"],
+	"worker": ["yemeni_vendor", "worker_man"],
+	"vendor": ["yemeni_vendor"],
+	"farmer": ["yemeni_vendor", "farmer"],
+	"police": ["yemeni_police"],
+	"casual": ["yemeni_man_young", "man", "man_b", "casual"],
 }
 # أسماء خامات الملابس في كل مجسم: [العلوي، السفلي]
 const CLOTHES := {
@@ -56,6 +61,9 @@ const CLOTHES := {
 	"farmer": [["Brown"], ["LightBlue"]], "punk": [["White"], ["LightBlue"]],
 	"worker_man": [[], []], "woman": [["Shirt", "LightJacket", "Jacket"], ["Pants"]],
 	"woman_b": [["White"], ["Orange"]], "woman_c": [["Black"], []],
+	"yemeni_man_young": [[], []], "yemeni_man_elder": [[], []],
+	"yemeni_vendor": [[], []], "yemeni_police": [[], []],
+	"yemeni_woman_abaya": [[], []],
 }
 const SKINS := [Color(0.80, 0.60, 0.45), Color(0.70, 0.50, 0.35), Color(0.60, 0.42, 0.29), Color(0.52, 0.35, 0.23), Color(0.86, 0.68, 0.53)]
 const HAIRS := [Color(0.07, 0.05, 0.04), Color(0.14, 0.09, 0.06), Color(0.24, 0.15, 0.08), Color(0.10, 0.08, 0.07)]

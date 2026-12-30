@@ -8,6 +8,10 @@ signal tile_status_changed(message: String)
 const TILE_BUILDER := preload("res://scripts/world/streaming/yemen_geo_tile_builder.gd")
 const PROJECTION := preload("res://scripts/world/streaming/yemen_geo_projection.gd")
 const DISTRICTS := preload("res://scripts/world/district_catalog.gd")
+const ENV_LAYER := preload("res://scripts/world/streaming/yemen_geo_environment_layer.gd")
+const ROADS_LAYER := preload("res://scripts/world/streaming/yemen_roads_layer.gd")
+const POIS_LAYER := preload("res://scripts/world/streaming/yemen_pois_layer.gd")
+const TRAFFIC_LAYER := preload("res://scripts/world/streaming/yemen_traffic_layer.gd")
 const DATA_ROOT := "res://data/world"
 const TILE_SIZE_M := 1000.0
 const TERRAIN_TILE_SIZE_M := 10000.0
@@ -28,9 +32,29 @@ var _last_center_tile := Vector2i(999999, 999999)
 var _source_tile_count := -1
 var _loaded_features := 0
 var _feature_counts: Dictionary = {}
+var _env_layer: Node3D = null
+var _roads_layer: Node3D = null
+var _pois_layer: Node3D = null
+var _traffic_layer: Node3D = null
 
 func configure(target_player: CharacterBody3D) -> void:
 	player = target_player
+	if _env_layer == null:
+		_env_layer = ENV_LAYER.new()
+		_env_layer.name = "YemenGeoEnvironmentLayer"
+		add_child(_env_layer)
+	if _roads_layer == null:
+		_roads_layer = ROADS_LAYER.new()
+		_roads_layer.name = "YemenRoadsLayer"
+		add_child(_roads_layer)
+	if _pois_layer == null:
+		_pois_layer = POIS_LAYER.new()
+		_pois_layer.name = "YemenPoisLayer"
+		add_child(_pois_layer)
+	if _traffic_layer == null:
+		_traffic_layer = TRAFFIC_LAYER.new()
+		_traffic_layer.name = "YemenTrafficLayer"
+		add_child(_traffic_layer)
 
 func get_world_offset() -> Vector2:
 	return _world_offset
@@ -48,6 +72,14 @@ func teleport_to_world_xy(world_xy: Vector2, height_offset: float = 12.0) -> voi
 	player.global_position = Vector3(local_x, get_ground_height(world_xy) + height_offset, -local_north)
 	_last_center_tile = Vector2i(999999, 999999)
 	_update_streaming(true)
+	if _env_layer != null and _env_layer.has_method("update_for_world_xy"):
+		_env_layer.call("update_for_world_xy", world_xy, _world_offset, self, 0.0, true)
+	if _roads_layer != null and _roads_layer.has_method("update_for_world_xy"):
+		_roads_layer.call("update_for_world_xy", world_xy, _world_offset, self, 0.0, true)
+	if _pois_layer != null and _pois_layer.has_method("update_for_world_xy"):
+		_pois_layer.call("update_for_world_xy", world_xy, _world_offset, self, 0.0, true)
+	if _traffic_layer != null and _traffic_layer.has_method("update_for_world_xy"):
+		_traffic_layer.call("update_for_world_xy", world_xy, _world_offset, self, 0.0, true)
 
 func get_ground_height(world_xy: Vector2) -> float:
 	var tile := PROJECTION.tile_for_xy(world_xy, TILE_SIZE_M)
@@ -92,6 +124,14 @@ func _process(delta: float) -> void:
 		_update_streaming(false)
 	_rebase_if_needed()
 	_load_one_queued_tile()
+	if _env_layer != null and _env_layer.has_method("update_for_world_xy"):
+		_env_layer.call("update_for_world_xy", get_current_world_xy(), _world_offset, self, delta, false)
+	if _roads_layer != null and _roads_layer.has_method("update_for_world_xy"):
+		_roads_layer.call("update_for_world_xy", get_current_world_xy(), _world_offset, self, delta, false)
+	if _pois_layer != null and _pois_layer.has_method("update_for_world_xy"):
+		_pois_layer.call("update_for_world_xy", get_current_world_xy(), _world_offset, self, delta, false)
+	if _traffic_layer != null and _traffic_layer.has_method("update_for_world_xy"):
+		_traffic_layer.call("update_for_world_xy", get_current_world_xy(), _world_offset, self, delta, false)
 
 func _update_streaming(force: bool) -> void:
 	var world_xy := get_current_world_xy()
@@ -261,6 +301,14 @@ func _rebase_if_needed() -> void:
 		var tile_node := tile_node_value as Node3D
 		if is_instance_valid(tile_node):
 			tile_node.position -= Vector3(shift_x, 0.0, shift_z)
+	if _env_layer != null and _env_layer.has_method("apply_origin_shift"):
+		_env_layer.call("apply_origin_shift", Vector3(shift_x, 0.0, shift_z))
+	if _roads_layer != null and _roads_layer.has_method("apply_origin_shift"):
+		_roads_layer.call("apply_origin_shift", Vector3(shift_x, 0.0, shift_z))
+	if _pois_layer != null and _pois_layer.has_method("apply_origin_shift"):
+		_pois_layer.call("apply_origin_shift", Vector3(shift_x, 0.0, shift_z))
+	if _traffic_layer != null and _traffic_layer.has_method("apply_origin_shift"):
+		_traffic_layer.call("apply_origin_shift", Vector3(shift_x, 0.0, shift_z))
 	_last_center_tile = Vector2i(999999, 999999)
 	_update_streaming(true)
 

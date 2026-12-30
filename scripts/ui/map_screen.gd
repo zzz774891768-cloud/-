@@ -7,6 +7,10 @@ const WORLD := 2200.0
 const TAP_SLOP := 16.0
 const ProvinceCatalog := preload("res://scripts/world/place_catalog.gd")
 const DistrictCatalog := preload("res://scripts/world/district_catalog.gd")
+const GeoFeaturesCatalog := preload("res://scripts/world/streaming/yemen_geo_features_catalog.gd")
+const SettlementsCatalog := preload("res://scripts/world/streaming/yemen_settlements_catalog.gd")
+const PoisCatalog := preload("res://scripts/world/streaming/yemen_pois_catalog.gd")
+const MAJOR_ROADS_PATH := "res://data/geo/yemen_roads_major.json"
 
 var player: PlayerController
 var has_waypoint := false
@@ -30,6 +34,11 @@ var _selected_district: Dictionary = {}
 var _selected_governorate: Dictionary = {}
 var _district_search: LineEdit
 var _atlas_toggle_button: Button
+var _major_roads_loaded := false
+var _major_roads_2d: Array = []
+var _coastlines_2d: Array = []
+var _atlas_layers_loaded := false
+var _selected_extra_place: Dictionary = {}
 
 func _ready() -> void:
 	layer = 20
@@ -182,6 +191,18 @@ func _search_district(query: String) -> void:
 		_zoom = maxf(_fit_zoom() * 2.4, _fit_zoom())
 		_show_governorate(governorate)
 		return
+	var city := SettlementsCatalog.find_by_name(query, true)
+	if not city.is_empty():
+		_focus_atlas_point(city, "مدينة / بلدة")
+		return
+	var feat := GeoFeaturesCatalog.find_by_name(query)
+	if not feat.is_empty():
+		_focus_atlas_point(feat, str(feat.get("kind", "معلم جغرافي")))
+		return
+	var poi := PoisCatalog.find_by_name(query)
+	if not poi.is_empty():
+		_focus_atlas_point(poi, str(poi.get("cat", "خدمة / معلم")))
+		return
 	_info_title.text = "لم يتم العثور على المكان"
 	_info_body.text = "جرّب اسم المحافظة أو المديرية كما يظهر في البيانات الإدارية."
 	_canvas.queue_redraw()
@@ -207,13 +228,112 @@ func _show_governorate(governorate: Dictionary) -> void:
 	]
 	_canvas.queue_redraw()
 
+func _ensure_atlas_layers() -> void:
+	if _atlas_layers_loaded:
+		return
+	_atlas_layers_loaded = true
+	for c in GeoFeaturesCatalog.get_coastlines():
+		var xy_pts: PackedVector2Array = c.get("xy_pts", PackedVector2Array())
+		if xy_pts.size() < 2:
+			continue
+		var mapped := PackedVector2Array()
+		for p in xy_pts:
+			var ll := YemenGeoProjection.xy_to_lat_lon(p.x, p.y)
+			mapped.append(DistrictCatalog.map_position({"lat": ll.x, "lon": ll.y}))
+		_coastlines_2d.append(mapped)
+	if FileAccess.file_exists(MAJOR_ROADS_PATH):
+		var f := FileAccess.open(MAJOR_ROADS_PATH, FileAccess.READ)
+		if f != null:
+			var parsed: Variant = JSON.parse_string(f.get_as_text())
+			if parsed is Dictionary and parsed.get("roads", []) is Array:
+				for rd in parsed.get("roads", []):
+					if not rd is Dictionary:
+						continue
+					var pts: Variant = rd.get("pts", [])
+					if not pts is Array or pts.size() < 2:
+						continue
+					var line := PackedVector2Array()
+					for p in pts:
+						if p is Array and p.size() == 2:
+							line.append(DistrictCatalog.map_position({"lat": float(p[0]), "lon": float(p[1])}))
+					if line.size() >= 2:
+						_major_roads_2d.append({"hw": str(rd.get("hw", "secondary")), "pts": line})
+
+func _focus_atlas_point(item: Dictionary, kind_label: String) -> void:
+	_national_atlas_mode = true
+	_update_atlas_button()
+	_selected_district.clear()
+	_selected_governorate.clear()
+	_selected_extra_place = item
+	_center = DistrictCatalog.map_position(item)
+	_zoom = maxf(_fit_zoom() * 4.0, _fit_zoom())
+	var nm := str(item.get("name_ar", kind_label))
+	_info_title.text = nm + " — " + kind_label
+	_info_body.text = "الإحداثية الحقيقية: %.5f, %.5f\nمعرّف الموقع: %s" % [
+		float(item.get("lat", 0.0)),
+		float(item.get("lon", 0.0)),
+		str(item.get("id", ""))
+	]
+	_canvas.queue_redraw()
+
 func _draw_national_atlas() -> void:
-	# مساحة عرض مرجعية تقريبية لليمن؛ لا نرسم حدودًا غير موجودة في مصدر البيانات.
-	_canvas.draw_rect(Rect2(Vector2.ZERO, _canvas.size), Color(0.035, 0.075, 0.10, 1.0))
+	_ensure_atlas_layers()
+	_canvas.draw_rect(Rect2(Vector2.ZERO, _canvas.size), Color(0.03, 0.08, 0.13, 1.0))
 	var font := _canvas.get_theme_default_font()
-	var title := "اليمن — مراكز المديريات الإدارية (335)"
-	_canvas.draw_string_outline(font, Vector2(18, 34), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 19, 4, Color.BLACK)
-	_canvas.draw_string(font, Vector2(18, 34), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 19, UITheme.GOLD)
+	var title := "خريطة اليمن الشاملة — السواحل والطرق والمدن (22 محافظة • 335 مديرية • 266 مدينة وبلدة)"
+	_canvas.draw_string_outline(font, Vector2(18, 34), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, 4, Color.BLACK)
+	_canvas.draw_string(font, Vector2(18, 34), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, UITheme.GOLD)
+
+	# 1. خطوط الساحل الحقيقية والبحار والجزر
+	for cline in _coastlines_2d:
+		var spts := PackedVector2Array()
+		for p in cline:
+			spts.append(_to_screen(p))
+		if spts.size() >= 2:
+			_canvas.draw_polyline(spts, Color(0.30, 0.80, 0.92, 0.92), 1.8, true)
+
+	# 2. شبكة الطرق الرئيسية والثانوية
+	for rd in _major_roads_2d:
+		var hw := str(rd.get("hw", "secondary"))
+		var spts := PackedVector2Array()
+		for p in rd.get("pts", PackedVector2Array()):
+			spts.append(_to_screen(p))
+		if spts.size() >= 2:
+			var col := Color(0.95, 0.68, 0.28, 0.72) if hw in ["motorway", "trunk"] else (Color(0.86, 0.82, 0.68, 0.56) if hw == "primary" else Color(0.66, 0.72, 0.74, 0.38))
+			var w := 1.6 if hw in ["motorway", "trunk"] else 1.0
+			_canvas.draw_polyline(spts, col, w, true)
+
+	# 3. البراكين والعقبات الجبلية
+	for v in GeoFeaturesCatalog.get_volcanoes():
+		var vs := _to_screen(DistrictCatalog.map_position(v))
+		if vs.x >= -8.0 and vs.y >= -8.0 and vs.x <= _canvas.size.x + 8.0 and vs.y <= _canvas.size.y + 8.0:
+			_canvas.draw_circle(vs, 2.2, Color(0.96, 0.38, 0.22, 0.80))
+	for mp in GeoFeaturesCatalog.get_mountain_passes():
+		var ms := _to_screen(DistrictCatalog.map_position(mp))
+		if ms.x >= -8.0 and ms.y >= -8.0 and ms.x <= _canvas.size.x + 8.0 and ms.y <= _canvas.size.y + 8.0:
+			_canvas.draw_circle(ms, 2.0, Color(0.95, 0.86, 0.42, 0.82))
+
+	# 4. المعالم البحرية والجزر
+	for m in GeoFeaturesCatalog.get_marine():
+		var ms := _to_screen(DistrictCatalog.map_position(m))
+		if ms.x < -12.0 or ms.y < -12.0 or ms.x > _canvas.size.x + 12.0 or ms.y > _canvas.size.y + 12.0:
+			continue
+		_canvas.draw_circle(ms, 2.4, Color(0.35, 0.90, 1.0, 0.85))
+		if _zoom >= _fit_zoom() * 3.5:
+			_canvas.draw_string(font, ms + Vector2(5, -4), str(m.get("name_ar", "")), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(0.55, 0.92, 1.0, 0.9))
+
+	# 5. المدن والبلدات الرئيسية (266)
+	for city in SettlementsCatalog.get_cities_and_towns():
+		var cs := _to_screen(DistrictCatalog.map_position(city))
+		if cs.x < -12.0 or cs.y < -12.0 or cs.x > _canvas.size.x + 12.0 or cs.y > _canvas.size.y + 12.0:
+			continue
+		var tier := int(city.get("tier", 2))
+		_canvas.draw_circle(cs, 3.8 if tier == 1 else 2.5, Color(1.0, 0.94, 0.62))
+		if tier == 1 or _zoom >= _fit_zoom() * 3.0:
+			_canvas.draw_string_outline(font, cs + Vector2(5, -4), str(city.get("name_ar", "")), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, 2, Color.BLACK)
+			_canvas.draw_string(font, cs + Vector2(5, -4), str(city.get("name_ar", "")), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1.0, 0.96, 0.78))
+
+	# 6. المحافظات الـ 22 ومراكز المديريات الـ 335
 	for governorate in DistrictCatalog.get_governorates():
 		var gp := DistrictCatalog.map_position(governorate)
 		var gs := _to_screen(gp)
@@ -222,7 +342,7 @@ func _draw_national_atlas() -> void:
 		var selected_gov := str(governorate.get("id", "")) == str(_selected_governorate.get("id", ""))
 		_canvas.draw_circle(gs, 7.5 if selected_gov else 5.5, Color(1.0, 0.72, 0.22))
 		_canvas.draw_arc(gs, 10.5, 0.0, TAU, 24, Color(1.0, 0.9, 0.62), 1.2, true)
-		if selected_gov or _zoom >= _fit_zoom() * 2.0:
+		if selected_gov or _zoom >= _fit_zoom() * 1.6:
 			var label := str(governorate.get("name_ar", ""))
 			_canvas.draw_string_outline(font, gs + Vector2(8, 14), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 3, Color.BLACK)
 			_canvas.draw_string(font, gs + Vector2(8, 14), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1.0, 0.89, 0.62))
@@ -232,8 +352,8 @@ func _draw_national_atlas() -> void:
 		if screen.x < -12.0 or screen.y < -12.0 or screen.x > _canvas.size.x + 12.0 or screen.y > _canvas.size.y + 12.0:
 			continue
 		var is_selected := str(district.get("id", "")) == str(_selected_district.get("id", ""))
-		var radius := 6.0 if is_selected else 3.1
-		var tint := Color(1.0, 0.78, 0.27) if is_selected else Color(0.53, 0.80, 0.84, 0.88)
+		var radius := 6.0 if is_selected else 2.6
+		var tint := Color(1.0, 0.78, 0.27) if is_selected else Color(0.53, 0.80, 0.84, 0.80)
 		_canvas.draw_circle(screen, radius, tint)
 		if is_selected:
 			_canvas.draw_arc(screen, 11.0, 0.0, TAU, 28, Color.WHITE, 1.8, true)
@@ -241,7 +361,15 @@ func _draw_national_atlas() -> void:
 			_canvas.draw_string(font, screen + Vector2(9, -9), str(district.get("name_ar", "")), HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color.WHITE)
 		elif _zoom >= _fit_zoom() * 7.0:
 			_canvas.draw_string(font, screen + Vector2(4, -5), str(district.get("name_ar", "")), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(0.86, 0.91, 0.90, 0.9))
-	_canvas.draw_string(font, Vector2(18, _canvas.size.y - 18), "المصدر: Open Admin Data • CC BY 4.0 • النقاط مراكز إدارية وليست حدودًا أو طرقًا", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, UITheme.TEXT_MUTED)
+
+	# إبراز النتيجة المختارة من البحث
+	if not _selected_extra_place.is_empty():
+		var es := _to_screen(DistrictCatalog.map_position(_selected_extra_place))
+		_canvas.draw_arc(es, 12.0, 0.0, TAU, 28, Color(0.35, 1.0, 0.65), 2.2, true)
+		_canvas.draw_string_outline(font, es + Vector2(10, -10), str(_selected_extra_place.get("name_ar", "")), HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 3, Color.BLACK)
+		_canvas.draw_string(font, es + Vector2(10, -10), str(_selected_extra_place.get("name_ar", "")), HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color.WHITE)
+
+	_canvas.draw_string(font, Vector2(18, _canvas.size.y - 18), "المصدر: OSM 2026-12-29 + Open Admin Data • السواحل والطرق والمدن والجزر والبراكين والعقبات", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, UITheme.TEXT_MUTED)
 
 func _add_province_button(parent: Node, province: Dictionary) -> void:
 	var item := province.duplicate(true)

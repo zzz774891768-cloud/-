@@ -14,6 +14,10 @@ func _ready() -> void:
 	_check_sector_coordinates()
 	_check_district_catalog()
 	_check_osm_settlement_index()
+	_check_geo_features_catalog()
+	_check_settlements_and_roads_catalog()
+	_check_pois_and_interiors()
+	_check_yemeni_characters_and_traffic()
 	if _failed.is_empty():
 		print("CHECK OK: %d scripts | 22 governorates | 335 districts" % _count)
 		get_tree().quit(0)
@@ -153,3 +157,67 @@ func _check_osm_settlement_index() -> void:
 	var parsed: Variant = JSON.parse_string(file.get_as_text())
 	if not parsed is Dictionary or places.size() != int(parsed.get("count", -1)):
 		_failed.append("YemenPlaceCatalog: عدد المستوطنات لا يطابق فهرس OSM")
+
+
+func _check_geo_features_catalog() -> void:
+	var cat_script = load("res://scripts/world/streaming/yemen_geo_features_catalog.gd")
+	if cat_script == null:
+		_failed.append("YemenGeoFeaturesCatalog: تعذر تحميل فهرس البحار والتضاريس")
+		return
+	var counts: Dictionary = cat_script.get_counts()
+	if int(counts.get("marine", 0)) < 150:
+		_failed.append("YemenGeoFeaturesCatalog: عدد المعالم البحرية أقل من المتوقع: %d" % int(counts.get("marine", 0)))
+	if int(counts.get("coastlines", 0)) < 800:
+		_failed.append("YemenGeoFeaturesCatalog: عدد خطوط الساحل أقل من المتوقع: %d" % int(counts.get("coastlines", 0)))
+	if int(counts.get("volcanoes", 0)) < 160:
+		_failed.append("YemenGeoFeaturesCatalog: عدد البراكين أقل من المتوقع: %d" % int(counts.get("volcanoes", 0)))
+	if int(counts.get("mountain_passes", 0)) < 90:
+		_failed.append("YemenGeoFeaturesCatalog: عدد العقبات أقل من المتوقع: %d" % int(counts.get("mountain_passes", 0)))
+	if int(counts.get("wadis", 0)) < 750:
+		_failed.append("YemenGeoFeaturesCatalog: عدد الأودية أقل من المتوقع: %d" % int(counts.get("wadis", 0)))
+	if int(counts.get("peaks", 0)) < 3000:
+		_failed.append("YemenGeoFeaturesCatalog: عدد القمم أقل من المتوقع: %d" % int(counts.get("peaks", 0)))
+
+
+func _check_settlements_and_roads_catalog() -> void:
+	var s_cat = load("res://scripts/world/streaming/yemen_settlements_catalog.gd")
+	if s_cat == null:
+		_failed.append("YemenSettlementsCatalog: تعذر تحميل فهرس المدن والقرى")
+		return
+	var cities: Array = s_cat.get_cities_and_towns()
+	if cities.size() < 250:
+		_failed.append("YemenSettlementsCatalog: عدد المدن والبلدات أقل من المتوقع: %d" % cities.size())
+	var r_layer = load("res://scripts/world/streaming/yemen_roads_layer.gd")
+	if r_layer == null:
+		_failed.append("YemenRoadsLayer: تعذر تحميل طبقة الطرق الإسفلتية")
+
+
+func _check_pois_and_interiors() -> void:
+	var p_cat = load("res://scripts/world/streaming/yemen_pois_catalog.gd")
+	if p_cat == null:
+		_failed.append("YemenPoisCatalog: تعذر تحميل فهرس المعالم والخدمات")
+		return
+	var counts: Dictionary = p_cat.get_counts()
+	if int(counts.get("fuel", 0)) < 1000 or int(counts.get("health", 0)) < 3000 or int(counts.get("mosques", 0)) < 2000:
+		_failed.append("YemenPoisCatalog: أعداد المعالم أقل من المتوقع: " + str(counts))
+	for sp in [
+		"res://scripts/world/window_controller.gd",
+		"res://scripts/world/streaming/yemen_enterable_poi_builder.gd",
+		"res://scripts/world/streaming/yemen_pois_layer.gd",
+	]:
+		if load(sp) == null:
+			_failed.append("تعذر تحميل سكربت المباني التفاعلية: " + sp)
+
+
+func _check_yemeni_characters_and_traffic() -> void:
+	for glb in [
+		"res://assets/models/people/yemeni_man_young.glb",
+		"res://assets/models/people/yemeni_man_elder.glb",
+		"res://assets/models/people/yemeni_vendor.glb",
+		"res://assets/models/people/yemeni_police.glb",
+		"res://assets/models/people/yemeni_woman_abaya.glb",
+	]:
+		if not FileAccess.file_exists(glb):
+			_failed.append("ملف شخصية يمنية مفقود: " + glb)
+	if load("res://scripts/world/streaming/yemen_traffic_layer.gd") == null:
+		_failed.append("YemenTrafficLayer: تعذر تحميل طبقة حركة المرور")
