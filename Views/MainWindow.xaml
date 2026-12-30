@@ -1,0 +1,330 @@
+﻿<Window x:Class="Rashidi.Accountant.Windows.Views.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="محاسب الراشدي" Height="820" Width="1440" MinHeight="680" MinWidth="1024" WindowState="Maximized"
+        WindowStartupLocation="CenterScreen" Background="{StaticResource AppBackgroundBrush}" FlowDirection="RightToLeft" FontFamily="Segoe UI"
+        Loaded="Window_Loaded" Closing="Window_Closing">
+    <Window.Resources>
+        <!-- النقر على شريط الهوية نفسه يفتح/يطفئ منسدلة الرئيسية الملحقة به -->
+        <Style x:Key="IdentityBarButtonStyle" TargetType="Button" BasedOn="{StaticResource AppButtonStyle}">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Margin" Value="0" />
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="{TemplateBinding Background}" CornerRadius="10" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center" />
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+    <Grid x:Name="rootGrid" Background="{StaticResource AppBackgroundBrush}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="56" />
+            <RowDefinition Height="50" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- ═══════ ① الشريط العلوي: سطح حبري متدرّج بخط ذهبي سفلي ═══════ -->
+        <Border Grid.Row="0" CornerRadius="0,0,12,12" BorderBrush="{StaticResource AppAccentBrush}" BorderThickness="0,0,0,2">
+            <Border.Background>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                    <GradientStop Color="#141C26" Offset="0" />
+                    <GradientStop Color="#233040" Offset="1" />
+                </LinearGradientBrush>
+            </Border.Background>
+            <Grid Margin="12,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <!-- الشعار -->
+                <Button Grid.Column="0" Style="{StaticResource IdentityBarButtonStyle}" Click="ToggleDrawer_Click" ToolTip="القائمة الجانبية لكل الأقسام">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Border Width="32" Height="32" CornerRadius="9" Background="{StaticResource AppAccentBrush}" VerticalAlignment="Center">
+                            <TextBlock Text="م" FontSize="17" FontWeight="Bold" Foreground="#1C1408" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <StackPanel Margin="9,0,0,0" VerticalAlignment="Center">
+                            <TextBlock Text="محاسب الراشدي" FontSize="13" FontWeight="Bold" Foreground="White" />
+                            <TextBlock x:Name="txtStoreName" Text="متجر الهواتف" FontSize="10" Foreground="#C9BFA9" />
+                        </StackPanel>
+                    </StackPanel>
+                </Button>
+
+                <Button x:Name="btnHomeNav" Grid.Column="1" Content="الرئيسية" Height="30" MinWidth="96"
+                        Margin="12,0,0,0" Padding="9,0" FontSize="12" FontWeight="Bold" Cursor="Hand"
+                        Background="#2A3646" Foreground="{StaticResource AppAccentBrush}" BorderBrush="{StaticResource AppAccentBrush}"
+                        ToolTip="العودة إلى لوحة الرئيسية" Click="HomeNav_Click" />
+
+                <!-- البحث العام: المكوّن الأكثر استخداماً، في المنتصف -->
+                <Border Grid.Column="2" MaxWidth="380" Margin="14,0" Height="30" CornerRadius="8"
+                        Background="#1B2531" BorderBrush="#39465A" BorderThickness="1" VerticalAlignment="Center">
+                    <DockPanel LastChildFill="True">
+                        <TextBlock DockPanel.Dock="Right" Text="بحث" FontSize="12" Foreground="#8C98A8" VerticalAlignment="Center" Margin="7,0,3,0" />
+                        <Button DockPanel.Dock="Left" Content="⌕" Width="34" Height="25" Margin="3,0,5,0" Padding="0"
+                                Background="#34465B" Foreground="#F2C66D" BorderBrush="#596A7D" FontSize="18" FontWeight="Bold"
+                                Click="GlobalSearch_Click" ToolTip="فتح البحث الشامل في العملاء والأصناف والفواتير" />
+                        <TextBox x:Name="txtSearch" BorderThickness="0" Background="Transparent" Foreground="White" CaretBrush="White"
+                                 Height="28" FontSize="12" Padding="4,0" VerticalContentAlignment="Center"
+                                 ToolTip="بحث داخل سجلات القسم الحالي؛ استخدم زر العدسة للبحث الشامل" TextChanged="Search_TextChanged" />
+                    </DockPanel>
+                </Border>
+
+                <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
+                    <TextBlock x:Name="txtPending" Text="" Foreground="#C9BFA9" FontSize="11" VerticalAlignment="Center" Margin="7,0" />
+                    <Button x:Name="btnGoBack" Style="{StaticResource CompactButtonStyle}" Content="↩ رجوع"
+                            Background="#2A3646" Foreground="{StaticResource AppAccentBrush}" BorderBrush="{StaticResource AppAccentBrush}"
+                            FontWeight="Bold" Click="GoBack_Click" Visibility="Collapsed"
+                            ToolTip="العودة خطوة واحدة إلى الشاشة السابقة" />
+                </StackPanel>
+
+                <StackPanel Grid.Column="4" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border Background="#1B2531" CornerRadius="7" Padding="9,4" Margin="2" BorderBrush="#39465A" BorderThickness="1">
+                        <StackPanel Orientation="Horizontal">
+                            <Ellipse Width="7" Height="7" Fill="#3DDC97" VerticalAlignment="Center" Margin="0,0,5,0" />
+                            <TextBlock x:Name="txtCloudStatus" Text="● جاهز" Foreground="#D9C79B" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Border>
+                    <TextBlock x:Name="txtUser" Text="" Foreground="#D9C79B" FontSize="11" FontWeight="SemiBold"
+                               VerticalAlignment="Center" Margin="8,0,4,0" MaxWidth="180" TextTrimming="CharacterEllipsis" />
+                    <Button x:Name="btnNotifications" Style="{StaticResource CompactButtonStyle}" Content="الإشعارات" Click="OpenNotifications_Click" ToolTip="مركز الإشعارات والتنبيهات"
+                            Background="#2A3646" Foreground="{StaticResource AppAccentBrush}" BorderBrush="#66552F" Visibility="Collapsed" />
+                    <Button x:Name="btnSyncNow" Style="{StaticResource CompactButtonStyle}" Content="مزامنة" Click="Refresh_Click" ToolTip="مزامنة الآن مع السحابة"
+                            Background="#2A3646" Foreground="White" BorderBrush="#39465A" />
+                    <Button Style="{StaticResource CompactButtonStyle}" Content="الحساب" Click="OpenAccountMenu_Click" ToolTip="الحساب وتسجيل الدخول أو الخروج"
+                            Background="{StaticResource AppAccentBrush}" Foreground="#1C1408" BorderBrush="{StaticResource AppAccentDeepBrush}" FontWeight="Bold" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- الشريط العلوي: سبعة أقسام، الخمسة الأولى بترتيب أندرويد ثم البرمجة والطباعة -->
+        <!-- ═══════ ② شريط الأقسام السبعة: ورق أبيض، تبويب نشط ذهبي بارز ═══════ -->
+        <Border Grid.Row="1" Background="{StaticResource AppSurfaceBrush}" BorderBrush="{StaticResource AppBorderBrush}" BorderThickness="0,0,0,1">
+            <UniformGrid Rows="1" Columns="7" FlowDirection="RightToLeft" VerticalAlignment="Stretch" Margin="10,4">
+                <Button x:Name="btnTabDashboard" Tag="dashboard" Content="الرئيسية" Margin="2,0" FontSize="12.5" Background="{StaticResource AppAccentBrush}" Foreground="#1C1408" FontWeight="Bold" BorderThickness="0" Click="TopTab_Click" />
+                <Button x:Name="btnTabAccounts" Tag="accounts" Content="الحسابات" Margin="2,0" FontSize="12.5" Background="Transparent" Foreground="{StaticResource AppPrimaryBrush}" BorderThickness="0" Click="TopTab_Click" />
+                <Button x:Name="btnTabInvoices" Tag="sales" Content="الفواتير" Margin="2,0" FontSize="12.5" Background="Transparent" Foreground="{StaticResource AppPrimaryBrush}" BorderThickness="0" Click="TopTab_Click" />
+                <Button x:Name="btnTabStatistics" Tag="statistics" Content="الإحصائيات" Margin="2,0" FontSize="12.5" Background="Transparent" Foreground="{StaticResource AppPrimaryBrush}" BorderThickness="0" Click="TopTab_Click" />
+                <Button x:Name="btnTabOperations" Tag="operations" Content="اليومية" Margin="2,0" FontSize="12.5" Background="Transparent" Foreground="{StaticResource AppPrimaryBrush}" BorderThickness="0" Click="TopTab_Click" />
+                <Button x:Name="btnTabProgramming" Tag="serviceOrders" Content="البرمجة" Margin="2,0" FontSize="12.5" Background="Transparent" Foreground="{StaticResource AppPrimaryBrush}" BorderThickness="0" Click="TopTab_Click" />
+                <Button x:Name="btnTabPrinting" Tag="printingCopyRecordsV31" Content="الطباعة" Margin="2,0" FontSize="12.5" Background="Transparent" Foreground="{StaticResource AppPrimaryBrush}" BorderThickness="0" Click="TopTab_Click" />
+            </UniformGrid>
+        </Border>
+
+        <!-- شريط خطأ المزامنة مع إعادة محاولة فعلية -->
+        <Border x:Name="syncErrorBanner" Grid.Row="2" Background="#FDECEA" BorderBrush="#D9534F" BorderThickness="1"
+                Padding="8,4" Margin="10,4,10,0" CornerRadius="7" Visibility="Collapsed">
+            <DockPanel LastChildFill="True">
+                <Button DockPanel.Dock="Left" Style="{StaticResource CompactButtonStyle}" Content="إعادة المحاولة" Background="#D9534F" Foreground="White" Click="SyncRetry_Click" />
+                <TextBlock Text="خطأ مزامنة:" Foreground="#8E1B16" FontWeight="Bold" Margin="0,0,8,0" VerticalAlignment="Center" />
+                <TextBlock x:Name="txtSyncError" Foreground="#8E1B16" TextWrapping="Wrap" VerticalAlignment="Center" />
+            </DockPanel>
+        </Border>
+
+        <!-- المحتوى الداخلي: الصفحة المتخصصة تملك شبكتها وشريطها -->
+        <Grid x:Name="workspaceContentGrid" Grid.Row="3" Margin="10,6,10,9">
+            <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+            <StackPanel x:Name="invoiceSubTabs" Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,8" Visibility="Collapsed">
+                <Button Content="فواتير البيع" Tag="sales" Padding="15,6" FontWeight="Bold" Background="{StaticResource AppAccentBrush}" Foreground="#1C1408" BorderBrush="{StaticResource AppAccentDeepBrush}" Click="Navigate_Click" />
+                <Button Content="فواتير الجملة" Tag="wholesale" Padding="15,6" Background="{StaticResource AppAccentSoftBrush}" Foreground="#7A5A05" BorderBrush="{StaticResource AppAccentLineBrush}" Click="Navigate_Click" />
+                <Button Content="فواتير الشراء" Tag="purchases" Padding="15,6" Background="#F2EDE1" Foreground="{StaticResource AppPrimaryBrush}" Click="Navigate_Click" />
+                <Button Content="المرتجعات المنفذة" Tag="returns" Padding="15,6" Background="#FDECEA" Foreground="#9B1C13" Click="Navigate_Click" />
+                <Button Content="عروض الأسعار" Tag="quotations" Padding="15,6" Background="#E6F5EE" Foreground="#0E6446" Click="Navigate_Click" />
+            </StackPanel>
+
+            <Grid Grid.Row="1">
+                <Grid x:Name="DashboardPanel" Visibility="Collapsed" />
+
+                <Grid x:Name="StatisticsPanel" Visibility="Collapsed">
+                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                    <StackPanel Margin="0,0,0,8">
+                        <TextBlock Text="الإحصائيات اليومية" FontSize="20" FontWeight="Bold" Foreground="{StaticResource AppPrimaryBrush}"/>
+                        <TextBlock Text="مؤشرات مجمعة من السجلات المحلية المتاحة؛ لا تُعرض هذه المؤشرات في الشاشة الرئيسية." Foreground="{StaticResource AppMutedBrush}" FontSize="11.5" Margin="0,2,0,0"/>
+                    </StackPanel>
+                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                        <StackPanel>
+                            <ItemsControl x:Name="metricsList">
+                                <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="3"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate><DataTemplate>
+                                    <Border Background="{StaticResource AppSurfaceBrush}" CornerRadius="12" Padding="15,13" Margin="5" BorderBrush="{StaticResource AppBorderBrush}" BorderThickness="1">
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding Label}" Foreground="{StaticResource AppMutedBrush}" FontSize="11.5"/>
+                                            <TextBlock Text="{Binding Value}" Foreground="{StaticResource AppPrimaryBrush}" FontSize="21" FontWeight="Bold" Margin="0,6,0,2"/>
+                                            <TextBlock Text="{Binding Note}" Foreground="#93A0AE" FontSize="10"/>
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate></ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <Border x:Name="smartRecapPanel" Background="{StaticResource AppSurfaceBrush}" CornerRadius="12" Padding="16,14" Margin="5,10,5,5" BorderBrush="{StaticResource AppBorderBrush}" BorderThickness="1">
+                                <StackPanel><TextBlock Text="ملخص اليوم" FontSize="14" FontWeight="Bold" Foreground="{StaticResource AppPrimaryBrush}"/><TextBlock x:Name="txtSmartRecap" Text="سيظهر الملخص بعد قراءة الفواتير." TextWrapping="Wrap" Foreground="{StaticResource AppMutedBrush}" FontSize="12" Margin="0,6,0,0"/></StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Grid>
+
+                <Grid x:Name="DataPanel" Visibility="Collapsed">
+                    <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+                    <DockPanel x:Name="WorkspaceToolbar" Grid.Row="0" Margin="0,0,0,5">
+                        <StackPanel DockPanel.Dock="Right" Margin="0,0,9,0" Orientation="Horizontal">
+                            <Border Width="4" CornerRadius="2" Background="{StaticResource AppAccentBrush}" Margin="0,1,9,1" />
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock x:Name="txtSectionTitle" Text="الأصناف" FontSize="19" FontWeight="Bold" Foreground="{StaticResource AppPrimaryBrush}" />
+                                <TextBlock x:Name="txtSectionSubtitle" Text="البيانات المحفوظة محلياً والمتزامنة" Foreground="{StaticResource AppMutedBrush}" FontSize="11" Margin="0,1,0,0" />
+                            </StackPanel>
+                        </StackPanel>
+                        <WrapPanel DockPanel.Dock="Left" VerticalAlignment="Center" HorizontalAlignment="Left">
+                            <Button x:Name="btnNew" Style="{StaticResource PrimaryActionButtonStyle}" Content="إضافة جديد" Click="New_Click" />
+                            <Button x:Name="btnEdit" Style="{StaticResource CompactButtonStyle}" Content="عرض / تعديل" Click="Edit_Click" />
+                            <Button x:Name="btnConvertQuotation" Style="{StaticResource CompactButtonStyle}" Content="تحويل العرض إلى فاتورة بيع" Background="#E6F5EE" Foreground="#0E6446" Click="ConvertQuotation_Click" Visibility="Collapsed" IsEnabled="False" />
+                            <Button x:Name="btnDelete" Style="{StaticResource DangerActionButtonStyle}" Content="حذف" Click="Delete_Click" IsEnabled="False" />
+                            <Button x:Name="btnStockAdjust" Style="{StaticResource CompactButtonStyle}" Content="تسوية جرد" Background="{StaticResource AppAccentSoftBrush}" Foreground="#7A5A05" Click="StockAdjust_Click" Visibility="Collapsed" />
+                            <Button x:Name="btnSettleJournal" Style="{StaticResource CompactButtonStyle}" Content="تسديد قيد اليومية" Background="#E6F5EE" Foreground="#0E6446" Click="SettleJournal_Click" Visibility="Collapsed" IsEnabled="False" />
+                            <Button x:Name="btnArchiveJournal" Style="{StaticResource CompactButtonStyle}" Content="أرشفة القيد" Click="ArchiveJournal_Click" Visibility="Collapsed" IsEnabled="False" />
+                            <Button x:Name="btnEditClosing" Style="{StaticResource CompactButtonStyle}" Content="تعديل الإقفال" Click="EditClosing_Click" Visibility="Collapsed" IsEnabled="False" />
+                            <Button x:Name="btnArchiveClosing" Style="{StaticResource CompactButtonStyle}" Content="أرشفة الإقفال" Click="ArchiveClosing_Click" Visibility="Collapsed" IsEnabled="False" />
+                            <Button x:Name="btnDeleteClosing" Style="{StaticResource DangerActionButtonStyle}" Content="حذف الإقفال نهائياً" Click="DeleteClosing_Click" Visibility="Collapsed" IsEnabled="False" />
+                            <Button x:Name="btnKickDevice" Style="{StaticResource DangerActionButtonStyle}" Content="طرد الجهاز" Click="KickDevice_Click" Visibility="Collapsed" IsEnabled="False" />
+                            <Button x:Name="btnVoucher" Style="{StaticResource CompactButtonStyle}" Content="سند قبض/صرف" Background="#E6F5EE" Foreground="#0E6446" Click="RecordVoucher_Click" Visibility="Collapsed" IsEnabled="False" />
+                            <Button x:Name="btnWipe" Style="{StaticResource DangerActionButtonStyle}" Content="مسح الغرفة" Click="Wipe_Click" Visibility="Collapsed" />
+                            <Button x:Name="btnDeleteOwner" Style="{StaticResource CompactButtonStyle}" Content="حذف حساب المالك" Background="#9B1C13" Foreground="White" Click="DeleteOwner_Click" Visibility="Collapsed" />
+                            <Button x:Name="btnExport" Style="{StaticResource CompactButtonStyle}" Content="تصدير PDF" Click="Export_Click" ToolTip="تصدير سجلات القسم الحالي إلى PDF متعدد الصفحات" />
+                            <Button Style="{StaticResource CompactButtonStyle}" Content="طباعة" Click="Print_Click" />
+                            <Button Style="{StaticResource CompactButtonStyle}" Content="واتساب" Background="#E6F5EE" Foreground="#0E6446" Click="WhatsApp_Click" />
+                        </WrapPanel>
+                    </DockPanel>
+                    <Border x:Name="WorkspaceFilters" Grid.Row="1" Background="{StaticResource AppSurfaceAltBrush}" BorderBrush="{StaticResource AppBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="8,6" Margin="0,0,0,7">
+                        <DockPanel LastChildFill="True">
+                            <TextBlock x:Name="txtSectionTotals" DockPanel.Dock="Left" Text="لا توجد سجلات" Foreground="{StaticResource AppPrimaryBrush}" FontWeight="SemiBold" FontSize="11.5" VerticalAlignment="Center" Margin="7,0" />
+                            <WrapPanel VerticalAlignment="Center">
+                                <TextBlock Text="من" Foreground="{StaticResource AppMutedBrush}" FontSize="11.5" VerticalAlignment="Center" Margin="4,0" />
+                                <DatePicker x:Name="dpDateFrom" Width="122" Height="29" FontSize="12" Margin="2,0" FlowDirection="RightToLeft" ToolTip="تاريخ البداية من التقويم" SelectedDateChanged="Filter_DateChanged" />
+                                <TextBlock Text="إلى" Foreground="{StaticResource AppMutedBrush}" FontSize="11.5" VerticalAlignment="Center" Margin="7,0,4,0" />
+                                <DatePicker x:Name="dpDateTo" Width="122" Height="29" FontSize="12" Margin="2,0" FlowDirection="RightToLeft" ToolTip="تاريخ النهاية من التقويم" SelectedDateChanged="Filter_DateChanged" />
+                            </WrapPanel>
+                        </DockPanel>
+                    </Border>
+                    <Border Grid.Row="2" Background="{StaticResource AppSurfaceBrush}" CornerRadius="13" Padding="7" BorderBrush="{StaticResource AppBorderBrush}" BorderThickness="1">
+                        <ContentControl x:Name="PageHost" />
+                    </Border>
+                </Grid>
+            </Grid>
+        </Grid>
+
+        <!-- القائمة الجانبية: مجموعات واضحة، ذهبية، بلا تكرار، وفيها الحساب وتسجيل الدخول -->
+        <Grid x:Name="drawerLayer" Grid.RowSpan="4" Visibility="Collapsed" Panel.ZIndex="100">
+            <Border Background="#7A1C1409" MouseDown="CloseDrawer_Click" />
+            <Border x:Name="drawerPanel" Width="318" HorizontalAlignment="Right" Background="#1B2430" BorderBrush="{StaticResource AppAccentBrush}" BorderThickness="2,0,0,0">
+                <Border.Resources>
+                    <Style x:Key="DrawerNavigationButtonStyle" TargetType="Button" BasedOn="{StaticResource AppButtonStyle}">
+                        <Setter Property="Template" Value="{x:Null}" />
+                        <Setter Property="Background" Value="Transparent" />
+                        <Setter Property="Foreground" Value="#EFE7D6" />
+                        <Setter Property="BorderBrush" Value="Transparent" />
+                        <Setter Property="BorderThickness" Value="1" />
+                        <Setter Property="HorizontalContentAlignment" Value="Right" />
+                        <Setter Property="Padding" Value="13,8" />
+                        <Setter Property="Margin" Value="2,1.5,2,2.5" />
+                        <Setter Property="MinHeight" Value="36" />
+                        <Setter Property="FontSize" Value="12.5" />
+                        <Setter Property="Cursor" Value="Hand" />
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="Button">
+                                    <Border x:Name="Row" Background="{TemplateBinding Background}" CornerRadius="9"
+                                            BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                                            Padding="{TemplateBinding Padding}">
+                                        <ContentPresenter HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="Row" Property="Background" Value="#26313E" />
+                                            <Setter TargetName="Row" Property="BorderBrush" Value="#4A3E20" />
+                                            <Setter Property="Foreground" Value="{StaticResource AppAccentBrush}" />
+                                        </Trigger>
+                                        <Trigger Property="IsPressed" Value="True">
+                                            <Setter TargetName="Row" Property="Background" Value="#3A2E12" />
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                    <Style x:Key="DrawerGroupLabelStyle" TargetType="TextBlock">
+                        <Setter Property="Foreground" Value="{StaticResource AppAccentBrush}" />
+                        <Setter Property="FontWeight" Value="Bold" />
+                        <Setter Property="FontSize" Value="10.5" />
+                        <Setter Property="Margin" Value="11,12,9,5" />
+                    </Style>
+                </Border.Resources>
+                <Grid>
+                    <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                    <Border Grid.Row="0" Background="#141C26" Padding="13,11,13,10" BorderBrush="{StaticResource AppAccentBrush}" BorderThickness="0,0,0,2">
+                        <DockPanel LastChildFill="True">
+                            <Button DockPanel.Dock="Left" Content="×" Width="31" Height="29" FontSize="12" Background="#2A3542" Foreground="White" BorderBrush="#3E4A59" Click="ToggleDrawer_Click" ToolTip="إغلاق القائمة" />
+                            <StackPanel>
+                                <TextBlock Text="محاسب الراشدي" Foreground="White" FontSize="16" FontWeight="Bold" />
+                                <TextBlock Text="القائمة الرئيسية ومراكز العمل" Foreground="#B9AE97" FontSize="10.5" Margin="0,1,0,0" />
+                                <TextBlock x:Name="txtDrawerAccountName" Text="الحساب الحالي" Foreground="{StaticResource AppAccentBrush}" FontSize="12" FontWeight="Bold" Margin="0,7,0,0" />
+                                <TextBlock x:Name="txtDrawerAccountEmail" Text="" Foreground="#B9AE97" FontSize="10" Margin="0,1,0,0" TextTrimming="CharacterEllipsis" />
+                                <TextBlock x:Name="txtDrawerAccountRole" Text="" Foreground="#B9AE97" FontSize="10" Margin="0,1,0,0" />
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+                    <Border Grid.Row="1" Margin="10,9,10,5" Height="32" CornerRadius="9" Background="#232E3B" BorderBrush="#3E4A59" BorderThickness="1">
+                        <DockPanel LastChildFill="True">
+                            <TextBlock DockPanel.Dock="Right" Text="بحث" FontSize="11.5" Foreground="#8C8474" VerticalAlignment="Center" Margin="8,0,4,0" />
+                            <TextBox x:Name="txtDrawerSearch" Height="30" FontSize="12" Padding="4,0" Background="Transparent" BorderThickness="0"
+                                     Foreground="White" CaretBrush="White" VerticalContentAlignment="Center" ToolTip="ابحث عن شاشة أو قسم" TextChanged="DrawerSearch_TextChanged" />
+                        </DockPanel>
+                    </Border>
+                    <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" CanContentScroll="True">
+                        <StackPanel x:Name="drawerNavigation" Margin="8,0,8,9">
+                            <!--
+                                القائمة الجانبية: ستة أهداف فقط لا يملكها الشريط العلوي.
+                                تسجيل الدخول يظهر فقط عند عدم وجود حساب حالي (وضع محلي).
+                            -->
+                            <TextBlock Text="الوصول السريع" Style="{StaticResource DrawerGroupLabelStyle}" />
+                            <Button x:Name="btnDrawerSignIn" Style="{StaticResource DrawerNavigationButtonStyle}" Content="تسجيل الدخول" Tag="signIn" Click="Navigate_Click" ToolTip="لا يوجد حساب مسجل على هذا الجهاز؛ سجّل الدخول لبدء العمل" />
+                            <Button Style="{StaticResource DrawerNavigationButtonStyle}" Content="مركز الإشعارات" Tag="notifications" Click="Navigate_Click" />
+                            <Button Style="{StaticResource DrawerNavigationButtonStyle}" Content="المساعد الذكي" Tag="aiAssistant" Click="Navigate_Click" />
+                            <Button Style="{StaticResource DrawerNavigationButtonStyle}" Content="محادثات الفريق" Tag="teamChat" Click="Navigate_Click" ToolTip="محادثات الفريق السحابية المتوافقة مع أندرويد" />
+                            <Button Style="{StaticResource DrawerNavigationButtonStyle}" Content="مدير الأرشيف" Tag="archiveManager" Click="Navigate_Click" ToolTip="إدارة واستعادة السجلات المؤرشفة بأمان" />
+                            <Button Style="{StaticResource DrawerNavigationButtonStyle}" Content="المزامنة" Tag="syncNow" Click="Navigate_Click" />
+                            <Button Style="{StaticResource DrawerNavigationButtonStyle}" Content="الإعدادات" Tag="settings" Click="Navigate_Click" />
+                            <Button Style="{StaticResource DrawerNavigationButtonStyle}" Content="مركز المعلومات" Tag="infoCenter" Click="Navigate_Click" ToolTip="معلومات الاستخدام وحالة الجهاز والسجلات" />
+                            <TextBlock x:Name="txtDrawerEmpty" Text="لا توجد نتائج مطابقة"
+                                       Foreground="#8C8474" FontSize="11" TextAlignment="Center" Margin="10,16,10,0" Visibility="Collapsed" />
+                        </StackPanel>
+                    </ScrollViewer>
+                    <Border Grid.Row="3" BorderBrush="{StaticResource AppAccentBrush}" BorderThickness="0,2,0,0" Padding="9,7" Background="#141C26">
+                        <StackPanel>
+                            <TextBlock Text="التخصيص والحماية" Foreground="{StaticResource AppAccentBrush}" FontWeight="Bold" FontSize="10.5" TextAlignment="Center" Margin="0,0,0,4" />
+                            <WrapPanel HorizontalAlignment="Center">
+                                <Button Style="{StaticResource CompactButtonStyle}" Content="المظهر" Background="#2A3542" Foreground="White" BorderBrush="#3E4A59" Click="ThemeToggle_Click" />
+                                <Button Style="{StaticResource CompactButtonStyle}" Content="قفل التطبيق" Background="#2A3542" Foreground="White" BorderBrush="#3E4A59" Click="LockApp_Click" />
+                                <Button Style="{StaticResource CompactButtonStyle}" Content="↪ تسجيل الخروج" Background="#8E1B16" Foreground="White" BorderBrush="#6F1410" Click="SignOut_Click" />
+                            </WrapPanel>
+                            <TextBlock Text="مكتبة واتصالات الراشدي" Foreground="#8C8474" FontSize="10" TextAlignment="Center" Margin="0,4,0,0" />
+                        </StackPanel>
+                    </Border>
+                </Grid>
+            </Border>
+        </Grid>
+
+    </Grid>
+</Window>

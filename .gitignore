@@ -1,0 +1,13 @@
+.vs/
+packages/
+bin/
+obj/
+artifacts/
+*.user
+*.suo
+*.pdb
+__pycache__/
+design-preview.png
+
+# Per-machine Firebase client configuration (never commit)
+Configuration/firebase.local.json
