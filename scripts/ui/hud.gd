@@ -662,9 +662,28 @@ func _build_ui() -> void:
 
 	var v_turbo := _make_icon_btn("nitro", 80.0, Color(0.40, 0.86, 1.0))
 	_place_fixed(v_turbo, 1.0, 1.0, -276.0, -250.0, 80.0, 80.0)
+	var turbo_lbl := UITheme.make_label("3×", 20, Color(1.0, 0.94, 0.45))
+	turbo_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	turbo_lbl.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	turbo_lbl.set_anchors_preset(Control.PRESET_FULL_RECT)
+	turbo_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v_turbo.add_child(turbo_lbl)
 	v_turbo.multi_press.connect(_on_turbo_down)
 	v_turbo.multi_release.connect(_on_turbo_up)
 	_veh_group.add_child(v_turbo)
+	var v_speed_toggle := Button.new()
+	v_speed_toggle.text = "سرعة 3×"
+	v_speed_toggle.toggle_mode = true
+	v_speed_toggle.add_theme_font_size_override("font_size", 15)
+	UITheme.style_button(v_speed_toggle, Color(0.12, 0.46, 0.72), Color(0.45, 0.86, 1.0, 0.85), 12, 2)
+	_place_fixed(v_speed_toggle, 1.0, 1.0, -182.0, -304.0, 130.0, 52.0)
+	v_speed_toggle.toggled.connect(func(on: bool):
+		if on:
+			_on_turbo_down()
+		else:
+			_on_turbo_up()
+	)
+	_veh_group.add_child(v_speed_toggle)
 
 	var v_seat := _make_icon_btn("seat", 72.0, Color(0.85, 0.92, 1.0))
 	_place_fixed(v_seat, 1.0, 1.0, -412.0, -104.0, 72.0, 72.0)

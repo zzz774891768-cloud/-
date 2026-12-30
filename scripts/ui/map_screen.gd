@@ -29,7 +29,7 @@ var _touches: Dictionary = {}
 var _press_pos := Vector2.ZERO
 var _moved := false
 var _paused_by_me := false
-var _national_atlas_mode := false
+var _national_atlas_mode := true
 var _selected_district: Dictionary = {}
 var _selected_governorate: Dictionary = {}
 var _district_search: LineEdit
@@ -39,6 +39,9 @@ var _major_roads_2d: Array = []
 var _coastlines_2d: Array = []
 var _atlas_layers_loaded := false
 var _selected_extra_place: Dictionary = {}
+var _go_here_button: Button
+var _go_lat: float = 15.3694
+var _go_lon: float = 44.1910
 
 func _ready() -> void:
 	layer = 20
@@ -81,11 +84,13 @@ func _ready() -> void:
 	var iv := VBoxContainer.new()
 	iv.add_theme_constant_override("separation", 4)
 	_info_panel.add_child(iv)
-	_info_title = UITheme.make_label("خريطة القطاع الحالي (4.4×4.4 كم)", 18, UITheme.GOLD)
+	_info_title = UITheme.make_label("خريطة اليمن الكاملة (السواحل والطرق والمدن والقرى)", 17, UITheme.GOLD)
 	iv.add_child(_info_title)
-	_info_body = UITheme.make_label("اضغط على أي مدينة أو قرية من القائمة لمعرفة عاداتها وتحديد وجهة السفر.", 14, UITheme.TEXT_MAIN)
+	_info_body = UITheme.make_label("ابحث عن أي مدينة أو قرية أو جزيرة أو معلم ثم اضغط «انتقل إلى هنا».", 14, UITheme.TEXT_MAIN)
 	_info_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	iv.add_child(_info_body)
+	_go_here_button = _button(iv, "انتقل إلى هنا (داخل المعركة)", Color(0.16, 0.56, 0.34), _on_go_here_pressed)
+	_go_here_button.visible = false
 
 	# قائمة جانبية قابلة للتمرير باللمس لجميع المدن والقرى وأدوات الخريطة
 	var side_panel := PanelContainer.new()
@@ -208,6 +213,10 @@ func _search_district(query: String) -> void:
 	_canvas.queue_redraw()
 
 func _show_district(district: Dictionary) -> void:
+	_go_lat = float(district.get("lat", 15.3694))
+	_go_lon = float(district.get("lon", 44.1910))
+	if _go_here_button != null:
+		_go_here_button.visible = true
 	_selected_governorate.clear()
 	var gov := DistrictCatalog.governorate_name(str(district.get("governorate_id", "")))
 	_info_title.text = str(district.get("name_ar", "مديرية")) + " — " + gov
@@ -219,6 +228,10 @@ func _show_district(district: Dictionary) -> void:
 	_canvas.queue_redraw()
 
 func _show_governorate(governorate: Dictionary) -> void:
+	_go_lat = float(governorate.get("lat", 15.3694))
+	_go_lon = float(governorate.get("lon", 44.1910))
+	if _go_here_button != null:
+		_go_here_button.visible = true
 	_selected_district.clear()
 	_info_title.text = str(governorate.get("name_ar", "محافظة")) + " — مركز المحافظة"
 	_info_body.text = "الإحداثية المرجعية: %.5f, %.5f\nعدد المديريات في المصدر: %d\nالمصدر: Open Admin Data\nالنقطة تمثل مركزًا إداريًا مرجعيًا وليست حدود المحافظة." % [
@@ -260,6 +273,10 @@ func _ensure_atlas_layers() -> void:
 						_major_roads_2d.append({"hw": str(rd.get("hw", "secondary")), "pts": line})
 
 func _focus_atlas_point(item: Dictionary, kind_label: String) -> void:
+	_go_lat = float(item.get("lat", 15.3694))
+	_go_lon = float(item.get("lon", 44.1910))
+	if _go_here_button != null:
+		_go_here_button.visible = true
 	_national_atlas_mode = true
 	_update_atlas_button()
 	_selected_district.clear()
@@ -639,6 +656,12 @@ func _draw_map() -> void:
 			_canvas.draw_line(pp, wp, Color(0.2, 0.9, 1.0, 0.8), 2.5)
 			_canvas.draw_circle(wp, 8.0, Color(0.2, 0.9, 1.0))
 		_canvas.draw_circle(pp, 7.5, Color(1.0, 0.95, 0.20))
+
+func _on_go_here_pressed() -> void:
+	var bridge: Node = get_tree().get_first_node_in_group("yemen_world_bridge")
+	if bridge != null and bridge.has_method("teleport_to_lat_lon"):
+		bridge.call("teleport_to_lat_lon", _go_lat, _go_lon)
+		close()
 
 func _hud() -> Node:
 	return get_tree().get_first_node_in_group("hud")

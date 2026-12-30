@@ -75,6 +75,11 @@ func _ready() -> void:
 	_match_start_pending = true
 	_team_selection_pending = _requires_team_selection() and not NetworkManager.is_late_joining_client()
 	CrashTrace.mark("بدء تجهيز العالم")
+	var _yemen_bridge_script: GDScript = load("res://scripts/world/streaming/yemen_game_world_bridge.gd") as GDScript
+	if _yemen_bridge_script != null:
+		var _yemen_bridge := _yemen_bridge_script.new() as Node3D
+		_yemen_bridge.name = "YemenGameWorldBridge"
+		add_child(_yemen_bridge)
 	_set_loading_status("تهيئة الإضاءة والمواد…")
 	# تشغيل ملف الأداء قبل بناء المجسمات حتى تُخفّض الأجهزة الضعيفة الجودة منذ البداية.
 	_perf_optimizer = PerfOptimizer.new()

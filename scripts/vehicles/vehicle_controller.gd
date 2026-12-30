@@ -246,8 +246,9 @@ func _physics_process(delta: float) -> void:
 	if driver != null and is_instance_valid(driver) and "vehicle_reverse_mode" in driver:
 		reverse_gear = bool(driver.vehicle_reverse_mode)
 	var eff_turbo := turbo_active and has_fuel and throttle > 0.1 and not reverse_gear
-	var eff_max_spd := max_speed * (1.42 if eff_turbo else 1.0)
-	var eff_accel := accel * (1.55 if eff_turbo else 1.0)
+	# زر السرعة 3× للرحلات الطويلة بين المدن اليمنية الحقيقية
+	var eff_max_spd := max_speed * (3.0 if eff_turbo else 1.0)
+	var eff_accel := accel * (2.6 if eff_turbo else 1.0)
 	if driver != null and has_fuel:
 		var drain := (7.5 if eff_turbo else (2.4 if throttle > 0.05 else 0.12))
 		fuel = maxf(max_fuel, fuel - drain * delta)
@@ -289,7 +290,7 @@ func _physics_process(delta: float) -> void:
 	if absf(current_speed) > 0.45 and absf(steer) > 0.05:
 		# انعطاف جيد عند السرعة المنخفضة وأثبت عند السرعة العالية
 		var speed_ratio := clampf(absf(current_speed) / maxf(max_speed, 1.0), 0.0, 1.0)
-		var steer_strength := clampf(absf(current_speed) / 7.0, 0.0, 1.0) * lerpf(1.0, 0.62, speed_ratio)
+		var steer_strength := clampf(absf(current_speed) / 7.0, 0.0, 1.0) * lerpf(1.0, 0.45 if eff_turbo else 0.62, speed_ratio)
 		var dir_sign: float = 1.0 if current_speed >= 0.0 else -1.0
 		yaw_delta = -steer * turn_speed * steer_strength * dir_sign * delta
 		rotate_y(yaw_delta)

@@ -8,7 +8,9 @@ const PROJECTION := preload("res://scripts/world/streaming/yemen_geo_projection.
 const MAJOR_ROADS_PATH := "res://data/geo/yemen_roads_major.json"
 
 const MOVING_MODELS := [
-	"res://assets/models/vehicles/pickup_truck.glb",
+	"res://assets/models/vehicles/pickup_truck.glb", # شاص
+	"res://assets/models/vehicles/pickup_truck.glb", # شاص
+	"res://assets/models/vehicles/pickup_truck.glb", # شاص
 	"res://assets/models/vehicles/suv.glb",
 	"res://assets/models/vehicles/buggy.glb",
 ]

@@ -18,6 +18,12 @@ var _wadi_mat: StandardMaterial3D
 var _basalt_mat: StandardMaterial3D
 var _crater_mat: StandardMaterial3D
 var _stone_mat: StandardMaterial3D
+var _lava_mat: StandardMaterial3D
+var _foam_mat: StandardMaterial3D
+var _wave_time: float = 0.0
+var _water_meshes: Array[MeshInstance3D] = []
+var _lava_lights: Array[OmniLight3D] = []
+var _water_zones: Array[Dictionary] = [] # {x, y, radius, surface_y}
 var _active_counts: Dictionary = {
 	"coastlines": 0,
 	"marine": 0,
@@ -60,6 +66,45 @@ func _init_materials() -> void:
 	_stone_mat.albedo_color = Color(0.52, 0.45, 0.36)
 	_stone_mat.roughness = 0.95
 
+	_lava_mat = StandardMaterial3D.new()
+	_lava_mat.albedo_color = Color(1.0, 0.28, 0.05)
+	_lava_mat.emission_enabled = true
+	_lava_mat.emission = Color(1.0, 0.36, 0.06)
+	_lava_mat.emission_energy_multiplier = 2.6
+	_lava_mat.roughness = 0.45
+
+	_foam_mat = StandardMaterial3D.new()
+	_foam_mat.albedo_color = Color(0.88, 0.96, 1.0, 0.55)
+	_foam_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_foam_mat.roughness = 0.35
+
+func _process(delta: float) -> void:
+	_wave_time += delta
+	var wave_offset: float = sin(_wave_time * 1.8) * 0.14
+	for i in range(_water_meshes.size() - 1, -1, -1):
+		var wm: MeshInstance3D = _water_meshes[i]
+		if not is_instance_valid(wm):
+			_water_meshes.remove_at(i)
+			continue
+		wm.position.y = wave_offset
+	for j in range(_lava_lights.size() - 1, -1, -1):
+		var lt: OmniLight3D = _lava_lights[j]
+		if not is_instance_valid(lt):
+			_lava_lights.remove_at(j)
+			continue
+		lt.light_energy = 2.6 + sin(_wave_time * 6.5 + float(j)) * 0.8
+
+func get_water_surface_at(local_pos: Vector3) -> float:
+	for z in _water_zones:
+		var cx: float = float(z.get("lx", 0.0))
+		var cz: float = float(z.get("lz", 0.0))
+		var rad: float = float(z.get("radius", 0.0))
+		var dx: float = local_pos.x - cx
+		var dz: float = local_pos.z - cz
+		if dx * dx + dz * dz <= rad * rad:
+			return float(z.get("surface_y", 0.0)) + sin(_wave_time * 1.8) * 0.14
+	return -9999.0
+
 func get_active_counts() -> Dictionary:
 	return _active_counts.duplicate()
 
@@ -68,6 +113,9 @@ func apply_origin_shift(shift: Vector3) -> void:
 		var node := node_variant as Node3D
 		if is_instance_valid(node):
 			node.position -= shift
+	for z in _water_zones:
+		z["lx"] = float(z.get("lx", 0.0)) - shift.x
+		z["lz"] = float(z.get("lz", 0.0)) - shift.z
 
 func update_for_world_xy(world_xy: Vector2, world_offset: Vector2, streamer: Node, delta: float, force: bool = false) -> void:
 	_timer -= delta
@@ -203,13 +251,22 @@ func _build_ribbon_node(xy_pts: PackedVector2Array, category: String, world_offs
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(mi)
 	if is_coast:
+		_water_meshes.append(mi)
+		mi.add_to_group("water_volumes")
 		var shore := MeshInstance3D.new()
 		shore.mesh = mesh
 		shore.material_override = _sand_mat
-		shore.position = Vector3(0.0, -0.06, 0.0)
-		shore.scale = Vector3(1.0, 1.0, 1.0)
+		shore.position = Vector3(0.0, -0.08, 0.0)
 		shore.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(shore)
+		var foam := MeshInstance3D.new()
+		foam.mesh = mesh
+		foam.material_override = _foam_mat
+		foam.position = Vector3(0.0, 0.04, 0.0)
+		foam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(foam)
+		var mid_pt: Vector2 = xy_pts[xy_pts.size() / 2]
+		_water_zones.append({"lx": mid_pt.x - world_offset.x, "lz": -(mid_pt.y - world_offset.y), "radius": 68.0, "surface_y": _ground_height(streamer, mid_pt) + 0.18})
 	if not title.is_empty():
 		var mid := xy_pts[xy_pts.size() / 2]
 		var my := _ground_height(streamer, mid) + (6.0 if is_coast else 5.0)
@@ -220,6 +277,7 @@ func _build_ribbon_node(xy_pts: PackedVector2Array, category: String, world_offs
 
 func _build_volcano_node(item: Dictionary) -> Node3D:
 	var root := Node3D.new()
+	root.add_to_group("volcano_lava")
 	var cone := MeshInstance3D.new()
 	var cyl := CylinderMesh.new()
 	cyl.top_radius = 16.0
@@ -231,23 +289,89 @@ func _build_volcano_node(item: Dictionary) -> Node3D:
 	cone.material_override = _basalt_mat
 	root.add_child(cone)
 
+	# حوض حمم منصهرة متوهج داخل فوهة البركان
 	var crater := MeshInstance3D.new()
 	var inner := CylinderMesh.new()
-	inner.top_radius = 12.0
-	inner.bottom_radius = 7.0
-	inner.height = 4.0
-	inner.radial_segments = 12
+	inner.top_radius = 13.0
+	inner.bottom_radius = 8.0
+	inner.height = 3.2
+	inner.radial_segments = 14
 	crater.mesh = inner
-	crater.position = Vector3(0.0, 41.0, 0.0)
-	crater.material_override = _crater_mat
+	crater.position = Vector3(0.0, 41.2, 0.0)
+	crater.material_override = _lava_mat
 	root.add_child(crater)
 
-	var title := str(item.get("name_ar", "بركان"))
+	# مسارات حمم مشتعلة تنساب على سفوح البركان
+	for angle_deg in [20.0, 145.0, 265.0]:
+		var ang: float = deg_to_rad(angle_deg)
+		var flow := MeshInstance3D.new()
+		var fbox := BoxMesh.new()
+		fbox.size = Vector3(3.2, 0.7, 36.0)
+		flow.mesh = fbox
+		flow.material_override = _lava_mat
+		flow.position = Vector3(sin(ang) * 29.0, 26.0, cos(ang) * 29.0)
+		flow.rotation = Vector3(0.68, ang, 0.0)
+		root.add_child(flow)
+
+	# نار وشرر حقيقي متصاعد من فوهة البركان (آمن للهواتف الضعيفة)
+	var low: bool = PerfOptimizer.is_low_end()
+	var fire := CPUParticles3D.new()
+	fire.position = Vector3(0.0, 42.8, 0.0)
+	fire.amount = 18 if low else 40
+	fire.lifetime = 1.8
+	fire.direction = Vector3(0.0, 1.0, 0.0)
+	fire.spread = 28.0
+	fire.initial_velocity_min = 7.0
+	fire.initial_velocity_max = 16.0
+	fire.gravity = Vector3(0.0, 2.5, 0.0)
+	fire.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	fire.emission_sphere_radius = 9.0
+	var f_mesh := SphereMesh.new()
+	f_mesh.radius = 1.15
+	f_mesh.height = 2.3
+	f_mesh.material = _lava_mat
+	fire.mesh = f_mesh
+	root.add_child(fire)
+
+	# دخان بركاني كثيف يتصاعد للأعلى
+	var smoke := CPUParticles3D.new()
+	smoke.position = Vector3(0.0, 46.0, 0.0)
+	smoke.amount = 14 if low else 28
+	smoke.lifetime = 4.2
+	smoke.direction = Vector3(0.18, 1.0, 0.06)
+	smoke.spread = 22.0
+	smoke.initial_velocity_min = 4.5
+	smoke.initial_velocity_max = 9.0
+	smoke.gravity = Vector3(0.0, 0.8, 0.0)
+	smoke.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	smoke.emission_sphere_radius = 8.0
+	var s_mat := StandardMaterial3D.new()
+	s_mat.albedo_color = Color(0.18, 0.16, 0.16, 0.62)
+	s_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	s_mat.roughness = 1.0
+	var s_mesh := SphereMesh.new()
+	s_mesh.radius = 3.2
+	s_mesh.height = 6.4
+	s_mesh.material = s_mat
+	smoke.mesh = s_mesh
+	root.add_child(smoke)
+
+	# إضاءة نارية متوهجة فوق الفوهة (بدون ظلال لحماية الأداء)
+	var light := OmniLight3D.new()
+	light.position = Vector3(0.0, 45.5, 0.0)
+	light.light_color = Color(1.0, 0.42, 0.10)
+	light.light_energy = 2.6
+	light.omni_range = 85.0
+	light.shadow_enabled = false
+	root.add_child(light)
+	_lava_lights.append(light)
+
+	var title := str(item.get("name_ar", "بركان نشط"))
 	var ele := str(item.get("ele", ""))
 	if not ele.is_empty():
 		title += " (%s م)" % ele
-	var lbl := _make_label(title, Color(1.0, 0.58, 0.35))
-	lbl.position = Vector3(0.0, 52.0, 0.0)
+	var lbl := _make_label(title, Color(1.0, 0.48, 0.22))
+	lbl.position = Vector3(0.0, 56.0, 0.0)
 	root.add_child(lbl)
 	return root
 

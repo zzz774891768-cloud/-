@@ -18,6 +18,7 @@ func _ready() -> void:
 	_check_settlements_and_roads_catalog()
 	_check_pois_and_interiors()
 	_check_yemeni_characters_and_traffic()
+	_check_buildings_and_bridge()
 	if _failed.is_empty():
 		print("CHECK OK: %d scripts | 22 governorates | 335 districts" % _count)
 		get_tree().quit(0)
@@ -221,3 +222,14 @@ func _check_yemeni_characters_and_traffic() -> void:
 			_failed.append("ملف شخصية يمنية مفقود: " + glb)
 	if load("res://scripts/world/streaming/yemen_traffic_layer.gd") == null:
 		_failed.append("YemenTrafficLayer: تعذر تحميل طبقة حركة المرور")
+
+
+func _check_buildings_and_bridge() -> void:
+	if not FileAccess.file_exists("res://data/geo/buildings/index.json"):
+		_failed.append("ملف فهرس البيوت السكنية مفقود: res://data/geo/buildings/index.json")
+	for sp in [
+		"res://scripts/world/streaming/yemen_buildings_layer.gd",
+		"res://scripts/world/streaming/yemen_game_world_bridge.gd",
+	]:
+		if load(sp) == null:
+			_failed.append("تعذر تحميل سكربت عالم اليمن الرئيسي: " + sp)
