@@ -92,7 +92,7 @@ static func _touch_lru(gov_id: String) -> void:
 static func _evict_if_needed() -> void:
 	var cap := 3 if PerfOptimizer.is_low_end() else 6
 	while _gov_order.size() > cap:
-		var oldest := _gov_order.pop_front()
+		var oldest: String = str(_gov_order.pop_front())
 		_gov_cache.erase(oldest)
 
 static func get_nearest_governorate_ids(world_xy: Vector2, max_count: int = 2) -> Array[String]:

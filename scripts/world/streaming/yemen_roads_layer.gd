@@ -172,7 +172,7 @@ func _get_roads_in_governorate(gov_id: String) -> Array[Dictionary]:
 	_touch_lru(gov_id)
 	var cap := 2 if PerfOptimizer.is_low_end() else 4
 	while _road_order.size() > cap:
-		var oldest := _road_order.pop_front()
+		var oldest: String = str(_road_order.pop_front())
 		_road_cache.erase(oldest)
 	return out
 
