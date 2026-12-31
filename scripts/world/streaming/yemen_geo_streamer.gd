@@ -407,7 +407,7 @@ func _read_tile_json(tile: Vector2i) -> Dictionary:
 		var file := FileAccess.open(path, FileAccess.READ)
 		if file != null:
 			var parsed: Variant = JSON.parse_string(file.get_as_text())
-			if parsed is Dictionary and int(parsed.get("schema_version", 0)) in (1, 2):
+			if parsed is Dictionary and int(parsed.get("schema_version", 0)) in [1, 2]:
 				result = parsed
 			else:
 				push_warning("قطاع OSM غير صالح: " + path)
