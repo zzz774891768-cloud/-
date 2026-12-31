@@ -389,7 +389,7 @@ func _load_one_queued_tile() -> void:
 	var roads: Array = data.get("roads", [])
 	var buildings: Array = data.get("buildings", [])
 	var land_areas: Array = data.get("land_areas", [])
-	var feature_count := roads.size() + data.get("waterways", []).size() + buildings.size() + land_areas.size()
+	var feature_count: int = roads.size() + (data.get("waterways", []) as Array).size() + buildings.size() + land_areas.size()
 	_feature_counts[tile] = feature_count
 	_loaded_features += feature_count
 	tile_status_changed.emit("قطاعات محمّلة: %d  |  عناصر طرق ومبانٍ نشطة: %d" % [_loaded.size(), _loaded_features])
