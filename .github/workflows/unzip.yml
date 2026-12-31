@@ -1,9 +1,6 @@
 name: Build Iron Squad APK
 
 on:
-  push:
-    paths:
-      - '*.zip'
   workflow_dispatch:
 
 permissions:
@@ -20,26 +17,65 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Extract latest ZIP (without touching .github/workflows)
+      - name: Extract all uploaded ZIP parts (without touching .github/workflows)
         run: |
+          set -euo pipefail
           shopt -s nullglob
           ZIPS=(*.zip)
           if [ ${#ZIPS[@]} -gt 0 ]; then
-            LATEST_ZIP=$(ls -t *.zip | head -n 1)
-            echo "Extracting: $LATEST_ZIP"
-            rm -rf assets scenes scripts
-            unzip -o "$LATEST_ZIP" -x ".github/workflows/*" -d .
+            echo "Found ${#ZIPS[@]} ZIP file(s):"
+            printf '  - %s\n' "${ZIPS[@]}"
+
+            rm -rf _unzip_tmp
+            mkdir -p _unzip_tmp
+
+            for z in $(printf '%s\n' "${ZIPS[@]}" | sort); do
+              echo "Extracting: $z"
+              unzip -oq "$z" -x ".github/workflows/*" -d _unzip_tmp
+            done
+
+            # Auto-detect single wrapper folder (e.g. Rashidi-Yemen-OpenWorld-8.0.53)
+            SRC_DIR="_unzip_tmp"
+            mapfile -t TOP_ITEMS < <(find _unzip_tmp -mindepth 1 -maxdepth 1)
+            if [ ${#TOP_ITEMS[@]} -eq 1 ] && [ -d "${TOP_ITEMS[0]}" ]; then
+              SRC_DIR="${TOP_ITEMS[0]}"
+              echo "Detected wrapper folder: $SRC_DIR"
+            fi
+
+            # Only clean old folders if the extracted batch includes scripts/ and assets/
+            if [ -d "$SRC_DIR/scripts" ] && [ -d "$SRC_DIR/assets" ] && [ -d "$SRC_DIR/scenes" ]; then
+              rm -rf assets scenes scripts
+            fi
+
+            rsync -a --exclude='.github/workflows' "$SRC_DIR/" ./
+            rm -rf _unzip_tmp
             rm -f *.zip
+
+            echo "Checking key files after extraction..."
+            test -f project.godot
+            test -f scripts/core/game_state.gd
+            test -f assets/models/people/yemeni_man_young.glb
+
             git config user.name "github-actions"
             git config user.email "actions@github.com"
             git add -A
-            git commit -m "Extract $LATEST_ZIP" || true
+            git commit -m "Extract merged ZIP parts" || true
             git push || true
           else
-            echo "No ZIP file found to extract; building existing project files."
+            echo "No ZIP files found; building existing project files."
           fi
 
-      - name: Fix export_presets.cfg for non-Gradle Godot 4.3 export
+      - name: Reassemble bundled Yemen OSM PBF if split parts exist
+        run: |
+          set -euo pipefail
+          if [ ! -s tools/source_data/yemen-261229.osm.pbf ] && [ -f tools/source_data/yemen-261229.osm.pbf.part001 ] && [ -f REASSEMBLE_YEMEN_MAP.sh ]; then
+            echo "Reassembling bundled Yemen OSM PBF parts..."
+            sh REASSEMBLE_YEMEN_MAP.sh
+          else
+            echo "No split PBF reassembly needed."
+          fi
+
+      - name: Fix export_presets.cfg (non-Gradle + include data/geo)
         run: |
           python3 - << 'EOF'
           import os, re
@@ -49,17 +85,31 @@ jobs:
               raise SystemExit(0)
           with open(path, "r", encoding="utf-8") as f:
               text = f.read()
-          if re.search(r'^gradle_build/use_gradle_build\s*=\s*false\b', text, re.M):
-              text_new = re.sub(r'^(gradle_build/min_sdk)\s*=\s*.*$', r'\1=""', text, flags=re.M)
-              text_new = re.sub(r'^(gradle_build/target_sdk)\s*=\s*.*$', r'\1=""', text_new, flags=re.M)
-              if text_new != text:
-                  with open(path, "w", encoding="utf-8") as f:
-                      f.write(text_new)
-                  print("Patched gradle_build/min_sdk and target_sdk to empty strings for non-Gradle build.")
-              else:
-                  print("export_presets.cfg already compatible.")
+          text_new = text
+
+          # 1. Ensure data/geo/* is included in the exported APK alongside data/world/*
+          m = re.search(r'^include_filter\s*=\s*"([^"]*)"', text_new, re.M)
+          if m:
+              filters = [x.strip() for x in m.group(1).split(",") if x.strip()]
+              for needed in ("data/world/*", "data/geo/*"):
+                  if needed not in filters:
+                      filters.append(needed)
+              new_line = f'include_filter="{",".join(filters)}"'
+              text_new = text_new[:m.start()] + new_line + text_new[m.end():]
           else:
-              print("Gradle build is enabled or not set to false; leaving min_sdk/target_sdk untouched.")
+              text_new = re.sub(r'^(export_filter\s*=\s*.*)$', r'\1\ninclude_filter="data/world/*,data/geo/*"', text_new, count=1, flags=re.M)
+
+          # 2. Clear min_sdk/target_sdk for non-Gradle Godot 4.3 export
+          if re.search(r'^gradle_build/use_gradle_build\s*=\s*false\b', text_new, re.M):
+              text_new = re.sub(r'^(gradle_build/min_sdk)\s*=\s*.*$', r'\1=""', text_new, flags=re.M)
+              text_new = re.sub(r'^(gradle_build/target_sdk)\s*=\s*.*$', r'\1=""', text_new, flags=re.M)
+
+          if text_new != text:
+              with open(path, "w", encoding="utf-8") as f:
+                  f.write(text_new)
+              print("Patched export_presets.cfg successfully.")
+          else:
+              print("export_presets.cfg already compatible.")
           EOF
 
       - name: Setup Java 17
@@ -108,15 +158,17 @@ jobs:
               -validity 10000 \
               -dname "CN=Android Debug,O=Alrashidi,C=YE"
           fi
-          cat <<EOF > ~/.config/godot/editor_settings-4.tres
+          cat <<EOF > ~/.config/godot/editor_settings-4.3.tres
           [gd_resource type="EditorSettings" format=3]
 
           [resource]
           export/android/android_sdk_path = "${ANDROID_HOME}"
+          export/android/java_sdk_path = "${JAVA_HOME}"
           export/android/debug_keystore = "${HOME}/.android/debug.keystore"
           export/android/debug_keystore_user = "androiddebugkey"
           export/android/debug_keystore_pass = "android"
           EOF
+          cp ~/.config/godot/editor_settings-4.3.tres ~/.config/godot/editor_settings-4.tres
 
       - name: Import project resources headless
         run: |
