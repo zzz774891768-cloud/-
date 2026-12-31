@@ -1,0 +1,1 @@
+28e49c1d37ba3a0d029cab1af04b3af0788e840445629dc90d5f878813f6af62  tools/source_data/yemen-261229.osm.pbf
