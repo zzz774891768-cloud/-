@@ -1,0 +1,2691 @@
+{
+  "schema_version": 1,
+  "source": "Open Admin Data - Yemen Administrative Divisions",
+  "source_url": "https://github.com/open-admin-data/yemen-administrative-divisions",
+  "license": "CC-BY-4.0",
+  "retrieved_utc": "2026-12-29",
+  "description_ar": "مراكز المديريات الإدارية فقط؛ ليست حدود المديريات ولا مخطط شوارع أو مواقع كل القرى.",
+  "count": 335,
+  "districts": [
+    {
+      "id": "YE1704",
+      "name_ar": "عبس",
+      "lat": 16.018,
+      "lon": 43.105,
+      "governorate_id": "YE17",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE3006",
+      "name_ar": "الضالع",
+      "lat": 13.714,
+      "lon": 44.763,
+      "governorate_id": "YE30",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1914",
+      "name_ar": "الديس",
+      "lat": 15.105,
+      "lon": 49.949,
+      "governorate_id": "YE19",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1809",
+      "name_ar": "الضحى",
+      "lat": 15.221,
+      "lon": 43.143,
+      "governorate_id": "YE18",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1922",
+      "name_ar": "الضليعه",
+      "lat": 15.013,
+      "lon": 47.923,
+      "governorate_id": "YE19",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1814",
+      "name_ar": "الدريهمي",
+      "lat": 14.6,
+      "lon": 43.118,
+      "governorate_id": "YE18",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2207",
+      "name_ar": "الظاهر",
+      "lat": 16.739,
+      "lon": 43.259,
+      "governorate_id": "YE22",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1119",
+      "name_ar": "الظهار",
+      "lat": 13.976,
+      "lon": 44.161,
+      "governorate_id": "YE11",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1714",
+      "name_ar": "افلح اليمن",
+      "lat": 15.979,
+      "lon": 43.417,
+      "governorate_id": "YE17",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1710",
+      "name_ar": "افلح الشام",
+      "lat": 16.053,
+      "lon": 43.419,
+      "governorate_id": "YE17",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1209",
+      "name_ar": "احور",
+      "lat": 13.683,
+      "lon": 46.783,
+      "governorate_id": "YE12",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2611",
+      "name_ar": "العبديه",
+      "lat": 14.717,
+      "lon": 45.398,
+      "governorate_id": "YE26",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1906",
+      "name_ar": "العبر",
+      "lat": 15.923,
+      "lon": 47.317,
+      "governorate_id": "YE19",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1416",
+      "name_ar": "العرش",
+      "lat": 14.359,
+      "lon": 44.764,
+      "governorate_id": "YE14",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2903",
+      "name_ar": "العشه",
+      "lat": 16.335,
+      "lon": 43.839,
+      "governorate_id": "YE29",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE3008",
+      "name_ar": "الازارق",
+      "lat": 13.648,
+      "lon": 44.63,
+      "governorate_id": "YE30",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1410",
+      "name_ar": "البيضاء",
+      "lat": 14.065,
+      "lon": 45.571,
+      "governorate_id": "YE14",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1409",
+      "name_ar": "مدينة البيضاء",
+      "lat": 13.983,
+      "lon": 45.573,
+      "governorate_id": "YE14",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2404",
+      "name_ar": "البريقه",
+      "lat": 12.796,
+      "lon": 44.771,
+      "governorate_id": "YE24",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2804",
+      "name_ar": "الغيظه",
+      "lat": 16.264,
+      "lon": 52.009,
+      "governorate_id": "YE28",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1608",
+      "name_ar": "الغيل",
+      "lat": 16.092,
+      "lon": 44.699,
+      "governorate_id": "YE16",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2501",
+      "name_ar": "الحد",
+      "lat": 13.95,
+      "lon": 45.254,
+      "governorate_id": "YE25",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2001",
+      "name_ar": "الحداء",
+      "lat": 14.809,
+      "lon": 44.57,
+      "governorate_id": "YE20",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1823",
+      "name_ar": "الحالي",
+      "lat": 14.788,
+      "lon": 42.993,
+      "governorate_id": "YE18",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE3005",
+      "name_ar": "الحصين",
+      "lat": 13.791,
+      "lon": 44.808,
+      "governorate_id": "YE30",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2213",
+      "name_ar": "الحشوه",
+      "lat": 16.916,
+      "lon": 44.259,
+      "governorate_id": "YE22",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1821",
+      "name_ar": "الحوك",
+      "lat": 14.751,
+      "lon": 42.969,
+      "governorate_id": "YE18",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2514",
+      "name_ar": "الحوطه",
+      "lat": 13.061,
+      "lon": 44.878,
+      "governorate_id": "YE25",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2308",
+      "name_ar": "الحيمة الداخليه",
+      "lat": 15.276,
+      "lon": 43.834,
+      "governorate_id": "YE23",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2309",
+      "name_ar": "الحيمة الخارجيه",
+      "lat": 15.03,
+      "lon": 43.887,
+      "governorate_id": "YE23",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1605",
+      "name_ar": "الحزم",
+      "lat": 16.078,
+      "lon": 45.031,
+      "governorate_id": "YE16",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2315",
+      "name_ar": "الحصن",
+      "lat": 15.021,
+      "lon": 44.503,
+      "governorate_id": "YE23",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1811",
+      "name_ar": "الحجيله",
+      "lat": 14.988,
+      "lon": 43.588,
+      "governorate_id": "YE18",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1602",
+      "name_ar": "الحميدات",
+      "lat": 16.467,
+      "lon": 44.397,
+      "governorate_id": "YE16",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE3009",
+      "name_ar": "الحشاء",
+      "lat": 13.753,
+      "lon": 44.48,
+      "governorate_id": "YE30",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE3106",
+      "name_ar": "الجعفريه",
+      "lat": 14.515,
+      "lon": 43.571,
+      "governorate_id": "YE31",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE3103",
+      "name_ar": "الجبين",
+      "lat": 14.691,
+      "lon": 43.617,
+      "governorate_id": "YE31",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1708",
+      "name_ar": "الجميمه",
+      "lat": 16.031,
+      "lon": 43.556,
+      "governorate_id": "YE17",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1825",
+      "name_ar": "الجراحي",
+      "lat": 14.103,
+      "lon": 43.378,
+      "governorate_id": "YE18",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2607",
+      "name_ar": "الجوبه",
+      "lat": 15.14,
+      "lon": 45.283,
+      "governorate_id": "YE26",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2704",
+      "name_ar": "الخبت",
+      "lat": 15.487,
+      "lon": 43.363,
+      "governorate_id": "YE27",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1609",
+      "name_ar": "الخلق",
+      "lat": 16.067,
+      "lon": 44.799,
+      "governorate_id": "YE16",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1820",
+      "name_ar": "الخوخه",
+      "lat": 13.812,
+      "lon": 43.355,
+      "governorate_id": "YE18",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1521",
+      "name_ar": "المعافر",
+      "lat": 13.376,
+      "lon": 43.993,
+      "governorate_id": "YE15",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2906",
+      "name_ar": "المدان",
+      "lat": 16.232,
+      "lon": 43.637,
+      "governorate_id": "YE29",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2513",
+      "name_ar": "المضاربة و العاره",
+      "lat": 12.869,
+      "lon": 43.97,
+      "governorate_id": "YE25",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2503",
+      "name_ar": "المفلحي",
+      "lat": 13.784,
+      "lon": 45.139,
+      "governorate_id": "YE25",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1717",
+      "name_ar": "المغربه",
+      "lat": 15.902,
+      "lon": 43.618,
+      "governorate_id": "YE17",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1715",
+      "name_ar": "المحابشه",
+      "lat": 15.924,
+      "lon": 43.467,
+      "governorate_id": "YE17",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1201",
+      "name_ar": "المحفد",
+      "lat": 14.01,
+      "lon": 46.792,
+      "governorate_id": "YE12",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2709",
+      "name_ar": "المحويت",
+      "lat": 15.411,
+      "lon": 43.561,
+      "governorate_id": "YE27",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2708",
+      "name_ar": "مدينة المحويت",
+      "lat": 15.462,
+      "lon": 43.546,
+      "governorate_id": "YE27",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1505",
+      "name_ar": "المخاء",
+      "lat": 13.522,
+      "lon": 43.37,
+      "governorate_id": "YE15",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1107",
+      "name_ar": "المخادر",
+      "lat": 14.141,
+      "lon": 44.206,
+      "governorate_id": "YE11",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2508",
+      "name_ar": "الملاح",
+      "lat": 13.379,
+      "lon": 44.941,
+      "governorate_id": "YE25",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1420",
+      "name_ar": "الملاجم",
+      "lat": 14.328,
+      "lon": 45.388,
+      "governorate_id": "YE14",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2012",
+      "name_ar": "المنار",
+      "lat": 14.653,
+      "lon": 44.158,
+      "governorate_id": "YE20",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2403",
+      "name_ar": "المنصوره",
+      "lat": 12.841,
+      "lon": 44.97,
+      "governorate_id": "YE24",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1816",
+      "name_ar": "المنصوريه",
+      "lat": 14.684,
+      "lon": 43.375,
+      "governorate_id": "YE18",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2512",
+      "name_ar": "المقاطره",
+      "lat": 13.129,
+      "lon": 44.172,
+      "governorate_id": "YE25",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1813",
+      "name_ar": "المراوعه",
+      "lat": 14.843,
+      "lon": 43.163,
+      "governorate_id": "YE18",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1118",
+      "name_ar": "المشنه",
+      "lat": 13.953,
+      "lon": 44.153,
+      "governorate_id": "YE11",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2806",
+      "name_ar": "المسيله",
+      "lat": 15.551,
+      "lon": 50.638,
+      "governorate_id": "YE28",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1607",
+      "name_ar": "المصلوب",
+      "lat": 16.094,
+      "lon": 44.555,
+      "governorate_id": "YE16",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1603",
+      "name_ar": "المطمه",
+      "lat": 16.2,
+      "lon": 44.393,
+      "governorate_id": "YE16",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1522",
+      "name_ar": "المواسط",
+      "lat": 13.304,
+      "lon": 44.092,
+      "governorate_id": "YE15",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1716",
+      "name_ar": "المفتاح",
+      "lat": 15.962,
+      "lon": 43.516,
+      "governorate_id": "YE17",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1808",
+      "name_ar": "المغلاف",
+      "lat": 15.31,
+      "lon": 43.188,
+      "governorate_id": "YE18",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1822",
+      "name_ar": "الميناء",
+      "lat": 14.945,
+      "lon": 42.918,
+      "governorate_id": "YE18",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1511",
+      "name_ar": "المسراخ",
+      "lat": 13.514,
+      "lon": 44.09,
+      "governorate_id": "YE15",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2406",
+      "name_ar": "المعلا",
+      "lat": 12.791,
+      "lon": 45.013,
+      "governorate_id": "YE24",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1517",
+      "name_ar": "المظفر",
+      "lat": 13.582,
+      "lon": 43.981,
+      "governorate_id": "YE15",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1926",
+      "name_ar": "المكلا",
+      "lat": 14.721,
+      "lon": 48.905,
+      "governorate_id": "YE19",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1927",
+      "name_ar": "مدينة المكلا",
+      "lat": 14.533,
+      "lon": 49.067,
+      "governorate_id": "YE19",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1805",
+      "name_ar": "المنيره",
+      "lat": 15.353,
+      "lon": 42.884,
+      "governorate_id": "YE18",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2509",
+      "name_ar": "المسيمير",
+      "lat": 13.431,
+      "lon": 44.644,
+      "governorate_id": "YE25",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1606",
+      "name_ar": "المتون",
+      "lat": 16.313,
+      "lon": 44.616,
+      "governorate_id": "YE16",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1111",
+      "name_ar": "العدين",
+      "lat": 13.994,
+      "lon": 44.023,
+      "governorate_id": "YE11",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1903",
+      "name_ar": "القف",
+      "lat": 17.432,
+      "lon": 49.121,
+      "governorate_id": "YE19",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1101",
+      "name_ar": "القفر",
+      "lat": 14.325,
+      "lon": 44.04,
+      "governorate_id": "YE11",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1518",
+      "name_ar": "القاهره",
+      "lat": 13.586,
+      "lon": 44.014,
+      "governorate_id": "YE15",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1806",
+      "name_ar": "القناوص",
+      "lat": 15.46,
+      "lon": 43.134,
+      "governorate_id": "YE18",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1907",
+      "name_ar": "القطن",
+      "lat": 15.912,
+      "lon": 48.333,
+      "governorate_id": "YE19",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2510",
+      "name_ar": "القبيطه",
+      "lat": 13.329,
+      "lon": 44.491,
+      "governorate_id": "YE25",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1414",
+      "name_ar": "القريشيه",
+      "lat": 14.605,
+      "lon": 44.899,
+      "governorate_id": "YE14",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1208",
+      "name_ar": "الوضيع",
+      "lat": 13.686,
+      "lon": 46.067,
+      "governorate_id": "YE12",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1515",
+      "name_ar": "الوازعيه",
+      "lat": 13.181,
+      "lon": 43.763,
+      "governorate_id": "YE15",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1306",
+      "name_ar": "الوحده",
+      "lat": 15.335,
+      "lon": 44.188,
+      "governorate_id": "YE13",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1802",
+      "name_ar": "اللحيه",
+      "lat": 15.641,
+      "lon": 42.886,
+      "governorate_id": "YE18",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1921",
+      "name_ar": "عمد",
+      "lat": 15.34,
+      "lon": 47.926,
+      "governorate_id": "YE19",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2915",
+      "name_ar": "عمران",
+      "lat": 15.693,
+      "lon": 43.758,
+      "governorate_id": "YE29",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1104",
+      "name_ar": "النادره",
+      "lat": 14.062,
+      "lon": 44.484,
+      "governorate_id": "YE11",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2010",
+      "name_ar": "عنس",
+      "lat": 14.438,
+      "lon": 44.379,
+      "governorate_id": "YE20",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1103",
+      "name_ar": "الرضمه",
+      "lat": 14.21,
+      "lon": 44.553,
+      "governorate_id": "YE11",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2115",
+      "name_ar": "الروضه",
+      "lat": 14.5,
+      "lon": 47.233,
+      "governorate_id": "YE21",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1913",
+      "name_ar": "الريدة وقصيعر",
+      "lat": 15.159,
+      "lon": 50.399,
+      "governorate_id": "YE19",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2703",
+      "name_ar": "الرجم",
+      "lat": 15.408,
+      "lon": 43.677,
+      "governorate_id": "YE27",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1418",
+      "name_ar": "الرياشيه",
+      "lat": 14.241,
+      "lon": 44.799,
+      "governorate_id": "YE14",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2302",
+      "name_ar": "ارحب",
+      "lat": 15.804,
+      "lon": 44.289,
+      "governorate_id": "YE23",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2104",
+      "name_ar": "عرماء",
+      "lat": 15.387,
+      "lon": 47.027,
+      "governorate_id": "YE21",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2112",
+      "name_ar": "الصعيد",
+      "lat": 14.28,
+      "lon": 46.858,
+      "governorate_id": "YE21",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1305",
+      "name_ar": "السبعين",
+      "lat": 15.306,
+      "lon": 44.203,
+      "governorate_id": "YE13",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1114",
+      "name_ar": "السبره",
+      "lat": 13.842,
+      "lon": 44.302,
+      "governorate_id": "YE11",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1106",
+      "name_ar": "السده",
+      "lat": 14.167,
+      "lon": 44.419,
+      "governorate_id": "YE11",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1304",
+      "name_ar": "الصافيه",
+      "lat": 15.343,
+      "lon": 44.246,
+      "governorate_id": "YE13",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2212",
+      "name_ar": "الصفراء",
+      "lat": 16.994,
+      "lon": 43.828,
+      "governorate_id": "YE22",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1115",
+      "name_ar": "السياني",
+      "lat": 13.823,
+      "lon": 44.215,
+      "governorate_id": "YE11",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE3102",
+      "name_ar": "السلفيه",
+      "lat": 14.695,
+      "lon": 43.817,
+      "governorate_id": "YE31",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1804",
+      "name_ar": "الصليف",
+      "lat": 15.273,
+      "lon": 42.712,
+      "governorate_id": "YE18",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1411",
+      "name_ar": "السواديه",
+      "lat": 14.525,
+      "lon": 45.389,
+      "governorate_id": "YE14",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2914",
+      "name_ar": "السود",
+      "lat": 15.824,
+      "lon": 43.767,
+      "governorate_id": "YE29",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1912",
+      "name_ar": "السوم",
+      "lat": 16.023,
+      "lon": 49.753,
+      "governorate_id": "YE19",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1404",
+      "name_ar": "الصومعه",
+      "lat": 14.177,
+      "lon": 45.754,
+      "governorate_id": "YE14",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1513",
+      "name_ar": "الصلو",
+      "lat": 13.347,
+      "lon": 44.202,
+      "governorate_id": "YE15",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2913",
+      "name_ar": "السوده",
+      "lat": 15.968,
+      "lon": 43.778,
+      "governorate_id": "YE29",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1815",
+      "name_ar": "السخنه",
+      "lat": 14.745,
+      "lon": 43.339,
+      "governorate_id": "YE18",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1105",
+      "name_ar": "الشعر",
+      "lat": 14.033,
+      "lon": 44.368,
+      "governorate_id": "YE11",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1725",
+      "name_ar": "الشغادره",
+      "lat": 15.607,
+      "lon": 43.507,
+      "governorate_id": "YE17",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1721",
+      "name_ar": "الشاهل",
+      "lat": 15.855,
+      "lon": 43.451,
+      "governorate_id": "YE17",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1514",
+      "name_ar": "الشمايتين",
+      "lat": 13.174,
+      "lon": 44.006,
+      "governorate_id": "YE15",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1419",
+      "name_ar": "الشريه",
+      "lat": 14.284,
+      "lon": 45.075,
+      "governorate_id": "YE14",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2402",
+      "name_ar": "الشيخ عثمان",
+      "lat": 12.885,
+      "lon": 45.015,
+      "governorate_id": "YE24",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1915",
+      "name_ar": "الشحر",
+      "lat": 14.934,
+      "lon": 49.578,
+      "governorate_id": "YE19",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE3004",
+      "name_ar": "الشعيب",
+      "lat": 13.836,
+      "lon": 44.949,
+      "governorate_id": "YE30",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1712",
+      "name_ar": "اسلم",
+      "lat": 16.058,
+      "lon": 43.286,
+      "governorate_id": "YE17",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1520",
+      "name_ar": "التعزيه",
+      "lat": 13.682,
+      "lon": 44.068,
+      "governorate_id": "YE15",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1407",
+      "name_ar": "الطفه",
+      "lat": 14.162,
+      "lon": 45.303,
+      "governorate_id": "YE14",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1307",
+      "name_ar": "التحرير",
+      "lat": 15.354,
+      "lon": 44.2,
+      "governorate_id": "YE13",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2102",
+      "name_ar": "الطلح",
+      "lat": 15.094,
+      "lon": 47.337,
+      "governorate_id": "YE21",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2405",
+      "name_ar": "التواهي",
+      "lat": 12.776,
+      "lon": 44.994,
+      "governorate_id": "YE24",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2702",
+      "name_ar": "الطويله",
+      "lat": 15.463,
+      "lon": 43.766,
+      "governorate_id": "YE27",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1826",
+      "name_ar": "التحيتا",
+      "lat": 14.087,
+      "lon": 43.193,
+      "governorate_id": "YE18",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2313",
+      "name_ar": "الطيال",
+      "lat": 15.388,
+      "lon": 44.543,
+      "governorate_id": "YE23",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2113",
+      "name_ar": "عتق",
+      "lat": 14.567,
+      "lon": 46.85,
+      "governorate_id": "YE21",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1309",
+      "name_ar": "الثوره",
+      "lat": 15.391,
+      "lon": 44.193,
+      "governorate_id": "YE13",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2106",
+      "name_ar": "عين",
+      "lat": 14.95,
+      "lon": 45.6,
+      "governorate_id": "YE21",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1405",
+      "name_ar": "الزاهر",
+      "lat": 13.999,
+      "lon": 45.438,
+      "governorate_id": "YE14",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1604",
+      "name_ar": "الزاهر",
+      "lat": 16.331,
+      "lon": 44.515,
+      "governorate_id": "YE16",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1807",
+      "name_ar": "الزيديه",
+      "lat": 15.3,
+      "lon": 43.046,
+      "governorate_id": "YE18",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1801",
+      "name_ar": "الزهره",
+      "lat": 15.723,
+      "lon": 43.069,
+      "governorate_id": "YE18",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1303",
+      "name_ar": "ازال",
+      "lat": 15.356,
+      "lon": 44.242,
+      "governorate_id": "YE13",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1113",
+      "name_ar": "بعدان",
+      "lat": 13.989,
+      "lon": 44.298,
+      "governorate_id": "YE11",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1810",
+      "name_ar": "باجل",
+      "lat": 15.041,
+      "lon": 43.183,
+      "governorate_id": "YE18",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1701",
+      "name_ar": "بكيل المير",
+      "lat": 16.509,
+      "lon": 43.345,
+      "governorate_id": "YE17",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1727",
+      "name_ar": "بني العوام",
+      "lat": 15.581,
+      "lon": 43.614,
+      "governorate_id": "YE17",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1310",
+      "name_ar": "بني الحارث",
+      "lat": 15.509,
+      "lon": 44.247,
+      "governorate_id": "YE13",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2314",
+      "name_ar": "بني ضبيان",
+      "lat": 15.05,
+      "lon": 44.818,
+      "governorate_id": "YE23",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2304",
+      "name_ar": "بني حشيش",
+      "lat": 15.453,
+      "lon": 44.351,
+      "governorate_id": "YE23",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2307",
+      "name_ar": "بني مطر",
+      "lat": 15.215,
+      "lon": 44.085,
+      "governorate_id": "YE23",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1724",
+      "name_ar": "بني قيس الطور",
+      "lat": 15.63,
+      "lon": 43.331,
+      "governorate_id": "YE17",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2707",
+      "name_ar": "بني سعد",
+      "lat": 15.235,
+      "lon": 43.489,
+      "governorate_id": "YE27",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2920",
+      "name_ar": "بني صريم",
+      "lat": 16.129,
+      "lon": 43.958,
+      "governorate_id": "YE29",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2201",
+      "name_ar": "باقم",
+      "lat": 17.392,
+      "lon": 43.498,
+      "governorate_id": "YE22",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1610",
+      "name_ar": "برط العنان",
+      "lat": 16.865,
+      "lon": 44.5,
+      "governorate_id": "YE16",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2107",
+      "name_ar": "بيحان",
+      "lat": 14.756,
+      "lon": 45.713,
+      "governorate_id": "YE21",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1817",
+      "name_ar": "بيت الفقيه",
+      "lat": 14.461,
+      "lon": 43.311,
+      "governorate_id": "YE18",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2605",
+      "name_ar": "بدبده",
+      "lat": 15.405,
+      "lon": 44.747,
+      "governorate_id": "YE26",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2306",
+      "name_ar": "بلاد الروس",
+      "lat": 15.036,
+      "lon": 44.259,
+      "governorate_id": "YE23",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE3101",
+      "name_ar": "بلاد الطعام",
+      "lat": 14.837,
+      "lon": 43.615,
+      "governorate_id": "YE31",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1925",
+      "name_ar": "بروم ميفع",
+      "lat": 14.347,
+      "lon": 48.764,
+      "governorate_id": "YE19",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1812",
+      "name_ar": "برع",
+      "lat": 14.907,
+      "lon": 43.473,
+      "governorate_id": "YE18",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2101",
+      "name_ar": "دهر",
+      "lat": 15.51,
+      "lon": 47.588,
+      "governorate_id": "YE21",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE3002",
+      "name_ar": "دمت",
+      "lat": 14.105,
+      "lon": 44.699,
+      "governorate_id": "YE30",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2401",
+      "name_ar": "دار سعد",
+      "lat": 12.915,
+      "lon": 44.969,
+      "governorate_id": "YE24",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1918",
+      "name_ar": "دوعن",
+      "lat": 15.037,
+      "lon": 48.374,
+      "governorate_id": "YE19",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2011",
+      "name_ar": "ضوران انس",
+      "lat": 14.829,
+      "lon": 44.081,
+      "governorate_id": "YE20",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2008",
+      "name_ar": "مدينة ذمار",
+      "lat": 14.608,
+      "lon": 44.399,
+      "governorate_id": "YE20",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1116",
+      "name_ar": "ذي السفال",
+      "lat": 13.832,
+      "lon": 44.071,
+      "governorate_id": "YE11",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1406",
+      "name_ar": "ذي ناعم",
+      "lat": 14.109,
+      "lon": 45.461,
+      "governorate_id": "YE14",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2909",
+      "name_ar": "ذيبين",
+      "lat": 16.011,
+      "lon": 44.143,
+      "governorate_id": "YE29",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1506",
+      "name_ar": "باب المندب",
+      "lat": 12.977,
+      "lon": 43.56,
+      "governorate_id": "YE15",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2908",
+      "name_ar": "ظليمة حبور",
+      "lat": 16.038,
+      "lon": 43.709,
+      "governorate_id": "YE29",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1512",
+      "name_ar": "خدير",
+      "lat": 13.441,
+      "lon": 44.224,
+      "governorate_id": "YE15",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2918",
+      "name_ar": "عيال سريح",
+      "lat": 15.649,
+      "lon": 44.013,
+      "governorate_id": "YE29",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1110",
+      "name_ar": "فرع العدين",
+      "lat": 13.958,
+      "lon": 43.79,
+      "governorate_id": "YE11",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2204",
+      "name_ar": "غمر",
+      "lat": 16.976,
+      "lon": 43.344,
+      "governorate_id": "YE22",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1917",
+      "name_ar": "غيل باوزير",
+      "lat": 14.882,
+      "lon": 49.076,
+      "governorate_id": "YE19",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1916",
+      "name_ar": "غيل بن يمين",
+      "lat": 15.383,
+      "lon": 49.481,
+      "governorate_id": "YE19",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2114",
+      "name_ar": "حبان",
+      "lat": 14.306,
+      "lon": 47.123,
+      "governorate_id": "YE21",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2505",
+      "name_ar": "حبيل جبر",
+      "lat": 13.601,
+      "lon": 45.062,
+      "governorate_id": "YE25",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE3201",
+      "name_ar": "حديبو",
+      "lat": 12.498,
+      "lon": 54.086,
+      "governorate_id": "YE32",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1924",
+      "name_ar": "حجر",
+      "lat": 14.514,
+      "lon": 48.329,
+      "governorate_id": "YE19",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1905",
+      "name_ar": "حجر الصيعر",
+      "lat": 16.297,
+      "lon": 48.055,
+      "governorate_id": "YE19",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1729",
+      "name_ar": "حجه",
+      "lat": 15.675,
+      "lon": 43.472,
+      "governorate_id": "YE17",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1728",
+      "name_ar": "مدينة حجه",
+      "lat": 15.684,
+      "lon": 43.593,
+      "governorate_id": "YE17",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2506",
+      "name_ar": "حالمين",
+      "lat": 13.696,
+      "lon": 44.909,
+      "governorate_id": "YE25",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2301",
+      "name_ar": "همدان",
+      "lat": 15.48,
+      "lon": 44.053,
+      "governorate_id": "YE23",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1702",
+      "name_ar": "حرض",
+      "lat": 16.477,
+      "lon": 43.105,
+      "governorate_id": "YE17",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2901",
+      "name_ar": "حرف سفيان",
+      "lat": 16.372,
+      "lon": 44.1,
+      "governorate_id": "YE29",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2609",
+      "name_ar": "حريب",
+      "lat": 14.919,
+      "lon": 45.379,
+      "governorate_id": "YE26",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2604",
+      "name_ar": "حريب القرامش",
+      "lat": 15.467,
+      "lon": 44.622,
+      "governorate_id": "YE26",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1928",
+      "name_ar": "حريضه",
+      "lat": 15.546,
+      "lon": 48.156,
+      "governorate_id": "YE19",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2809",
+      "name_ar": "حصوين",
+      "lat": 15.726,
+      "lon": 51.925,
+      "governorate_id": "YE28",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2802",
+      "name_ar": "حات",
+      "lat": 17.42,
+      "lon": 51.74,
+      "governorate_id": "YE28",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2111",
+      "name_ar": "حطيب",
+      "lat": 14.179,
+      "lon": 46.554,
+      "governorate_id": "YE21",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2803",
+      "name_ar": "حوف",
+      "lat": 16.701,
+      "lon": 52.815,
+      "governorate_id": "YE28",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2208",
+      "name_ar": "حيدان",
+      "lat": 16.723,
+      "lon": 43.409,
+      "governorate_id": "YE22",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1516",
+      "name_ar": "حيفان",
+      "lat": 13.291,
+      "lon": 44.276,
+      "governorate_id": "YE15",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1705",
+      "name_ar": "حيران",
+      "lat": 16.255,
+      "lon": 43.061,
+      "governorate_id": "YE17",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1819",
+      "name_ar": "حيس",
+      "lat": 13.93,
+      "lon": 43.504,
+      "governorate_id": "YE18",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1109",
+      "name_ar": "حزم العدين",
+      "lat": 14.112,
+      "lon": 43.833,
+      "governorate_id": "YE11",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1108",
+      "name_ar": "حبيش",
+      "lat": 14.118,
+      "lon": 44.104,
+      "governorate_id": "YE11",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2706",
+      "name_ar": "حفاش",
+      "lat": 15.375,
+      "lon": 43.433,
+      "governorate_id": "YE27",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2902",
+      "name_ar": "حوث",
+      "lat": 16.276,
+      "lon": 43.983,
+      "governorate_id": "YE29",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1120",
+      "name_ar": "اب",
+      "lat": 13.992,
+      "lon": 44.093,
+      "governorate_id": "YE11",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2003",
+      "name_ar": "جبل الشرق",
+      "lat": 14.738,
+      "lon": 43.92,
+      "governorate_id": "YE20",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2912",
+      "name_ar": "جبل عيال يزيد",
+      "lat": 15.77,
+      "lon": 43.935,
+      "governorate_id": "YE29",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1508",
+      "name_ar": "جبل حبشي",
+      "lat": 13.465,
+      "lon": 43.895,
+      "governorate_id": "YE15",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2614",
+      "name_ar": "جبل مراد",
+      "lat": 15.045,
+      "lon": 45.192,
+      "governorate_id": "YE26",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1818",
+      "name_ar": "جبل راس",
+      "lat": 14.03,
+      "lon": 43.637,
+      "governorate_id": "YE18",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE3007",
+      "name_ar": "جحاف",
+      "lat": 13.73,
+      "lon": 44.664,
+      "governorate_id": "YE30",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2002",
+      "name_ar": "جهران",
+      "lat": 14.733,
+      "lon": 44.304,
+      "governorate_id": "YE20",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2103",
+      "name_ar": "جردان",
+      "lat": 15.183,
+      "lon": 46.591,
+      "governorate_id": "YE21",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1203",
+      "name_ar": "جيشان",
+      "lat": 14.169,
+      "lon": 46.182,
+      "governorate_id": "YE12",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1112",
+      "name_ar": "جبله",
+      "lat": 13.912,
+      "lon": 44.116,
+      "governorate_id": "YE11",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2316",
+      "name_ar": "جحانه",
+      "lat": 15.194,
+      "lon": 44.509,
+      "governorate_id": "YE23",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE3001",
+      "name_ar": "جبن",
+      "lat": 14.052,
+      "lon": 44.96,
+      "governorate_id": "YE30",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1803",
+      "name_ar": "كمران",
+      "lat": 15.36,
+      "lon": 42.591,
+      "governorate_id": "YE18",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1601",
+      "name_ar": "خب و الشعف",
+      "lat": 16.587,
+      "lon": 45.846,
+      "governorate_id": "YE16",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2919",
+      "name_ar": "خمر",
+      "lat": 15.997,
+      "lon": 43.934,
+      "governorate_id": "YE29",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1211",
+      "name_ar": "خنفر",
+      "lat": 13.334,
+      "lon": 45.394,
+      "governorate_id": "YE12",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1612",
+      "name_ar": "خراب المراشى",
+      "lat": 16.606,
+      "lon": 44.273,
+      "governorate_id": "YE16",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2910",
+      "name_ar": "خارف",
+      "lat": 15.854,
+      "lon": 44.097,
+      "governorate_id": "YE29",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2312",
+      "name_ar": "خولان",
+      "lat": 15.273,
+      "lon": 44.686,
+      "governorate_id": "YE23",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1711",
+      "name_ar": "خيران المحرق",
+      "lat": 16.074,
+      "lon": 43.38,
+      "governorate_id": "YE17",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2408",
+      "name_ar": "خور مكسر",
+      "lat": 12.867,
+      "lon": 45.048,
+      "governorate_id": "YE24",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2214",
+      "name_ar": "كتاف والبقع",
+      "lat": 17.088,
+      "lon": 44.214,
+      "governorate_id": "YE22",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2407",
+      "name_ar": "صيره",
+      "lat": 12.772,
+      "lon": 45.027,
+      "governorate_id": "YE24",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1722",
+      "name_ar": "كعيدنه",
+      "lat": 15.819,
+      "lon": 43.326,
+      "governorate_id": "YE17",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1718",
+      "name_ar": "كحلان عفار",
+      "lat": 15.758,
+      "lon": 43.685,
+      "governorate_id": "YE17",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1709",
+      "name_ar": "كحلان الشرف",
+      "lat": 16.026,
+      "lon": 43.468,
+      "governorate_id": "YE17",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1707",
+      "name_ar": "كشر",
+      "lat": 16.172,
+      "lon": 43.471,
+      "governorate_id": "YE17",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE3105",
+      "name_ar": "كسمه",
+      "lat": 14.546,
+      "lon": 43.666,
+      "governorate_id": "YE31",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1204",
+      "name_ar": "لودر",
+      "lat": 13.812,
+      "lon": 45.746,
+      "governorate_id": "YE12",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1308",
+      "name_ar": "معين",
+      "lat": 15.379,
+      "lon": 44.162,
+      "governorate_id": "YE13",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2613",
+      "name_ar": "مارب",
+      "lat": 15.637,
+      "lon": 45.771,
+      "governorate_id": "YE26",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2612",
+      "name_ar": "مدينة مارب",
+      "lat": 15.424,
+      "lon": 45.298,
+      "governorate_id": "YE26",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1720",
+      "name_ar": "مبين",
+      "lat": 15.755,
+      "lon": 43.551,
+      "governorate_id": "YE17",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2603",
+      "name_ar": "مدغل الجدعان",
+      "lat": 15.629,
+      "lon": 45.044,
+      "governorate_id": "YE26",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2004",
+      "name_ar": "مغرب عنس",
+      "lat": 14.466,
+      "lon": 44.124,
+      "governorate_id": "YE20",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2610",
+      "name_ar": "ماهليه",
+      "lat": 14.667,
+      "lon": 45.177,
+      "governorate_id": "YE26",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2210",
+      "name_ar": "مجز",
+      "lat": 17.146,
+      "lon": 43.516,
+      "governorate_id": "YE22",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2601",
+      "name_ar": "مجزر",
+      "lat": 15.792,
+      "lon": 44.826,
+      "governorate_id": "YE26",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2805",
+      "name_ar": "منعر",
+      "lat": 16.452,
+      "lon": 51.057,
+      "governorate_id": "YE28",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2310",
+      "name_ar": "مناخه",
+      "lat": 15.071,
+      "lon": 43.731,
+      "governorate_id": "YE23",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1504",
+      "name_ar": "مقبنه",
+      "lat": 13.622,
+      "lon": 43.686,
+      "governorate_id": "YE15",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2108",
+      "name_ar": "مرخة العليا",
+      "lat": 14.503,
+      "lon": 45.92,
+      "governorate_id": "YE21",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2109",
+      "name_ar": "مرخة السفلى",
+      "lat": 14.699,
+      "lon": 46.162,
+      "governorate_id": "YE21",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1509",
+      "name_ar": "مشرعة وحدنان",
+      "lat": 13.541,
+      "lon": 43.997,
+      "governorate_id": "YE15",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2916",
+      "name_ar": "مسور",
+      "lat": 15.597,
+      "lon": 43.695,
+      "governorate_id": "YE29",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1403",
+      "name_ar": "مسوره",
+      "lat": 14.409,
+      "lon": 45.678,
+      "governorate_id": "YE14",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1501",
+      "name_ar": "ماويه",
+      "lat": 13.613,
+      "lon": 44.348,
+      "governorate_id": "YE15",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1507",
+      "name_ar": "موزع",
+      "lat": 13.368,
+      "lon": 43.67,
+      "governorate_id": "YE15",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2116",
+      "name_ar": "ميفعه",
+      "lat": 14.412,
+      "lon": 47.715,
+      "governorate_id": "YE21",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2009",
+      "name_ar": "ميفعة عنس",
+      "lat": 14.515,
+      "lon": 44.61,
+      "governorate_id": "YE20",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE3104",
+      "name_ar": "مزهر",
+      "lat": 14.568,
+      "lon": 43.746,
+      "governorate_id": "YE31",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2705",
+      "name_ar": "ملحان",
+      "lat": 15.323,
+      "lon": 43.324,
+      "governorate_id": "YE27",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1703",
+      "name_ar": "ميدي",
+      "lat": 16.178,
+      "lon": 42.895,
+      "governorate_id": "YE17",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2203",
+      "name_ar": "منبه",
+      "lat": 17.169,
+      "lon": 43.242,
+      "governorate_id": "YE22",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1117",
+      "name_ar": "مذيخره",
+      "lat": 13.859,
+      "lon": 43.974,
+      "governorate_id": "YE11",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1202",
+      "name_ar": "موديه",
+      "lat": 13.949,
+      "lon": 46.202,
+      "governorate_id": "YE12",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1408",
+      "name_ar": "مكيراس",
+      "lat": 14.026,
+      "lon": 45.868,
+      "governorate_id": "YE14",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1706",
+      "name_ar": "مستباء",
+      "lat": 16.274,
+      "lon": 43.253,
+      "governorate_id": "YE17",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1726",
+      "name_ar": "نجره",
+      "lat": 15.647,
+      "lon": 43.547,
+      "governorate_id": "YE17",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1402",
+      "name_ar": "ناطع",
+      "lat": 14.537,
+      "lon": 45.588,
+      "governorate_id": "YE14",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2303",
+      "name_ar": "نهم",
+      "lat": 15.739,
+      "lon": 44.548,
+      "governorate_id": "YE23",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2110",
+      "name_ar": "نصاب",
+      "lat": 14.533,
+      "lon": 46.442,
+      "governorate_id": "YE21",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1401",
+      "name_ar": "نعمان",
+      "lat": 14.622,
+      "lon": 45.541,
+      "governorate_id": "YE14",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1301",
+      "name_ar": "صنعاء القديمه",
+      "lat": 15.355,
+      "lon": 44.215,
+      "governorate_id": "YE13",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2105",
+      "name_ar": "عسيلان",
+      "lat": 15.119,
+      "lon": 45.994,
+      "governorate_id": "YE21",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2005",
+      "name_ar": "عتمه",
+      "lat": 14.475,
+      "lon": 43.945,
+      "governorate_id": "YE20",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE3003",
+      "name_ar": "قعطبه",
+      "lat": 13.929,
+      "lon": 44.636,
+      "governorate_id": "YE30",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1713",
+      "name_ar": "قفل شمر",
+      "lat": 15.907,
+      "lon": 43.359,
+      "governorate_id": "YE17",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2904",
+      "name_ar": "قفلة عذر",
+      "lat": 16.289,
+      "lon": 43.715,
+      "governorate_id": "YE29",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE3202",
+      "name_ar": "قلنسية وعبد الكوري",
+      "lat": 12.534,
+      "lon": 53.546,
+      "governorate_id": "YE32",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1731",
+      "name_ar": "قاره",
+      "lat": 16.353,
+      "lon": 43.476,
+      "governorate_id": "YE17",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2202",
+      "name_ar": "قطابر",
+      "lat": 17.33,
+      "lon": 43.354,
+      "governorate_id": "YE22",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2808",
+      "name_ar": "قشن",
+      "lat": 15.673,
+      "lon": 51.525,
+      "governorate_id": "YE28",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1413",
+      "name_ar": "رداع",
+      "lat": 14.33,
+      "lon": 44.905,
+      "governorate_id": "YE14",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2507",
+      "name_ar": "ردفان",
+      "lat": 13.489,
+      "lon": 45.005,
+      "governorate_id": "YE25",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1412",
+      "name_ar": "ردمان",
+      "lat": 14.473,
+      "lon": 45.26,
+      "governorate_id": "YE14",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2117",
+      "name_ar": "رضوم",
+      "lat": 13.978,
+      "lon": 47.527,
+      "governorate_id": "YE21",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2602",
+      "name_ar": "رغوان",
+      "lat": 15.774,
+      "lon": 45.067,
+      "governorate_id": "YE26",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2608",
+      "name_ar": "رحبه",
+      "lat": 14.957,
+      "lon": 45.102,
+      "governorate_id": "YE26",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1611",
+      "name_ar": "رجوزه",
+      "lat": 16.62,
+      "lon": 44.513,
+      "governorate_id": "YE16",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1920",
+      "name_ar": "رخيه",
+      "lat": 15.475,
+      "lon": 47.805,
+      "governorate_id": "YE19",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1206",
+      "name_ar": "رصد",
+      "lat": 13.725,
+      "lon": 45.319,
+      "governorate_id": "YE12",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2911",
+      "name_ar": "ريده",
+      "lat": 15.77,
+      "lon": 44.032,
+      "governorate_id": "YE29",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2205",
+      "name_ar": "رازح",
+      "lat": 16.925,
+      "lon": 43.261,
+      "governorate_id": "YE22",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1901",
+      "name_ar": "رماه",
+      "lat": 17.826,
+      "lon": 50.878,
+      "governorate_id": "YE19",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2215",
+      "name_ar": "صعده",
+      "lat": 16.929,
+      "lon": 43.757,
+      "governorate_id": "YE22",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2311",
+      "name_ar": "صعفان",
+      "lat": 15.072,
+      "lon": 43.592,
+      "governorate_id": "YE23",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1417",
+      "name_ar": "صباح",
+      "lat": 14.271,
+      "lon": 44.677,
+      "governorate_id": "YE14",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1510",
+      "name_ar": "صبر الموادم",
+      "lat": 13.53,
+      "lon": 44.046,
+      "governorate_id": "YE15",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1909",
+      "name_ar": "ساه",
+      "lat": 15.508,
+      "lon": 48.911,
+      "governorate_id": "YE19",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2211",
+      "name_ar": "سحار",
+      "lat": 16.931,
+      "lon": 43.624,
+      "governorate_id": "YE22",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1519",
+      "name_ar": "صاله",
+      "lat": 13.581,
+      "lon": 44.035,
+      "governorate_id": "YE15",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1523",
+      "name_ar": "سامع",
+      "lat": 13.381,
+      "lon": 44.123,
+      "governorate_id": "YE15",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1319",
+      "name_ar": "ضواحي الامانة همدان",
+      "lat": 15.413,
+      "lon": 44.137,
+      "governorate_id": "YE13",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1324",
+      "name_ar": "ضواحي الامانة سنحان وبني بهلول",
+      "lat": 15.268,
+      "lon": 44.247,
+      "governorate_id": "YE13",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2305",
+      "name_ar": "سنحان وبني بهلول",
+      "lat": 15.226,
+      "lon": 44.328,
+      "governorate_id": "YE23",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2209",
+      "name_ar": "ساقين",
+      "lat": 16.797,
+      "lon": 43.507,
+      "governorate_id": "YE22",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1207",
+      "name_ar": "سرار",
+      "lat": 13.58,
+      "lon": 45.389,
+      "governorate_id": "YE12",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2807",
+      "name_ar": "سيحوت",
+      "lat": 15.524,
+      "lon": 51.232,
+      "governorate_id": "YE28",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1910",
+      "name_ar": "سيئون",
+      "lat": 16.015,
+      "lon": 48.84,
+      "governorate_id": "YE19",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2206",
+      "name_ar": "شداء",
+      "lat": 16.885,
+      "lon": 43.191,
+      "governorate_id": "YE22",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2905",
+      "name_ar": "شهاره",
+      "lat": 16.185,
+      "lon": 43.712,
+      "governorate_id": "YE29",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2801",
+      "name_ar": "شحن",
+      "lat": 17.916,
+      "lon": 52.336,
+      "governorate_id": "YE28",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1503",
+      "name_ar": "شرعب الرونه",
+      "lat": 13.731,
+      "lon": 43.827,
+      "governorate_id": "YE15",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1502",
+      "name_ar": "شرعب السلام",
+      "lat": 13.783,
+      "lon": 43.892,
+      "governorate_id": "YE15",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1719",
+      "name_ar": "شرس",
+      "lat": 15.731,
+      "lon": 43.64,
+      "governorate_id": "YE17",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1908",
+      "name_ar": "شبام",
+      "lat": 15.881,
+      "lon": 48.66,
+      "governorate_id": "YE19",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2701",
+      "name_ar": "شبام كوكبان",
+      "lat": 15.475,
+      "lon": 43.85,
+      "governorate_id": "YE27",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1302",
+      "name_ar": "شعوب",
+      "lat": 15.386,
+      "lon": 44.228,
+      "governorate_id": "YE13",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1205",
+      "name_ar": "سباح",
+      "lat": 13.814,
+      "lon": 45.423,
+      "governorate_id": "YE12",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2606",
+      "name_ar": "صرواح",
+      "lat": 15.441,
+      "lon": 45.019,
+      "governorate_id": "YE26",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2907",
+      "name_ar": "صوير",
+      "lat": 16.062,
+      "lon": 43.63,
+      "governorate_id": "YE29",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1911",
+      "name_ar": "تريم",
+      "lat": 16.079,
+      "lon": 49.05,
+      "governorate_id": "YE19",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1902",
+      "name_ar": "ثمود",
+      "lat": 17.641,
+      "lon": 50.012,
+      "governorate_id": "YE19",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2917",
+      "name_ar": "ثلاء",
+      "lat": 15.59,
+      "lon": 43.832,
+      "governorate_id": "YE29",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2515",
+      "name_ar": "تبن",
+      "lat": 13.085,
+      "lon": 44.909,
+      "governorate_id": "YE25",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2511",
+      "name_ar": "طور الباحه",
+      "lat": 13.001,
+      "lon": 44.48,
+      "governorate_id": "YE25",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1919",
+      "name_ar": "وادي العين",
+      "lat": 15.44,
+      "lon": 48.521,
+      "governorate_id": "YE19",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1723",
+      "name_ar": "وضره",
+      "lat": 15.714,
+      "lon": 43.468,
+      "governorate_id": "YE17",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1415",
+      "name_ar": "ولدربيع",
+      "lat": 14.64,
+      "lon": 45.024,
+      "governorate_id": "YE14",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1730",
+      "name_ar": "وشحه",
+      "lat": 16.336,
+      "lon": 43.386,
+      "governorate_id": "YE17",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2006",
+      "name_ar": "وصاب العالي",
+      "lat": 14.333,
+      "lon": 43.823,
+      "governorate_id": "YE20",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2007",
+      "name_ar": "وصاب السافل",
+      "lat": 14.25,
+      "lon": 43.627,
+      "governorate_id": "YE20",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1923",
+      "name_ar": "يبعث",
+      "lat": 14.777,
+      "lon": 47.741,
+      "governorate_id": "YE19",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2502",
+      "name_ar": "يافع",
+      "lat": 13.861,
+      "lon": 45.231,
+      "governorate_id": "YE25",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE2504",
+      "name_ar": "يهر",
+      "lat": 13.722,
+      "lon": 45.152,
+      "governorate_id": "YE25",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1102",
+      "name_ar": "يريم",
+      "lat": 14.289,
+      "lon": 44.373,
+      "governorate_id": "YE11",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1824",
+      "name_ar": "زبيد",
+      "lat": 14.273,
+      "lon": 43.299,
+      "governorate_id": "YE18",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1904",
+      "name_ar": "زمخ ومنوخ",
+      "lat": 17.171,
+      "lon": 48.029,
+      "governorate_id": "YE19",
+      "coordinate_type": "district_center"
+    },
+    {
+      "id": "YE1210",
+      "name_ar": "زنجبار",
+      "lat": 13.143,
+      "lon": 45.411,
+      "governorate_id": "YE12",
+      "coordinate_type": "district_center"
+    }
+  ]
+}

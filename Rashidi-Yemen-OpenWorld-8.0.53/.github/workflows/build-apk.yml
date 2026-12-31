@@ -1,0 +1,194 @@
+name: Build Yemen Open World APK (Godot 4.3)
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+    inputs:
+      map_scope:
+        description: "نطاق العالم الجغرافي (full_yemen = اليمن كامل مع سقطرى)"
+        required: false
+        default: "full_yemen"
+        type: choice
+        options:
+          - full_yemen
+
+permissions:
+  contents: write
+
+env:
+  GODOT_VERSION: "4.3"
+  EXPORT_NAME: "Rashidi-Yemen-OpenWorld-8.0.53-debug.apk"
+  MAP_SCOPE: full_yemen
+  MAP_BBOX: "41.50,11.50,55.00,19.50"
+  DEM_SAMPLES: "112"
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools platforms;android-34 build-tools;34.0.0"
+
+      - name: Setup Python 3.11 for full-Yemen map import
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+          cache-dependency-path: tools/world_import/requirements.txt
+
+      - name: Download and import the selected Yemen OSM and elevation data
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r tools/world_import/requirements.txt
+          mkdir -p tools/source_data
+          PBF_PARTS="tools/source_data/yemen_pbf_parts"
+          if [ ! -s tools/source_data/yemen-261229.osm.pbf ] \
+             && [ -s "$PBF_PARTS/part-01-of-03.bin" ] \
+             && [ -s "$PBF_PARTS/part-02-of-03.bin" ] \
+             && [ -s "$PBF_PARTS/part-03-of-03.bin" ]; then
+            echo "Reassembling bundled Yemen OSM PBF from three repository-safe chunks"
+            cat "$PBF_PARTS/part-01-of-03.bin" \
+                "$PBF_PARTS/part-02-of-03.bin" \
+                "$PBF_PARTS/part-03-of-03.bin" \
+                > tools/source_data/yemen-261229.osm.pbf
+            if ! echo "28e49c1d37ba3a0d029cab1af04b3af0788e840445629dc90d5f878813f6af62  tools/source_data/yemen-261229.osm.pbf" | sha256sum --check --status; then
+              echo "ERROR: reconstructed Yemen OSM PBF checksum mismatch" >&2
+              exit 1
+            fi
+            echo "Yemen OSM PBF reassembly and SHA-256 verification passed"
+          fi
+          if [ "$MAP_SCOPE" = "full_yemen" ]; then
+            python tools/world_import/verify_target_region.py --bbox "$MAP_BBOX" --require-all-districts
+          else
+            python tools/world_import/verify_target_region.py --bbox "$MAP_BBOX"
+          fi
+          if [ -s tools/source_data/yemen-261229.osm.pbf ]; then
+            echo "Using bundled user-supplied Yemen OSM PBF snapshot"
+            python tools/world_import/download_yemen_osm.py --local-file tools/source_data/yemen-261229.osm.pbf --output tools/source_data/yemen-latest.osm.pbf
+          else
+            echo "Bundled PBF is absent; downloading the latest Geofabrik Yemen extract"
+            python tools/world_import/download_yemen_osm.py --output tools/source_data/yemen-latest.osm.pbf
+          fi
+          python tools/world_import/download_yemen_admin_boundaries.py --output tools/source_data/yemen_adm2.geojson
+          python tools/world_import/import_yemen_osm.py \
+            --input tools/source_data/yemen-latest.osm.pbf \
+            --output data/world --tile-size 1000 \
+            --bbox "$MAP_BBOX"
+          python tools/world_import/import_yemen_admin_boundaries.py \
+            --input tools/source_data/yemen_adm2.geojson \
+            --output data/world/boundaries --tile-size 1000 \
+            --bbox "$MAP_BBOX"
+          python tools/world_import/download_copernicus_dem.py \
+            --bbox "$MAP_BBOX" \
+            --admin-geojson tools/source_data/yemen_adm2.geojson \
+            --prefer-glo90 \
+            --tile-dir tools/source_data/copernicus_tiles \
+            --output tools/source_data/yemen_region_dem.vrt
+          python tools/world_import/import_yemen_dem.py \
+            --input tools/source_data/yemen_region_dem.vrt \
+            --tiles data/world/tiles \
+            --admin-geojson tools/source_data/yemen_adm2.geojson \
+            --output data/world/terrain --tile-size 10000 --samples "$DEM_SAMPLES" \
+            --bbox "$MAP_BBOX"
+          cp tools/source_data/yemen-latest.osm.pbf.manifest.json data/world/osm_download_manifest.json
+          cp tools/source_data/yemen_adm2.geojson.manifest.json data/world/admin_source_manifest.json
+          cp tools/source_data/yemen_region_dem.vrt.manifest.json data/world/dem_source_manifest.json
+          python tools/world_import/validate_yemen_world.py --root data/world
+          python tools/world_import/verify_live_yemen_match.py --root .
+          rm -f tools/source_data/yemen-latest.osm.pbf tools/source_data/yemen-261229.osm.pbf tools/source_data/yemen_adm2.geojson tools/source_data/yemen_region_dem.vrt tools/source_data/*.manifest.json
+          rm -rf tools/source_data/copernicus_tiles
+          test ! -e tools/source_data/yemen-261229.osm.pbf
+
+      - name: Cache Godot 4.3 & Export Templates
+        id: godot-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            /tmp/godot
+            ~/.local/share/godot/export_templates
+          key: godot-${{ env.GODOT_VERSION }}-stable-android-templates
+
+      - name: Download Godot 4.3 & Export Templates
+        if: steps.godot-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p /tmp/godot
+          curl -sSL "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip" -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp/godot
+          chmod +x /tmp/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64
+          rm -f /tmp/godot.zip
+
+          mkdir -p ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
+          curl -sSL "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_export_templates.tpz" -o /tmp/templates.tpz
+          unzip -q /tmp/templates.tpz -d /tmp/templates_extract
+          mv /tmp/templates_extract/templates/* ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable/
+          rm -rf /tmp/templates.tpz /tmp/templates_extract
+
+      - name: Ensure debug keystore & Godot editor settings
+        run: |
+          mkdir -p ~/.android ~/.config/godot
+          if [ ! -f ~/.android/debug.keystore ]; then
+            keytool -genkey -v \
+              -keystore ~/.android/debug.keystore \
+              -storepass android -alias androiddebugkey \
+              -keypass android -keyalg RSA -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Alrashidi,C=YE"
+          fi
+          # Godot 4.3 يقرأ editor_settings-4.3.tres؛ ونبقي الاسم القديم احتياطاً
+          cat <<EOF > ~/.config/godot/editor_settings-4.3.tres
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/android_sdk_path = "${ANDROID_HOME}"
+          export/android/java_sdk_path = "${JAVA_HOME}"
+          export/android/debug_keystore = "${HOME}/.android/debug.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          EOF
+          cp ~/.config/godot/editor_settings-4.3.tres ~/.config/godot/editor_settings-4.tres
+
+      - name: Import project resources headless
+        run: |
+          mkdir -p build
+          /tmp/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64 --headless --path . --import || \
+          /tmp/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64 --headless --path . --editor --quit
+
+      - name: Check GDScript errors
+        run: |
+          set -o pipefail
+          timeout 300 /tmp/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64 --headless --path . res://tools/check.tscn 2>&1 | tee build/check.log
+          if grep -E "SCRIPT ERROR|Parse Error|CHECK FAILED" build/check.log; then exit 1; fi
+
+      - name: Export Android APK
+        run: |
+          /tmp/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64 --headless --path . --export-debug "Android" "build/${EXPORT_NAME}"
+          ls -lh "build/${EXPORT_NAME}"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Yemen-Open-World-APK
+          path: build/${{ env.EXPORT_NAME }}
+          if-no-files-found: error
+
+      - name: Publish APK to GitHub Release (latest)
+        if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: "الفرقة الحديدية — أحدث نسخة APK"
+          body: "بناء تلقائي لـ Godot 4.3 Android APK — تطوير عبدالرحمن الراشدي (774891768)"
+          files: build/${{ env.EXPORT_NAME }}
+        continue-on-error: true

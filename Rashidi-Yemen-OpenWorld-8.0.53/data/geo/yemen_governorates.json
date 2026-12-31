@@ -1,0 +1,165 @@
+{
+  "schema_version": 1,
+  "source": "Open Admin Data - Yemen Administrative Divisions",
+  "source_url": "https://github.com/open-admin-data/yemen-administrative-divisions",
+  "license": "CC-BY-4.0",
+  "retrieved_utc": "2026-12-29",
+  "description_ar": "نقاط مراكز المحافظات الإدارية فقط، وليست حدود المحافظات.",
+  "count": 22,
+  "governorates": [
+    {
+      "id": "YE12",
+      "name_ar": "أبين",
+      "lat": 13.631,
+      "lon": 46.237,
+      "district_count": 11
+    },
+    {
+      "id": "YE30",
+      "name_ar": "الضالع",
+      "lat": 13.891,
+      "lon": 44.79,
+      "district_count": 9
+    },
+    {
+      "id": "YE24",
+      "name_ar": "عدن",
+      "lat": 12.81,
+      "lon": 44.782,
+      "district_count": 8
+    },
+    {
+      "id": "YE14",
+      "name_ar": "البيضاء",
+      "lat": 14.326,
+      "lon": 45.28,
+      "district_count": 20
+    },
+    {
+      "id": "YE18",
+      "name_ar": "الحديدة",
+      "lat": 14.782,
+      "lon": 43.218,
+      "district_count": 26
+    },
+    {
+      "id": "YE16",
+      "name_ar": "الجوف",
+      "lat": 16.594,
+      "lon": 45.594,
+      "district_count": 12
+    },
+    {
+      "id": "YE28",
+      "name_ar": "المهرة",
+      "lat": 17.049,
+      "lon": 52.026,
+      "district_count": 9
+    },
+    {
+      "id": "YE27",
+      "name_ar": "المحويت",
+      "lat": 15.314,
+      "lon": 43.502,
+      "district_count": 9
+    },
+    {
+      "id": "YE29",
+      "name_ar": "عمران",
+      "lat": 16.107,
+      "lon": 43.937,
+      "district_count": 20
+    },
+    {
+      "id": "YE20",
+      "name_ar": "ذمار",
+      "lat": 14.542,
+      "lon": 44.303,
+      "district_count": 12
+    },
+    {
+      "id": "YE19",
+      "name_ar": "حضرموت",
+      "lat": 16.523,
+      "lon": 48.631,
+      "district_count": 28
+    },
+    {
+      "id": "YE17",
+      "name_ar": "حجة",
+      "lat": 16.091,
+      "lon": 43.203,
+      "district_count": 31
+    },
+    {
+      "id": "YE11",
+      "name_ar": "إب",
+      "lat": 14.084,
+      "lon": 44.18,
+      "district_count": 20
+    },
+    {
+      "id": "YE25",
+      "name_ar": "لحج",
+      "lat": 13.326,
+      "lon": 44.746,
+      "district_count": 15
+    },
+    {
+      "id": "YE26",
+      "name_ar": "مأرب",
+      "lat": 15.324,
+      "lon": 45.448,
+      "district_count": 14
+    },
+    {
+      "id": "YE31",
+      "name_ar": "ريمة",
+      "lat": 14.656,
+      "lon": 43.689,
+      "district_count": 6
+    },
+    {
+      "id": "YE22",
+      "name_ar": "صعدة",
+      "lat": 17.082,
+      "lon": 43.863,
+      "district_count": 15
+    },
+    {
+      "id": "YE23",
+      "name_ar": "صنعاء",
+      "lat": 15.404,
+      "lon": 44.462,
+      "district_count": 16
+    },
+    {
+      "id": "YE13",
+      "name_ar": "أمانة العاصمة",
+      "lat": 15.409,
+      "lon": 44.176,
+      "district_count": 12
+    },
+    {
+      "id": "YE21",
+      "name_ar": "شبوة",
+      "lat": 14.661,
+      "lon": 46.656,
+      "district_count": 17
+    },
+    {
+      "id": "YE32",
+      "name_ar": "سقطرى",
+      "lat": 12.505,
+      "lon": 53.895,
+      "district_count": 2
+    },
+    {
+      "id": "YE15",
+      "name_ar": "تعز",
+      "lat": 13.293,
+      "lon": 43.785,
+      "district_count": 23
+    }
+  ]
+}

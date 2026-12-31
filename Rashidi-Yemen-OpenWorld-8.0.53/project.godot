@@ -1,0 +1,49 @@
+; Engine configuration file.
+; Best edited using the editor UI and not directly,
+; since the parameters that go here are not all obvious.
+
+config_version=5
+
+[application]
+
+config/name="لعبة الراشدي"
+config/description="لعبة تصويب وقتال تكتيكي بعالم يمني مفتوح موسّع مع أطلس مديريات ومنازل قابلة للاستكشاف ومركبات ونظام بقاء وإصابات — Godot 4.3"
+run/main_scene="res://scenes/main_menu.tscn"
+config/features=PackedStringArray("4.3", "GL Compatibility")
+config/icon="res://icon.png"
+config/quit_on_go_back=false
+
+[autoload]
+
+GameState="*res://scripts/core/game_state.gd"
+CrashTrace="*res://scripts/core/crash_trace.gd"
+Controls="*res://scripts/core/input_setup.gd"
+Loader="*res://scripts/core/loader.gd"
+AudioManager="*res://scripts/core/audio_manager.gd"
+NetworkManager="*res://scripts/core/network_manager.gd"
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+window/handheld/orientation=0
+
+[input_devices]
+
+pointing/emulate_touch_from_mouse=false
+pointing/emulate_mouse_from_touch=true
+
+[physics]
+
+3d/physics_ticks_per_second=60
+common/enable_pause_aware_picking=true
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+textures/vram_compression/import_etc2_astc=true
+environment/defaults/default_clear_color=Color(0.55, 0.72, 0.88, 1)
+anti_aliasing/quality/msaa_3d=0

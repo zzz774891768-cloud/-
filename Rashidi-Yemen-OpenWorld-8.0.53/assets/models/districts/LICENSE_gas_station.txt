@@ -1,0 +1,7 @@
+Retro PSX Gas Station — License
+(c) LensReady Assets (https://lensreadyassets.itch.io)
+
+Royalty-free for use in commercial and non-commercial games, apps, films, streams and other media.
+You MAY modify the meshes and textures for your own projects.
+You MAY NOT resell, redistribute or share the assets (original or modified) as stand-alone assets
+or as part of another asset pack / template / library, and you may not claim authorship of the original assets.
