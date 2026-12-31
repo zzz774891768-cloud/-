@@ -13,6 +13,24 @@ TOOLS = ROOT / "tools" / "world_import"
 
 
 class GeoImportTests(unittest.TestCase):
+    def test_local_osm_pbf_is_copied_and_sha256_manifest_is_written(self):
+        with tempfile.TemporaryDirectory() as temp:
+            temp_path = Path(temp)
+            source = temp_path / "source.osm.pbf"
+            destination = temp_path / "out" / "yemen-latest.osm.pbf"
+            payload = (b"OSM-PBF-TEST-HEADER" + bytes(range(256))) * 8192
+            source.write_bytes(payload)
+            result = subprocess.run([
+                sys.executable, str(TOOLS / "download_yemen_osm.py"),
+                "--local-file", str(source), "--output", str(destination)
+            ], capture_output=True, text=True, check=False)
+            self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+            self.assertEqual(destination.read_bytes(), payload)
+            manifest = json.loads(destination.with_suffix(destination.suffix + ".manifest.json").read_text(encoding="utf-8"))
+            self.assertIn("user-supplied Yemen PBF", manifest["source"])
+            self.assertEqual(manifest["downloaded_bytes"], len(payload))
+            self.assertEqual(manifest["license"], "ODbL-1.0")
+
     def test_pyosmium_tag_objects_are_converted_to_dictionary(self):
         sys.modules.setdefault("osmium", types.SimpleNamespace(SimpleHandler=object))
         spec = importlib.util.spec_from_file_location("import_yemen_osm_tags_test", TOOLS / "import_yemen_osm.py")
@@ -46,6 +64,49 @@ class GeoImportTests(unittest.TestCase):
                         self.assertGreaterEqual(y, -0.2)
                         self.assertLessEqual(y, 1000.2)
 
+    def test_full_osm_road_map_is_split_into_viewport_tiles(self):
+        sys.modules.setdefault("osmium", types.SimpleNamespace(SimpleHandler=object))
+        spec = importlib.util.spec_from_file_location("import_yemen_osm_map_roads_test", TOOLS / "import_yemen_osm.py")
+        module = importlib.util.module_from_spec(spec)
+        assert spec and spec.loader
+        spec.loader.exec_module(module)
+        from shapely.geometry import LineString
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "data" / "world"
+            store = module.TileStore(root, 1000.0)
+            handler = module.YemenHandler(store)
+            projected = [module.PROJECT.transform(43.95, 14.95), module.PROJECT.transform(44.05, 15.05)]
+            handler._record_map_road("way/road-test", LineString(projected), {
+                "name:ar": "طريق اختبار", "ref": "T1"
+            }, "primary")
+            counts = handler.write_map_roads()
+            store.write()
+            self.assertEqual(counts["road_ways"], 1)
+            self.assertGreaterEqual(counts["road_fragments"], 2)
+            index_path = Path(temp) / "data" / "geo" / "yemen_roads_map_index.json"
+            index = json.loads(index_path.read_text(encoding="utf-8"))
+            self.assertGreaterEqual(len(index["tiles"]), 2)
+            for record in index["tiles"]:
+                tile = json.loads((index_path.parent / record["file"]).read_text(encoding="utf-8"))
+                self.assertGreaterEqual(len(tile["roads"]), 1)
+                self.assertEqual(tile["roads"][0]["hw"], "primary")
+
+    def test_waterway_lines_are_tiled_as_polylines(self):
+        sys.modules.setdefault("osmium", types.SimpleNamespace(SimpleHandler=object))
+        spec = importlib.util.spec_from_file_location("import_yemen_osm_water_test", TOOLS / "import_yemen_osm.py")
+        module = importlib.util.module_from_spec(spec)
+        assert spec and spec.loader
+        spec.loader.exec_module(module)
+        from shapely.geometry import LineString
+        with tempfile.TemporaryDirectory() as temp:
+            store = module.TileStore(Path(temp), 1000.0)
+            store.add_geometry("waterways", "way/river-1", LineString([(20, 25), (980, 25)]), {"waterway": "river", "width_m": 8.0})
+            manifest = store.write()
+            self.assertEqual(manifest["feature_counts"]["waterways"], 1)
+            tile = json.loads(next((Path(temp) / "tiles").glob("*.json")).read_text(encoding="utf-8"))
+            self.assertEqual(len(tile["waterways"]), 1)
+            self.assertEqual(tile["waterways"][0]["points"], [[20.0, 25.0], [980.0, 25.0]])
+
     def test_admin_boundary_import_creates_sector_files(self):
         with tempfile.TemporaryDirectory() as temp:
             temp_path = Path(temp)
@@ -78,6 +139,10 @@ class GeoImportTests(unittest.TestCase):
             self.assertEqual(manifest["license"], "CC BY 3.0 IGO")
             self.assertEqual(manifest["boundary_year"], 2021)
             self.assertEqual(manifest["boundary_source"], "CSO/OCHA")
+            outline_path = output.parent.parent / "geo" / "yemen_land_outline.json"
+            outline = json.loads(outline_path.read_text(encoding="utf-8"))
+            self.assertEqual(outline["schema_version"], 1)
+            self.assertGreaterEqual(len(outline["polygons"]), 1)
             boundary_files = list(output.glob("*.json"))
             self.assertGreater(len(boundary_files), 1)
             for path in boundary_files:
@@ -107,7 +172,7 @@ class GeoImportTests(unittest.TestCase):
             admin = temp_path / "admin.geojson"
             admin_doc = {"type": "FeatureCollection", "features": [{
                 "type": "Feature", "properties": {},
-                "geometry": {"type": "Polygon", "coordinates": [[[44.189, 15.369], [44.193, 15.369], [44.193, 15.373], [44.189, 15.373], [44.189, 15.369]]]}
+                "geometry": {"type": "Polygon", "coordinates": [[[44.16, 15.34], [44.21, 15.34], [44.21, 15.39], [44.16, 15.39], [44.16, 15.34]]]}
             }]}
             admin.write_text(json.dumps(admin_doc), encoding="utf-8")
             result = subprocess.run([
@@ -127,6 +192,30 @@ class GeoImportTests(unittest.TestCase):
             self.assertGreaterEqual(len(manifest["records"]), 1)
             self.assertGreater(manifest["records"][0]["valid_ratio"], 0.1)  # اختبار اصطناعي يغطي جزءًا من بلاطة 10 كم
             self.assertEqual(manifest["coverage_source"], "administrative polygons")
+            self.assertTrue(manifest["land_mask_files"])
+            mask_file = output / manifest["records"][0]["land_mask_file"]
+            self.assertEqual(mask_file.stat().st_size, 8 * 8)
+            land_mask = np.fromfile(mask_file, dtype=np.uint8)
+            self.assertTrue(np.any(land_mask == 1))
+            self.assertTrue(np.any(land_mask == 0))
+            # Runtime samples each mask cell using floor(local / tile_size * samples).
+            # Confirm that the exact center of the ADM2 polygon maps to a land cell.
+            from pyproj import CRS, Transformer
+            from shapely.geometry import shape
+            from shapely.ops import transform as transform_geometry
+            local_crs = CRS.from_proj4("+proj=aeqd +lat_0=15.3694 +lon_0=44.1910 +R=6371008.8 +units=m +no_defs +type=crs")
+            local_transform = Transformer.from_crs("EPSG:4326", local_crs, always_xy=True)
+            admin_polygon = shape(admin_doc["features"][0]["geometry"])
+            local_polygon = transform_geometry(local_transform.transform, admin_polygon)
+            center_x, center_y = local_polygon.representative_point().coords[0]
+            tile_x, tile_y = int(np.floor(center_x / 10000.0)), int(np.floor(center_y / 10000.0))
+            center_key = f"{tile_x}_{tile_y}"
+            center_mask_path = output / f"land_{center_key}.bin"
+            self.assertTrue(center_mask_path.exists(), f"missing land mask for polygon center: {center_key}")
+            center_mask = np.fromfile(center_mask_path, dtype=np.uint8)
+            column = min(7, max(0, int((center_x - tile_x * 10000.0) / 10000.0 * 8)))
+            row = min(7, max(0, int((1.0 - (center_y - tile_y * 10000.0) / 10000.0) * 8)))
+            self.assertEqual(int(center_mask[row * 8 + column]), 1)
 
 
     def test_landuse_polygons_are_tiled_as_real_land_areas(self):
@@ -339,7 +428,7 @@ class GeoImportTests(unittest.TestCase):
                     dataset.write(array, 1)
                 return path
 
-            output = root / "regional.tif"
+            output = root / "regional.vrt"
             with mock.patch.object(module, "download_tile", side_effect=fake_download), mock.patch.object(
                 sys, "argv", ["download_copernicus_dem.py", "--bbox", "42.20,13.40,45.10,16.25", "--tile-dir", str(tile_dir), "--output", str(output)]
             ):
@@ -347,11 +436,13 @@ class GeoImportTests(unittest.TestCase):
             self.assertTrue(output.is_file())
             with rasterio.open(output) as dataset:
                 self.assertEqual(dataset.crs.to_string(), "EPSG:4326")
+                sample = dataset.read(1, window=((0, 1), (0, 1)))
+                self.assertTrue(np.isfinite(sample).all())
                 self.assertGreater(dataset.width, 0)
                 self.assertGreater(dataset.height, 0)
                 self.assertLess(dataset.width, 35)
                 self.assertLess(dataset.height, 35)
-            manifest = json.loads(output.with_suffix(".tif.manifest.json").read_text(encoding="utf-8"))
+            manifest = json.loads(output.with_suffix(".vrt.manifest.json").read_text(encoding="utf-8"))
             self.assertEqual(len(manifest["tiles"]), 16)
             self.assertEqual(manifest["missing_tiles"], [])
 

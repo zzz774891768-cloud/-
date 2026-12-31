@@ -10,7 +10,7 @@ from typing import Any
 
 from pyproj import CRS, Transformer
 from shapely.geometry import shape, box, Polygon, MultiPolygon, GeometryCollection, LineString, MultiLineString
-from shapely.ops import transform, transform as shapely_transform
+from shapely.ops import transform, transform as shapely_transform, unary_union
 
 ORIGIN_LAT = 15.3694
 ORIGIN_LON = 44.1910
@@ -45,6 +45,21 @@ def line_parts(geom: Any) -> list[LineString]:
     return []
 
 
+def polygon_parts(geom: Any) -> list[Polygon]:
+    if geom.is_empty:
+        return []
+    if isinstance(geom, Polygon):
+        return [geom]
+    if isinstance(geom, MultiPolygon):
+        return list(geom.geoms)
+    if isinstance(geom, GeometryCollection):
+        out: list[Polygon] = []
+        for part in geom.geoms:
+            out.extend(polygon_parts(part))
+        return out
+    return []
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", required=True, help="ملف GeoJSON لحدود المديريات (يفضّل OCHA COD-AB ADM2)")
@@ -53,6 +68,7 @@ def main() -> int:
     parser.add_argument("--source-label", default="")
     parser.add_argument("--source-url", default="")
     parser.add_argument("--license", default="")
+    parser.add_argument("--map-outline", type=Path, default=None, help="ملف مضلعات شكل اليابسة المدمجة لخريطة اليمن الوطنية")
     parser.add_argument("--bbox", default="42.20,13.40,45.10,16.25", help="غرب,جنوب,شرق,شمال بدرجات WGS84؛ يطابق نطاق الحديدة وريمة وصنعاء وأمانة العاصمة والمحويت")
     args = parser.parse_args()
     source = Path(args.input)
@@ -98,6 +114,7 @@ def main() -> int:
     if manifest_path.exists():
         manifest_path.unlink()
     tiles: dict[tuple[int, int], list[dict[str, Any]]] = {}
+    map_geometries: list[Any] = []
     accepted = 0
     dropped = 0
     for feature in features:
@@ -109,6 +126,11 @@ def main() -> int:
             geom = shape(feature["geometry"])
             if not geom.is_valid:
                 geom = geom.buffer(0)
+            geom = geom.intersection(clip_wgs84)
+            if geom.is_empty:
+                dropped += 1
+                continue
+            map_geometries.append(geom)
             projected = transform(lambda x, y, z=None: PROJECT.transform(x, y), geom)
             projected = projected.intersection(clip_projected)
             if projected.is_empty:
@@ -144,6 +166,46 @@ def main() -> int:
     for (ix, iz), records in tiles.items():
         path = output / f"{ix}_{iz}.json"
         path.write_text(json.dumps({"schema_version": 1, "tile_x": ix, "tile_z": iz, "boundaries": records}, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    # Dissolve all district polygons into a single national land silhouette.
+    # The source ADM2 polygons include the mainland, Socotra and their islands.
+    map_outline_path = args.map_outline or (output.parent.parent / "geo" / "yemen_land_outline.json")
+    outline_components = 0
+    outline_bounds = None
+    if map_geometries:
+        dissolved = unary_union(map_geometries)
+        if not dissolved.is_valid:
+            dissolved = dissolved.buffer(0)
+        # 0.0015 degrees is roughly 150 m: compact at national zoom while keeping
+        # coast bends and island outlines recognisable.
+        dissolved = dissolved.simplify(0.0015, preserve_topology=True)
+        outline_polygons = polygon_parts(dissolved)
+        polygon_payload = []
+        for polygon in outline_polygons:
+            exterior = list(polygon.exterior.coords)
+            if len(exterior) < 4:
+                continue
+            # District polygons are dissolved first so internal district borders
+            # do not fragment or darken the rendered national land shape.
+            ring = [[round(float(lat), 6), round(float(lon), 6)] for lon, lat in exterior[:-1]]
+            if len(ring) >= 3:
+                polygon_payload.append({"points": ring})
+        outline_components = len(polygon_payload)
+        if polygon_payload:
+            outline_bounds = [round(v, 6) for v in dissolved.bounds]
+            map_outline_path.parent.mkdir(parents=True, exist_ok=True)
+            map_outline_path.write_text(json.dumps({
+                "schema_version": 1,
+                "source": source_label,
+                "license": source_license,
+                "attribution": "Administrative boundary data; see admin_boundaries_manifest.json",
+                "simplification_degrees": 0.0015,
+                "components": outline_components,
+                "bounds_lon_lat": outline_bounds,
+                "polygons": polygon_payload,
+            }, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        else:
+            raise RuntimeError("Could not dissolve ADM2 polygons into a national map outline")
+
     manifest = {
         "schema_version": 1,
         "dataset": "Yemen administrative district boundaries",
@@ -159,6 +221,9 @@ def main() -> int:
         "accepted_features": accepted,
         "discarded_features": dropped,
         "tile_count": len(tiles),
+        "map_outline_file": str(map_outline_path),
+        "map_outline_components": outline_components,
+        "map_outline_bounds_lon_lat": outline_bounds,
         "notice": "تخزّن خطوط الحدود فقط؛ لا تمثل الشوارع أو حدود قطع الأراضي أو واجهات المباني. استخدم ملف GeoJSON نفسه لتوليد تغطية DEM داخل اليابسة.",
     }
     (output.parent / "admin_boundaries_manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")

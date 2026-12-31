@@ -25,6 +25,7 @@ LOCAL_CRS = CRS.from_proj4(
     f"+R={EARTH_RADIUS_M} +units=m +no_defs +type=crs"
 )
 PROJECT = Transformer.from_crs("EPSG:4326", LOCAL_CRS, always_xy=True)
+PROJECT_INVERSE = Transformer.from_crs(LOCAL_CRS, "EPSG:4326", always_xy=True)
 HIGHWAY_WIDTHS = {
     "motorway": 14.0, "motorway_link": 8.0, "trunk": 12.0, "trunk_link": 8.0,
     "primary": 10.0, "primary_link": 7.0, "secondary": 8.0, "secondary_link": 6.0,
@@ -34,7 +35,8 @@ HIGHWAY_WIDTHS = {
     "cycleway": 2.0, "bridleway": 1.8,
 }
 POI_KEYS = ("place", "amenity", "shop", "tourism", "historic", "leisure", "natural", "man_made", "public_transport", "landuse", "office", "craft", "industrial", "healthcare", "education", "emergency", "railway", "aeroway", "waterway", "power")
-DEFAULT_TARGET_BBOX = (42.20, 13.40, 45.10, 16.25)  # غرب/جنوب/شرق/شمال؛ يشمل مراكز الحديدة وريمة وصنعاء وأمانة العاصمة والمحويت مع هامش
+DEFAULT_TARGET_BBOX = (41.50, 11.50, 55.00, 19.50)  # غرب/جنوب/شرق/شمال؛ اليمن وسقطرى
+MAP_ROAD_TILE_DEGREES = 1.0
 
 
 def region_style(lat: float, lon: float) -> str:
@@ -103,6 +105,20 @@ def _safe_road_width(tags: dict[str, str], highway: str) -> float:
         lane_width = 3.25 if highway in {"motorway", "trunk", "primary", "secondary", "tertiary"} else 2.9
         return round(min(30.0, max(1.2, lanes * lane_width + 0.5)), 2)
     return HIGHWAY_WIDTHS.get(highway, 4.0)
+
+
+def _safe_waterway_width(tags: dict[str, str], waterway: str) -> float:
+    raw_width = str(tags.get("width", "")).strip().lower()
+    if raw_width:
+        match = re.search(r"[0-9]+(?:\.[0-9]+)?", raw_width)
+        if match:
+            width = float(match.group(0))
+            if "ft" in raw_width or "feet" in raw_width or "'" in raw_width:
+                width *= 0.3048
+            if 0.3 <= width <= 80.0:
+                return round(width, 2)
+    defaults = {"river": 9.0, "canal": 4.0, "stream": 1.6, "drain": 1.2, "ditch": 0.8, "wadi": 2.0, "tidal_channel": 3.0}
+    return defaults.get(waterway, 1.8)
 
 
 def _safe_road_speed_mps(tags: dict[str, str], highway: str) -> float:
@@ -180,7 +196,7 @@ class TileStore:
         self.tile_size = tile_size
         self.clip_geometry = clip_geometry
         self.region_bbox = region_bbox
-        self.counts = {"roads": 0, "buildings": 0, "land_areas": 0, "pois": 0, "settlements": 0, "discarded": 0}
+        self.counts = {"roads": 0, "waterways": 0, "buildings": 0, "land_areas": 0, "pois": 0, "settlements": 0, "discarded": 0}
         self.settlements: dict[str, dict[str, Any]] = {}
         self.db_path = output / "_osm_import_staging.sqlite"
         # يبدأ الاستيراد من الصفر ولا يضم بقايا تشغيل انقطع سابقًا.
@@ -237,8 +253,8 @@ class TileStore:
         for ix, iz in self._tile_range(*geom.bounds):
             tile_box = box(ix * self.tile_size, iz * self.tile_size, (ix + 1) * self.tile_size, (iz + 1) * self.tile_size)
             clipped = geom.intersection(tile_box)
-            for part in (_line_parts(clipped) if kind == "roads" else _polygon_parts(clipped)):
-                if kind == "roads":
+            for part in (_line_parts(clipped) if kind in {"roads", "waterways"} else _polygon_parts(clipped)):
+                if kind in {"roads", "waterways"}:
                     pts = [[round(x - ix * self.tile_size, 1), round(y - iz * self.tile_size, 1)] for x, y in part.coords]
                     if len(pts) < 2:
                         continue
@@ -289,7 +305,7 @@ class TileStore:
             "SELECT tile_x, tile_z, kind, payload FROM features ORDER BY tile_x, tile_z, kind"
         )
         current_key: tuple[int, int] | None = None
-        payload: dict[str, list[dict[str, Any]]] = {"roads": [], "buildings": [], "land_areas": [], "pois": []}
+        payload: dict[str, list[dict[str, Any]]] = {"roads": [], "waterways": [], "buildings": [], "land_areas": [], "pois": []}
 
         def flush_tile(key: tuple[int, int], tile_payload: dict[str, list[dict[str, Any]]]) -> None:
             data = {
@@ -300,6 +316,7 @@ class TileStore:
                 "projection": "AEQD_Sanaa_15.3694_44.1910_R6371008.8",
                 "source": "OpenStreetMap contributors; Geofabrik public Yemen extract",
                 "roads": tile_payload["roads"],
+                "waterways": tile_payload["waterways"],
                 "buildings": tile_payload["buildings"],
                 "land_areas": tile_payload["land_areas"],
                 "pois": tile_payload["pois"],
@@ -314,7 +331,7 @@ class TileStore:
                     flush_tile(current_key, payload)
                     index_file.write(f"{current_key[0]}_{current_key[1]}\n")
                     tile_count += 1
-                    payload = {"roads": [], "buildings": [], "land_areas": [], "pois": []}
+                    payload = {"roads": [], "waterways": [], "buildings": [], "land_areas": [], "pois": []}
                 current_key = key
                 payload[str(kind)].append(json.loads(raw_payload))
             if current_key is not None:
@@ -338,7 +355,7 @@ class TileStore:
         if self.db_path.exists():
             self.db_path.unlink()
         return {
-            "schema_version": 1,
+            "schema_version": 2,
             "dataset": "Yemen OSM vector tiles",
             "origin": {"lat": ORIGIN_LAT, "lon": ORIGIN_LON},
             "projection": "Azimuthal Equidistant sphere R=6371008.8 m centered on Sana'a",
@@ -363,6 +380,227 @@ class YemenHandler(osm.SimpleHandler):
     def __init__(self, store: TileStore):
         super().__init__()
         self.store = store
+        self.atlas_waterways: list[dict[str, Any]] = []
+        self.atlas_water_areas: list[dict[str, Any]] = []
+        self.atlas_dams: list[dict[str, Any]] = []
+        self._atlas_seen: set[str] = set()
+        self.map_roads_table = "map_roads"
+        self.store.connection.execute(
+            "CREATE TABLE IF NOT EXISTS map_roads (tile_id TEXT NOT NULL, payload TEXT NOT NULL)"
+        )
+        self.store.connection.execute("CREATE INDEX IF NOT EXISTS idx_map_roads_tile ON map_roads(tile_id)")
+        self.map_road_count = 0
+        self.map_road_fragments = 0
+        self.map_roads_dir = self.store.output.parent / "geo" / "roads_map"
+        self.map_roads_index_path = self.store.output.parent / "geo" / "yemen_roads_map_index.json"
+        self.map_roads_dir.mkdir(parents=True, exist_ok=True)
+        for stale in self.map_roads_dir.glob("*.json"):
+            stale.unlink()
+        if self.map_roads_index_path.exists():
+            self.map_roads_index_path.unlink()
+
+    def _to_lat_lon_points(self, coords: list[tuple[float, float]]) -> list[list[float]]:
+        points: list[list[float]] = []
+        for x, y in coords:
+            lon, lat = PROJECT_INVERSE.transform(x, y)
+            points.append([round(float(lat), 6), round(float(lon), 6)])
+        return points
+
+    def _clipped_geometry(self, geom: Any) -> Any:
+        if self.store.clip_geometry is not None:
+            try:
+                geom = geom.intersection(self.store.clip_geometry)
+            except Exception:
+                return geom.__class__()
+        return geom
+
+    def _record_map_road(self, osm_id: str, geom: Any, tags: dict[str, str], highway: str) -> None:
+        """Export the complete OSM road network into 1° WGS84 map tiles.
+
+        This is separate from the 1 km gameplay tiles: the national map can now
+        draw all roads at useful zoom levels without loading the full country.
+        """
+        clipped = self._clipped_geometry(geom)
+        if clipped.is_empty:
+            return
+        geographic = shapely_transform(lambda x, y, z=None: PROJECT_INVERSE.transform(x, y), clipped)
+        simplified = geographic.simplify(0.000035, preserve_topology=True)
+        for line in _line_parts(simplified):
+            min_lon, min_lat, max_lon, max_lat = line.bounds
+            ix0 = math.floor(min_lon / MAP_ROAD_TILE_DEGREES)
+            ix1 = math.floor((max_lon - 1e-10) / MAP_ROAD_TILE_DEGREES)
+            iy0 = math.floor(min_lat / MAP_ROAD_TILE_DEGREES)
+            iy1 = math.floor((max_lat - 1e-10) / MAP_ROAD_TILE_DEGREES)
+            for ix in range(ix0, ix1 + 1):
+                for iy in range(iy0, iy1 + 1):
+                    cell = box(ix * MAP_ROAD_TILE_DEGREES, iy * MAP_ROAD_TILE_DEGREES,
+                               (ix + 1) * MAP_ROAD_TILE_DEGREES, (iy + 1) * MAP_ROAD_TILE_DEGREES)
+                    fragment = line.intersection(cell)
+                    for segment in _line_parts(fragment):
+                        coordinates = list(segment.coords)
+                        if len(coordinates) < 2:
+                            continue
+                        points = [[round(float(lat), 6), round(float(lon), 6)] for lon, lat in coordinates]
+                        tile_id = f"{ix}_{iy}"
+                        payload = {
+                            "id": osm_id,
+                            "hw": highway,
+                            "name_ar": tags.get("name:ar", tags.get("name", "")),
+                            "ref": tags.get("ref", ""),
+                            "points": points,
+                        }
+                        self.store.connection.execute(
+                            "INSERT INTO map_roads(tile_id, payload) VALUES (?, ?)",
+                            (tile_id, json.dumps(payload, ensure_ascii=False, separators=(",", ":"))),
+                        )
+                        self.map_road_fragments += 1
+        self.map_road_count += 1
+        if self.map_road_count % 5000 == 0:
+            self.store.connection.commit()
+
+    def write_map_roads(self) -> dict[str, Any]:
+        """Stream all map-road fragments into compact viewport-loadable files."""
+        self.store.connection.commit()
+        cursor = self.store.connection.execute(
+            "SELECT tile_id, payload FROM map_roads ORDER BY tile_id"
+        )
+        current_tile = None
+        records: list[dict[str, Any]] = []
+        index: list[dict[str, Any]] = []
+
+        def flush(tile_id: str, items: list[dict[str, Any]]) -> None:
+            if not items:
+                return
+            path = self.map_roads_dir / f"{tile_id}.json"
+            path.write_text(json.dumps({
+                "schema_version": 1,
+                "source": "OpenStreetMap contributors",
+                "license": "ODbL-1.0",
+                "attribution": "© OpenStreetMap contributors",
+                "tile_degrees": MAP_ROAD_TILE_DEGREES,
+                "tile_id": tile_id,
+                "roads": items,
+            }, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+            ix_text, iy_text = tile_id.split("_", 1)
+            ix, iy = int(ix_text), int(iy_text)
+            index.append({
+                "tile_id": tile_id,
+                "file": f"roads_map/{tile_id}.json",
+                "count": len(items),
+                "min_lon": ix * MAP_ROAD_TILE_DEGREES,
+                "max_lon": (ix + 1) * MAP_ROAD_TILE_DEGREES,
+                "min_lat": iy * MAP_ROAD_TILE_DEGREES,
+                "max_lat": (iy + 1) * MAP_ROAD_TILE_DEGREES,
+            })
+
+        for tile_id, raw_payload in cursor:
+            tile_id = str(tile_id)
+            if current_tile is not None and tile_id != current_tile:
+                flush(current_tile, records)
+                records = []
+            current_tile = tile_id
+            records.append(json.loads(raw_payload))
+        if current_tile is not None:
+            flush(current_tile, records)
+
+        result = {
+            "schema_version": 1,
+            "source": "OpenStreetMap contributors",
+            "license": "ODbL-1.0",
+            "attribution": "© OpenStreetMap contributors",
+            "tile_degrees": MAP_ROAD_TILE_DEGREES,
+            "road_ways": self.map_road_count,
+            "road_fragments": self.map_road_fragments,
+            "tiles": index,
+        }
+        self.map_roads_index_path.parent.mkdir(parents=True, exist_ok=True)
+        self.map_roads_index_path.write_text(json.dumps(result, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        return {"road_ways": self.map_road_count, "road_fragments": self.map_road_fragments, "tiles": len(index)}
+
+    def _record_atlas_waterway(self, osm_id: str, geom: Any, tags: dict[str, str], waterway: str) -> None:
+        clipped = self._clipped_geometry(geom)
+        if clipped.is_empty:
+            return
+        for index, line in enumerate(_line_parts(clipped.simplify(12.0, preserve_topology=True))):
+            points = self._to_lat_lon_points(list(line.coords))
+            if len(points) < 2:
+                continue
+            feature_id = osm_id if index == 0 else f"{osm_id}:{index}"
+            self.atlas_waterways.append({
+                "id": feature_id,
+                "name_ar": tags.get("name:ar", tags.get("name", "")),
+                "kind": waterway,
+                "intermittent": tags.get("intermittent", "no"),
+                "seasonal": tags.get("seasonal", "no"),
+                "points": points,
+            })
+
+    def _record_atlas_water_area(self, osm_id: str, geom: Any, tags: dict[str, str], water_kind: str) -> None:
+        clipped = self._clipped_geometry(geom)
+        if clipped.is_empty:
+            return
+        simplified = clipped.simplify(18.0, preserve_topology=True)
+        for index, polygon in enumerate(_polygon_parts(simplified)):
+            exterior = list(polygon.exterior.coords)
+            points = self._to_lat_lon_points(exterior[:-1])
+            if len(points) < 3:
+                continue
+            feature_id = osm_id if index == 0 else f"{osm_id}:{index}"
+            self.atlas_water_areas.append({
+                "id": feature_id,
+                "name_ar": tags.get("name:ar", tags.get("name", "")),
+                "water_kind": water_kind,
+                "points": points,
+            })
+
+    def _record_atlas_dam(self, osm_id: str, geom: Any, tags: dict[str, str], point: tuple[float, float] | None = None) -> None:
+        if osm_id in self._atlas_seen:
+            return
+        self._atlas_seen.add(osm_id)
+        if point is None:
+            clipped = self._clipped_geometry(geom)
+            if clipped.is_empty:
+                return
+            center = clipped.representative_point()
+            x, y = center.x, center.y
+        else:
+            x, y = point
+        lon, lat = PROJECT_INVERSE.transform(x, y)
+        if not (11.5 <= lat <= 19.5 and 41.5 <= lon <= 55.0):
+            return
+        line_points: list[list[float]] = []
+        if geom is not None and not geom.is_empty:
+            clipped = self._clipped_geometry(geom)
+            line_parts = _line_parts(clipped.simplify(8.0, preserve_topology=True))
+            if line_parts:
+                line_points = self._to_lat_lon_points(list(line_parts[0].coords))
+        self.atlas_dams.append({
+            "id": osm_id,
+            "name_ar": tags.get("name:ar", tags.get("name", "سد مائي")),
+            "lat": round(float(lat), 6),
+            "lon": round(float(lon), 6),
+            "kind": "dam",
+            "points": line_points,
+        })
+
+    def write_map_hydrography(self, path: Path) -> dict[str, int]:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "schema_version": 1,
+            "source": "OpenStreetMap contributors",
+            "license": "ODbL-1.0",
+            "attribution": "© OpenStreetMap contributors",
+            "waterways": self.atlas_waterways,
+            "water_areas": self.atlas_water_areas,
+            "dams": self.atlas_dams,
+            "counts": {
+                "waterways": len(self.atlas_waterways),
+                "water_areas": len(self.atlas_water_areas),
+                "dams": len(self.atlas_dams),
+            },
+        }
+        path.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        return payload["counts"]
 
     def _project_way(self, way: Any) -> list[tuple[float, float]]:
         result = []
@@ -383,6 +621,7 @@ class YemenHandler(osm.SimpleHandler):
             try:
                 geom = LineString(coords)
                 highway = tags.get("highway", "road")
+                self._record_map_road(osm_id, geom, tags, highway)
                 self.store.add_geometry("roads", osm_id, geom, {
                     "highway": highway,
                     "width_m": _safe_road_width(tags, highway),
@@ -401,20 +640,51 @@ class YemenHandler(osm.SimpleHandler):
                 })
             except Exception:
                 self.store.counts["discarded"] += 1
+        waterway = tags.get("waterway", "")
+        if waterway in {"river", "stream", "canal", "drain", "ditch", "wadi", "tidal_channel"}:
+            try:
+                water_geom = LineString(coords)
+                water_props = {
+                    "waterway": waterway,
+                    "name": tags.get("name:ar", tags.get("name", "")),
+                    "intermittent": tags.get("intermittent", "no"),
+                    "width_m": _safe_waterway_width(tags, waterway),
+                    "seasonal": tags.get("seasonal", "no"),
+                }
+                self.store.add_geometry("waterways", osm_id, water_geom, water_props)
+                self._record_atlas_waterway(osm_id, water_geom, tags, waterway)
+            except Exception:
+                self.store.counts["discarded"] += 1
+        elif waterway == "dam" or tags.get("man_made", "") == "dam":
+            self._record_atlas_dam(osm_id, LineString(coords), tags)
+
         landuse = tags.get("landuse", "")
-        land_area_types = {"farmland", "orchard", "vineyard", "farmyard", "plant_nursery", "meadow", "grass", "forest", "scrub"}
-        if landuse in land_area_types and len(coords) >= 4 and coords[0] == coords[-1]:
+        natural = tags.get("natural", "")
+        water = tags.get("water", "")
+        land_area_types = {
+            "farmland", "orchard", "vineyard", "farmyard", "plant_nursery", "meadow", "grass", "forest", "scrub",
+            "residential", "commercial", "industrial", "retail", "quarry", "cemetery", "recreation_ground", "village_green",
+            "allotments", "brownfield", "construction", "landfill", "railway", "military"
+        }
+        is_water_area = (natural in {"water", "wetland", "bay"} or water in {"lake", "pond", "reservoir", "river", "oxbow", "lagoon"}
+                         or tags.get("landuse", "") == "reservoir" or tags.get("waterway", "") == "riverbank")
+        if (landuse in land_area_types or is_water_area or natural == "beach") and len(coords) >= 4 and coords[0] == coords[-1]:
             try:
                 area_polygon = Polygon(coords)
                 if not area_polygon.is_valid:
                     area_polygon = area_polygon.buffer(0)
-                self.store.add_geometry("land_areas", osm_id, area_polygon, {
-                    "landuse": landuse,
+                area_props = {
+                    "landuse": ("water" if is_water_area and natural != "wetland" else ("wetland" if natural == "wetland" else ("beach" if natural == "beach" else landuse))),
+                    "area_type": "water" if is_water_area else "land",
+                    "water_kind": water or natural or tags.get("waterway", ""),
                     "name": tags.get("name:ar", tags.get("name", "")),
                     "crop": tags.get("crop", ""),
                     "irrigation": tags.get("irrigation", ""),
                     "style": region_style(way.nodes[0].location.lat, way.nodes[0].location.lon)
-                })
+                }
+                self.store.add_geometry("land_areas", osm_id, area_polygon, area_props)
+                if is_water_area:
+                    self._record_atlas_water_area(osm_id, area_polygon, tags, str(area_props["water_kind"]))
             except Exception:
                 self.store.counts["discarded"] += 1
         building = tags.get("building") or tags.get("building:part")
@@ -460,6 +730,9 @@ class YemenHandler(osm.SimpleHandler):
             "category": next((f"{k}:{tags[k]}" for k in POI_KEYS if k in tags), "place"),
             "style": region_style(node.location.lat, node.location.lon),
         })
+        if tags.get("waterway", "") == "dam" or tags.get("man_made", "") == "dam":
+            x, y = PROJECT.transform(node.location.lon, node.location.lat)
+            self._record_atlas_dam(f"node/{node.id}", None, tags, (x, y))
 
 
 def main() -> int:
@@ -467,7 +740,7 @@ def main() -> int:
     parser.add_argument("--input", required=True, help="ملف PBF من Geofabrik")
     parser.add_argument("--output", default="data/world")
     parser.add_argument("--tile-size", type=float, default=1000.0)
-    parser.add_argument("--bbox", default=",".join(str(v) for v in DEFAULT_TARGET_BBOX), help="نطاق غرب,جنوب,شرق,شمال بدرجات WGS84؛ الافتراضي يغطي الحديدة وريمة ومحافظة صنعاء وأمانة العاصمة والمحويت")
+    parser.add_argument("--bbox", default=",".join(str(v) for v in DEFAULT_TARGET_BBOX), help="نطاق غرب,جنوب,شرق,شمال بدرجات WGS84؛ الافتراضي يغطي اليمن كاملاً وسقطرى، مع قص DEM/الحدود على مضلعات اليابسة")
     args = parser.parse_args()
     source = Path(args.input)
     if not source.is_file():
@@ -493,7 +766,14 @@ def main() -> int:
     handler = YemenHandler(store)
     print(f"Importing {source} …")
     handler.apply_file(str(source), locations=True, idx="flex_mem")
+    hydro_path = output.parent / "geo" / "yemen_hydrography.json"
+    hydro_counts = handler.write_map_hydrography(hydro_path)
+    map_road_counts = handler.write_map_roads()
     manifest = store.write()
+    manifest["map_hydrography_file"] = str(hydro_path)
+    manifest["map_hydrography_counts"] = hydro_counts
+    manifest["map_roads_index_file"] = str(handler.map_roads_index_path)
+    manifest["map_roads_counts"] = map_road_counts
     (output / "world_manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
     print(json.dumps(manifest["feature_counts"], ensure_ascii=False, indent=2))
     print(f"Wrote {manifest['tile_count']} tiles to {output / 'tiles'}")

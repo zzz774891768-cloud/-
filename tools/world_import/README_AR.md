@@ -2,7 +2,7 @@
 
 هذا المسار يبني العالم من بيانات جغرافية فعلية، وليس من مكعبات تحمل أسماء المدن. أدوات الاستيراد تعمل على كمبيوتر؛ لا تشغّلها على هاتف Android ضعيف.
 
-**تنبيه مهم:** ملف ZIP المصدر الحالي يتضمن المحرك وأدوات الاستيراد فقط. لا يتضمن ملفات اليمن الخام `PBF` أو `GeoJSON` أو `DEM`، ولذلك لن يظهر العالم الحقيقي حتى تُنزّل هذه الملفات وتنفذ الاستيراد أدناه.
+**تنبيه مهم:** يتضمن ZIP الحالي لقطة OSM التي أرفقتها داخل `tools/source_data/yemen-261229.osm.pbf`. لا يتضمن GeoJSON الحدود ولا بلاطات DEM؛ يجلبها GitHub Actions أثناء البناء، ثم ينشئ `data/world` قبل تصدير اللعبة. لا تُضمّن ملفات PBF أو DEM الخام داخل APK.
 
 ## 1. المتطلبات
 
@@ -20,21 +20,19 @@ python -m pip install --upgrade pip
 python -m pip install -r tools/world_import/requirements.txt
 ```
 
-## 2. نطاق الحديدة والضحي وباجل وريمة من OpenStreetMap
+## 2. نطاق اليمن الكامل من OpenStreetMap
 
-إعداد GitHub Actions في `.github/workflows/build-apk.yml` أصبح ينفّذ تنزيل البيانات واستيرادها تلقائيًا قبل فحص Godot وتصدير APK؛ لا يحتاج صاحب المشروع إلى وضع PBF يدويًا. النطاق الجغرافي الافتراضي هو:
+أصبح GitHub Actions في `.github/workflows/build-apk.yml` يختار `full_yemen` افتراضيًا، ويستورد البر الرئيسي والجزر وسقطرى ضمن المستطيل `41.50,11.50,55.00,19.50` بدرجات WGS84. يتحقق `verify_target_region.py --require-all-districts` من وجود مراكز المديريات الـ335 داخل النطاق.
 
-- الغرب/الجنوب/الشرق/الشمال: `42.20,13.40,45.10,16.25` بدرجات WGS84.
-- يغطي جميع نقاط مراكز المديريات الـ26 المسجلة لمحافظة الحديدة، وجميع نقاط مراكز المديريات الـ6 المسجلة لمحافظة ريمة، مع هامش محيط. يتحقق `verify_target_region.py` من ذلك في كل بناء.
-- يتضمن المسار الحديدة ← الضحي ← باجل ← الجبين/ريمة، ويستورد الطرق والأبنية والأماكن والمدارس والخدمات والمزارع والقرى المسجلة داخل مستطيل الاستيراد.
-
-التنزيل اليدوي عند الحاجة:
+يتضمن المصدر ملف PBF المرفق `tools/source_data/yemen-261229.osm.pbf`. يستعمله Workflow أولًا، وإذا لم يكن موجودًا ينزّل أحدث لقطة Geofabrik. في التشغيل اليدوي المحلي:
 
 ```powershell
-python tools/world_import/verify_target_region.py
-python tools/world_import/download_yemen_osm.py
-python tools/world_import/import_yemen_osm.py --input tools/source_data/yemen-latest.osm.pbf --output data/world --tile-size 1000 --bbox 42.20,13.40,45.10,16.25
+python tools/world_import/verify_target_region.py --bbox 41.50,11.50,55.00,19.50 --require-all-districts
+python tools/world_import/download_yemen_osm.py --local-file tools/source_data/yemen-261229.osm.pbf --output tools/source_data/yemen-latest.osm.pbf
+python tools/world_import/import_yemen_osm.py --input tools/source_data/yemen-latest.osm.pbf --output data/world --tile-size 1000 --bbox 41.50,11.50,55.00,19.50
 ```
+
+يقسم OSM إلى قطاعات 1 كم ويحفظ الطرق والطرق المائية والمباني ومضلعات استخدام الأرض ونقاط الخدمات والقرى المسماة. لا يعني الفهرس أن كل منزل أو شارع مرسوم؛ اكتمال التغطية تابع لمصدر OSM.
 
 المستورد يقص الطرق وبصمات المباني ونقاط الأماكن إلى نطاق المنطقة، ثم يقسمها إلى قطاعات 1 كم. كما يحفظ مضلعات الأراضي الزراعية والبساتين والمراعي والغابات المسجلة كطبقة `land_areas` مستقلة ليتم رسمها فوق نموذج الارتفاع. المستوطنات المسماة تحفظ في `data/world/place_index.json` ويصبح البحث عنها متاحًا داخل المستكشف. أضيفت وسوم `landuse` و`education` و`healthcare` والخدمات والمرافق إلى استيراد نقاط الاهتمام. لا تعني نقطة المدرسة أو الأرض الزراعية أن كل عناصر الموقع رُسمت في المصدر.
 
@@ -44,21 +42,21 @@ python tools/world_import/import_yemen_osm.py --input tools/source_data/yemen-la
 
 ```powershell
 python tools/world_import/download_yemen_admin_boundaries.py
-python tools/world_import/import_yemen_admin_boundaries.py --input tools/source_data/yemen_adm2.geojson --output data/world/boundaries --source-label "geoBoundaries Yemen ADM2" --license "CC BY 3.0 IGO" --bbox 42.20,13.40,45.10,16.25
+python tools/world_import/import_yemen_admin_boundaries.py --input tools/source_data/yemen_adm2.geojson --output data/world/boundaries --source-label "geoBoundaries Yemen ADM2" --license "CC BY 3.0 IGO" --bbox 41.50,11.50,55.00,19.50
 ```
 
 المستورد يقتطع خطوط الحدود للمديريات التي يقطعها نطاق الخريطة. الحدود توضح النطاق الإداري فقط؛ لا تمثل حدود الأراضي أو الشوارع أو قطع المباني. أسماء الحدود تأتي وفق خصائص GeoJSON المصدر، وقد تظهر بالإنجليزية؛ أسماء المراكز العربية تُعرض من قاعدة Open Admin Data المنفصلة.
 
 ## 4. التضاريس الرقمية Copernicus DEM GLO-30 / GLO-90
 
-أصبح GitHub Actions يجلب بلاطات Copernicus العامة تلقائيًا ضمن نطاق القص. تحاول الأداة استخدام GLO-30 أولًا، وإذا لم تكن بلاطة 30م متاحة تنتقل إلى GLO-90، ثم تدمج البلاطات وتحوّلها إلى شبكات ارتفاع 10×10 كم:
+يجلب GitHub Actions بلاطات Copernicus التي تتقاطع مع اليابسة فقط. يفضل البناء الوطني GLO-90 لتقليل الحمل، مع رجوع تلقائي إلى GLO-30 عند غياب بلاطة GLO-90. تنشئ أداة التنزيل VRT مقصوصًا قليل الذاكرة، ثم يحول إلى قطاعات ارتفاع 10×10 كم:
 
 ```powershell
-python tools/world_import/download_copernicus_dem.py --bbox 42.20,13.40,45.10,16.25
-python tools/world_import/import_yemen_dem.py --input tools/source_data/yemen_region_dem.tif --tiles data/world/tiles --admin-geojson tools/source_data/yemen_adm2.geojson --output data/world/terrain --tile-size 10000 --samples 334 --bbox 42.20,13.40,45.10,16.25
+python tools/world_import/download_copernicus_dem.py --bbox 41.50,11.50,55.00,19.50 --admin-geojson tools/source_data/yemen_adm2.geojson --prefer-glo90 --tile-dir tools/source_data/copernicus_tiles --output tools/source_data/yemen_region_dem.vrt
+python tools/world_import/import_yemen_dem.py --input tools/source_data/yemen_region_dem.vrt --tiles data/world/tiles --admin-geojson tools/source_data/yemen_adm2.geojson --output data/world/terrain --tile-size 10000 --samples 112 --bbox 41.50,11.50,55.00,19.50
 ```
 
-GLO-30 نموذج سطح رقمي بدقة اسمية 30 مترًا، وليس مسحًا أرضيًا تفصيليًا لكل منزل أو زقاق. يعرض وضع الاستكشاف سطح بحر عند منسوب الصفر فقط؛ لا توجد بعد بيانات bathymetry لقاع البحر. قد يتضمن ارتفاع الأشجار والمباني، ويجب مراجعة فجوات البيانات. تُحفظ الارتفاعات في قطاعات 10×10 كم، كل قطاع 334×334 عينة (قرابة 30م)، بصيغة uint16 بدقة 0.1م مع إزاحة -500م؛ ثم يستخرج محرك اللعبة شبكة 34×34 لقطاع اللعب 1×1 كم عند الحاجة. هذا يقلل عدد الملفات من مئات الآلاف إلى بضعة آلاف تقريبًا، لكنه لا يلغي حجم بيانات DEM الكلي الذي قد يتجاوز 1GB بحسب التغطية والفجوات. خيار `--admin-geojson` ينشئ قطاعات تضاريس تغطي مضلعات اليابسة حتى الأرياف غير المرسومة في OSM؛ لا تستخدمه دون مساحة تخزين كافية ووقت معالجة.
+GLO-30 نموذج سطح رقمي بدقة اسمية 30 مترًا وGLO-90 نحو 90 مترًا، وليس مسحًا أرضيًا تفصيليًا لكل منزل أو زقاق. في البناء الوطني نفضّل GLO-90 لتقليل الذاكرة، ونحوّل الارتفاعات إلى 112×112 عينة لكل 10 كم (نحو 90م بين العينات). النطاق الإقليمي عالي التفاصيل يستخدم 334×334 (نحو 30م). ينتج المستورد أيضًا قناع يابسة من مضلعات ADM2 ويستخدمه المستكشف لمنع الهبوط فوق البحر. يعرض وضع الاستكشاف سطح بحر عند منسوب الصفر فقط؛ لا توجد بعد بيانات bathymetry لقاع البحر. قد يتضمن ارتفاع الأشجار والمباني، ويجب مراجعة فجوات البيانات. تُحفظ الارتفاعات بصيغة uint16 بدقة 0.1م مع إزاحة -500م؛ ثم يستخرج محرك اللعبة شبكة 12×12 للنطاق الوطني أو 34×34 للنطاق الإقليمي لكل قطاع لعب 1×1 كم. خيار `--admin-geojson` ينشئ قطاعات تضاريس تغطي مضلعات اليابسة حتى الأرياف غير المرسومة في OSM؛ لا تستخدمه دون مساحة تخزين كافية ووقت معالجة.
 
 ## 5. فحص جودة البيانات بعد الاستيراد
 
@@ -88,7 +86,7 @@ python tools/world_import/validate_yemen_world.py --root data/world
 - الخرائط الجوية والفيديوهات مراجع للتحقق البصري، وليست مصدرًا لإحداثيات كل مبنى، ولا تُنسخ صور محمية الحقوق إلى اللعبة.
 - المدن والقرى النائية قد تكون أقل تغطية من المدن الكبرى. أكملها فقط من رفع ميداني أو مصدر موثوق، لا بالتخمين.
 - المشاة والسيارات التي تظهر في وضع الاستكشاف محاكاة لعب فوق مسارات ومواضع OSM، وليست تسجيلًا لحركة المرور الواقعية. المزارع تظهر عند وجود وسوم landuse الزراعية، والمدارس والمرافق تظهر عند وجود وسوم OSM ذات الصلة.
-- يتضمن مسار البناء تنزيل DEM من Copernicus GLO-30 حيث يتوفر، مع GLO-90 كاحتياط لبعض البلاطات. النموذج DSM وليس نموذج أرض عارية؛ وقد تظهر ارتفاعات الأشجار والمباني، كما أن الدقة الفعلية تصبح 90م عند استخدام بلاطة fallback حتى لو أُعيد أخذ العينات إلى 30م.
+- يتضمن مسار البناء تنزيل DEM من Copernicus GLO-90 أولًا في النطاق الوطني، مع GLO-30 كخيار رجوع عند تعذر توفر بلاطة GLO-90. النموذج DSM وليس نموذج أرض عارية؛ وقد تظهر ارتفاعات الأشجار والمباني. إعادة أخذ عينات GLO-90 إلى شبكة أدق لا تضيف تفاصيل غير موجودة في المصدر.
 - لا توجد صور أقمار صناعية ضوئية أو صور جوية مضمّنة في اللعبة. طبقة OSM vector + DEM ليست صورة قمر صناعي، والصور المرجعية ذات الحقوق المحمية لا تُنسخ إلى ملفات اللعبة. لذلك لا أدّعي أن هذا تحديث لصورة قمر صناعي حية.
 
 ## الإسناد والتراخيص

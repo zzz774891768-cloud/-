@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""تحويل نموذج ارتفاعات Copernicus GLO-30 (GeoTIFF) إلى شبكات ارتفاع لكل قطاع OSM."""
+"""تحويل نموذج ارتفاعات Copernicus GLO-30/GLO-90 (GeoTIFF/VRT) إلى شبكات ارتفاع وقناع يابسة لكل قطاع OSM."""
 from __future__ import annotations
 import argparse
 import json
@@ -34,7 +34,7 @@ def main() -> int:
     parser.add_argument("--admin-geojson", default="", help="GeoJSON حدود المديريات؛ عند تحديده تُنشأ تغطية تضاريس مستمرة داخل حدود اليمن")
     parser.add_argument("--output", default="data/world/terrain")
     parser.add_argument("--tile-size", type=float, default=10000.0)
-    parser.add_argument("--samples", type=int, default=334, help="عينات ارتفاع لكل ضلع؛ 334 على قطاع 10 كم تعطي قرابة 30 مترًا")
+    parser.add_argument("--samples", type=int, default=112, help="عينات الارتفاع لكل ضلع؛ 112 للنطاق الوطني (نحو 90م)، و334 للنطاق الإقليمي (نحو 30م)")
     parser.add_argument("--bbox", default="", help="قص هندسة حدود ADM2 إلى غرب,جنوب,شرق,شمال WGS84")
     args = parser.parse_args()
     source_path = Path(args.input)
@@ -152,9 +152,12 @@ def main() -> int:
             # ملء الفجوات الصغيرة بالاستيفاء؛ ما يقع خارج اليابسة يتحول إلى مستوى البحر.
             filled = fillnodata(dst.astype(np.float32), mask=valid.astype(np.uint8), max_search_distance=12, smoothing_iterations=0)
             missing = ~valid
+            inside_land = None
             if land_union is not None:
-                x_values = ix * args.tile_size + (np.arange(args.samples, dtype=np.float64) + 0.5) * step
-                y_values = (iz + 1) * args.tile_size - (np.arange(args.samples, dtype=np.float64) + 0.5) * step
+                # قناع اليابسة شبكة خلايا؛ نأخذ مركز كل خلية بما يطابق فهرسة المحرك.
+                mask_step = args.tile_size / float(args.samples)
+                x_values = ix * args.tile_size + (np.arange(args.samples, dtype=np.float64) + 0.5) * mask_step
+                y_values = (iz + 1) * args.tile_size - (np.arange(args.samples, dtype=np.float64) + 0.5) * mask_step
                 grid_x, grid_y = np.meshgrid(x_values, y_values)
                 inside_land = contains_xy(land_union, grid_x, grid_y)
                 remaining_land_gaps = missing & inside_land
@@ -170,7 +173,12 @@ def main() -> int:
             packed = np.rint((dst + 500.0) * 10.0).clip(0, 65535).astype("<u2")
             key = f"{ix}_{iz}"
             packed.tofile(out_path / f"{key}.bin")
-            records.append({"tile": key, "width": args.samples, "depth": args.samples, "step_m": round(step, 4), "valid_ratio": round(valid_ratio, 4), "height_min_m": round(float(dst.min()), 1), "height_max_m": round(float(dst.max()), 1), "format": "uint16_decimeter_offset_minus_500m"})
+            record = {"tile": key, "width": args.samples, "depth": args.samples, "step_m": round(step, 4), "valid_ratio": round(valid_ratio, 4), "height_min_m": round(float(dst.min()), 1), "height_max_m": round(float(dst.max()), 1), "format": "uint16_decimeter_offset_minus_500m"}
+            if inside_land is not None:
+                land_mask_file = f"land_{key}.bin"
+                inside_land.astype(np.uint8).tofile(out_path / land_mask_file)
+                record["land_mask_file"] = land_mask_file
+            records.append(record)
             if index % 100 == 0:
                 print(f"Processed {index}/{len(tile_keys_sorted)} terrain tiles")
     source_manifest_path = source_path.with_suffix(source_path.suffix + ".manifest.json")
@@ -200,7 +208,9 @@ def main() -> int:
         "height_encoding": "uint16 little-endian; elevation_m = value / 10 - 500",
         "coverage_source": "administrative polygons" if args.admin_geojson else "OSM mapped feature tiles only",
         "sea_level_m": 0.0,
-        "land_mask": "OCHA admin polygons; DEM nodata outside the polygons is set to sea level" if land_union is not None else "not applied",
+        "land_mask": "ADM2 administrative polygons; DEM nodata outside the polygons is set to sea level" if land_union is not None else "not applied",
+        "land_mask_files": bool(land_union is not None and records and all(record.get("land_mask_file") for record in records)),
+        "land_mask_encoding": "uint8 row-major; 1=inside a district land polygon, 0=outside; samples share the terrain tile grid",
         "records": records,
         "limitations": ["GLO-30 is a 30 m digital surface model, not a survey-grade ground model.", "Building and vegetation heights may appear in the DEM surface.", "Small DEM nodata gaps on land are interpolated; remaining nodata outside the administrative polygons is set to sea level.", "When --admin-geojson is omitted, only tiles with OSM feature records receive terrain."],
     }

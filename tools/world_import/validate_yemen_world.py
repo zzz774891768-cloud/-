@@ -36,7 +36,7 @@ def _check_local_points(items: list, label: str, errors: list[str], minimum: int
 
 def validate(root: Path) -> tuple[list[str], dict[str, int]]:
     errors: list[str] = []
-    counts = {"osm_tiles": 0, "roads": 0, "buildings": 0, "land_areas": 0, "pois": 0, "settlements": 0, "boundary_tiles": 0, "dem_tiles": 0}
+    counts = {"osm_tiles": 0, "roads": 0, "waterways": 0, "buildings": 0, "land_areas": 0, "pois": 0, "settlements": 0, "boundary_tiles": 0, "dem_tiles": 0, "dem_land_masks": 0}
     manifest_path = root / "world_manifest.json"
     if not manifest_path.is_file():
         return [f"Missing OSM manifest: {manifest_path}"], counts
@@ -60,10 +60,10 @@ def validate(root: Path) -> tuple[list[str], dict[str, int]]:
                 continue
             try:
                 data = _load(path)
-                if int(data.get("schema_version", 0)) != 1:
+                if int(data.get("schema_version", 0)) not in (1, 2):
                     errors.append(f"Unsupported OSM tile schema: {key}")
                     continue
-                for feature_key, minimum in (("roads", 2), ("buildings", 3), ("land_areas", 3)):
+                for feature_key, minimum in (("roads", 2), ("waterways", 2), ("buildings", 3), ("land_areas", 3)):
                     values = data.get(feature_key, [])
                     if not isinstance(values, list):
                         errors.append(f"{key}.{feature_key} is not an array")
@@ -129,16 +129,26 @@ def validate(root: Path) -> tuple[list[str], dict[str, int]]:
             terrain = _load(terrain_manifest_path)
             tile_size = float(terrain.get("tile_size_m", 0))
             samples = int(terrain.get("samples_per_side", 0))
-            if abs(tile_size - 10000.0) > 0.01 or samples != 334:
-                errors.append("DEM manifest incompatible: expected 10000 m tiles and 334 samples")
+            if abs(tile_size - 10000.0) > 0.01 or samples not in (112, 334):
+                errors.append("DEM manifest incompatible: expected 10000 m tiles and 112 (national LOD) or 334 (regional LOD) samples")
             for record in terrain.get("records", []):
                 key = str(record.get("tile", ""))
                 path = root / "terrain" / f"{key}.bin"
                 expected = int(record.get("width", 0)) * int(record.get("depth", 0)) * 2
-                if not path.is_file() or path.stat().st_size != expected or expected != 334 * 334 * 2:
+                if not path.is_file() or path.stat().st_size != expected or expected != samples * samples * 2:
                     errors.append(f"Missing or malformed DEM tile: {key}")
                     continue
                 counts["dem_tiles"] += 1
+                mask_name = str(record.get("land_mask_file", ""))
+                if terrain.get("land_mask_files", False):
+                    if not mask_name or Path(mask_name).name != mask_name:
+                        errors.append(f"Missing or unsafe land mask filename: {key}")
+                    else:
+                        mask_path = root / "terrain" / mask_name
+                        if not mask_path.is_file() or mask_path.stat().st_size != samples * samples:
+                            errors.append(f"Missing or malformed DEM land mask: {key}")
+                        else:
+                            counts["dem_land_masks"] += 1
         except Exception as exc:
             errors.append(f"Cannot validate DEM manifest: {exc}")
     return errors, counts

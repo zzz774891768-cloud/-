@@ -10,7 +10,7 @@ import urllib.request
 from pathlib import Path
 
 API_URL = "https://www.geoboundaries.org/api/current/gbOpen/YEM/ADM2/"
-USER_AGENT = "RashidiYemenExplorer/8.0.34 (regional open-data importer)"
+USER_AGENT = "RashidiYemenOpenWorld/8.0.53 (regional open-data importer)"
 
 
 def fetch(url: str, timeout: int = 180) -> bytes:
