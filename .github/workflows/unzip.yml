@@ -16,7 +16,7 @@ env:
 jobs:
   build-android:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -33,7 +33,7 @@ jobs:
             rm -rf _unzip_tmp
             mkdir -p _unzip_tmp
 
-            for z in $(printf '\%s\n' "${ZIPS[@]}" | sort); do
+            for z in $(printf '%s\n' "${ZIPS[@]}" | sort); do
               echo "Extracting: $z"
               unzip -oq "$z" -x ".github/workflows/*" -d _unzip_tmp
             done
@@ -72,7 +72,7 @@ jobs:
             echo "No split PBF reassembly needed."
           fi
 
-      - name: Fix export_presets.cfg (non-Gradle + include data/world & data/geo)
+      - name: Fix export_presets.cfg (non-Gradle + include data/world.pck & data/geo)
         run: |
           python3 - << 'EOF'
           import os, re
@@ -85,15 +85,11 @@ jobs:
           text_new = text
 
           m = re.search(r'^include_filter\s*=\s*"([^"]*)"', text_new, re.M)
+          new_filter = 'include_filter="data/world.pck,data/geo/*"'
           if m:
-              filters = [x.strip() for x in m.group(1).split(",") if x.strip()]
-              for needed in ("data/world/*", "data/geo/*"):
-                  if needed not in filters:
-                      filters.append(needed)
-              new_line = f'include_filter="{",".join(filters)}"'
-              text_new = text_new[:m.start()] + new_line + text_new[m.end():]
+              text_new = text_new[:m.start()] + new_filter + text_new[m.end():]
           else:
-              text_new = re.sub(r'^(export_filter\s*=\s*.*)$', r'\1\ninclude_filter="data/world/*,data/geo/*"', text_new, count=1, flags=re.M)
+              text_new = re.sub(r'^(export_filter\s*=\s*.*)$', rf'\1\n{new_filter}', text_new, count=1, flags=re.M)
 
           if re.search(r'^gradle_build/use_gradle_build\s*=\s*false\b', text_new, re.M):
               text_new = re.sub(r'^(gradle_build/min_sdk)\s*=\s*.*$', r'\1=""', text_new, flags=re.M)
@@ -168,7 +164,7 @@ jobs:
       - name: Import project resources headless (fast, before generating data/world)
         run: |
           mkdir -p build
-          rm -rf data/world
+          rm -rf data/world data/world.pck
           timeout 240 /tmp/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64 --headless --path . --import || \
           timeout 240 /tmp/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64 --headless --path . --editor --quit
 
@@ -244,6 +240,95 @@ jobs:
             echo "Found real GDScript error above!"
             exit 1
           fi
+
+      - name: Pack data/world into single data/world.pck (avoids 65,535 APK ZIP limit)
+        run: |
+          set -euo pipefail
+          cp export_presets.cfg /tmp/export_presets.cfg.bak
+          cat <<'EOF' >> export_presets.cfg
+
+          [preset.1]
+
+          name="WorldPack"
+          platform="Android"
+          runnable=false
+          dedicated_server=false
+          custom_features=""
+          export_filter="resources"
+          include_filter="data/world/*"
+          exclude_filter=""
+          export_path="/tmp/world.pck"
+          encryption_include_filters=""
+          encryption_exclude_filters=""
+          encrypt_pck=false
+          encrypt_directory=false
+
+          [preset.1.options]
+          gradle_build/use_gradle_build=false
+          EOF
+
+          /tmp/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64 --headless --path . --export-pack "WorldPack" "/tmp/world.pck"
+          cp /tmp/export_presets.cfg.bak export_presets.cfg
+          ls -lh /tmp/world.pck
+
+          # Move raw 155k+ files out so APK ZIP only contains ONE data/world.pck file
+          rm -rf /tmp/world_raw
+          mv data/world /tmp/world_raw
+          mv /tmp/world.pck data/world.pck
+
+          # Inject autoload that copies & mounts res://data/world.pck on startup
+          mkdir -p scripts/core
+          cat <<'EOF' > scripts/core/world_pack_mount.gd
+          extends Node
+
+          const SRC_PCK := "res://data/world.pck"
+          const DST_PCK := "user://world.pck"
+
+          func _enter_tree() -> void:
+          	if not FileAccess.file_exists(SRC_PCK):
+          		return
+          	var src_len: int = 0
+          	var src_check: FileAccess = FileAccess.open(SRC_PCK, FileAccess.READ)
+          	if src_check != null:
+          		src_len = src_check.get_length()
+          		src_check.close()
+          	var need_copy: bool = true
+          	if FileAccess.file_exists(DST_PCK):
+          		var dst_check: FileAccess = FileAccess.open(DST_PCK, FileAccess.READ)
+          		if dst_check != null and dst_check.get_length() == src_len:
+          			need_copy = false
+          		if dst_check != null:
+          			dst_check.close()
+          	if need_copy:
+          		var src: FileAccess = FileAccess.open(SRC_PCK, FileAccess.READ)
+          		var dst: FileAccess = FileAccess.open(DST_PCK, FileAccess.WRITE)
+          		if src != null and dst != null:
+          			while not src.eof_reached():
+          				var chunk: PackedByteArray = src.get_buffer(4194304)
+          				if chunk.is_empty():
+          					break
+          				dst.store_buffer(chunk)
+          		if src != null:
+          			src.close()
+          		if dst != null:
+          			dst.close()
+          	if FileAccess.file_exists(DST_PCK):
+          		ProjectSettings.load_resource_pack(DST_PCK, false)
+          EOF
+
+          python3 - << 'EOF'
+          p = "project.godot"
+          with open(p, "r", encoding="utf-8") as f:
+              text = f.read()
+          entry = 'WorldPackMount="*res://scripts/core/world_pack_mount.gd"\n'
+          if "WorldPackMount=" not in text:
+              text = text.replace("[autoload]\n\n", "[autoload]\n\n" + entry, 1)
+              if "WorldPackMount=" not in text:
+                  text = text.replace("[autoload]\n", "[autoload]\n" + entry, 1)
+              with open(p, "w", encoding="utf-8") as f:
+                  f.write(text)
+              print("Registered WorldPackMount autoload in project.godot")
+          EOF
 
       - name: Export Android APK
         run: |
