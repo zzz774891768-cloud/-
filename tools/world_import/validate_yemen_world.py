@@ -1,3 +1,4 @@
+```python
 #!/usr/bin/env python3
 """فحص ملفات عالم اليمن المستوردة قبل فتحها في Godot."""
 from __future__ import annotations
@@ -172,3 +173,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+```
