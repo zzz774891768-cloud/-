@@ -44,8 +44,8 @@ def validate(root: Path) -> tuple[list[str], dict[str, int]]:
         manifest = _load(manifest_path)
     except Exception as exc:
         return [f"Cannot read OSM manifest: {exc}"], counts
-    if int(manifest.get("schema_version", 0)) != 1 or abs(float(manifest.get("tile_size_m", 0)) - 1000.0) > 0.01:
-        errors.append("OSM manifest schema/tile size is incompatible (expected schema 1 and 1000 m)")
+    if int(manifest.get("schema_version", 0)) not in (1, 2) or abs(float(manifest.get("tile_size_m", 0)) - 1000.0) > 0.01:
+        errors.append("OSM manifest schema/tile size is incompatible (expected schema 1 or 2 and 1000 m)")
     index_path = root / str(manifest.get("tile_index_file", "tile_index.txt"))
     if not index_path.is_file():
         errors.append("Missing OSM tile index")
