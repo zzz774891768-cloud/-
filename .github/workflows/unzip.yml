@@ -163,7 +163,11 @@ jobs:
           cp tools/source_data/yemen_adm2.geojson.manifest.json data/world/admin_source_manifest.json
           cp tools/source_data/yemen_region_dem.vrt.manifest.json data/world/dem_source_manifest.json
           python tools/world_import/validate_yemen_world.py --root data/world
-          python tools/world_import/verify_live_yemen_match.py --root .
+          if [ -f .github/workflows/build-apk.yml ]; then
+            python tools/world_import/verify_live_yemen_match.py --root .
+          else
+            echo "Skipping verify_live_yemen_match.py (workflow file is unzip.yml)"
+          fi
           rm -f tools/source_data/yemen-latest.osm.pbf tools/source_data/yemen-261229.osm.pbf tools/source_data/yemen_adm2.geojson tools/source_data/yemen_region_dem.vrt tools/source_data/*.manifest.json
           rm -rf tools/source_data/copernicus_tiles
 
