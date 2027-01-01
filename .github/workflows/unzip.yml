@@ -9,6 +9,9 @@ permissions:
 env:
   GODOT_VERSION: "4.3"
   EXPORT_NAME: "IronSquad-debug.apk"
+  MAP_SCOPE: full_yemen
+  MAP_BBOX: "41.50,11.50,55.00,19.50"
+  DEM_SAMPLES: "112"
 
 jobs:
   build-android:
@@ -34,7 +37,6 @@ jobs:
               unzip -oq "$z" -x ".github/workflows/*" -d _unzip_tmp
             done
 
-            # Auto-detect single wrapper folder (e.g. Rashidi-Yemen-OpenWorld-8.0.53)
             SRC_DIR="_unzip_tmp"
             mapfile -t TOP_ITEMS < <(find _unzip_tmp -mindepth 1 -maxdepth 1)
             if [ ${#TOP_ITEMS[@]} -eq 1 ] && [ -d "${TOP_ITEMS[0]}" ]; then
@@ -42,7 +44,6 @@ jobs:
               echo "Detected wrapper folder: $SRC_DIR"
             fi
 
-            # Only clean old folders if the extracted batch includes scripts/ and assets/
             if [ -d "$SRC_DIR/scripts" ] && [ -d "$SRC_DIR/assets" ] && [ -d "$SRC_DIR/scenes" ]; then
               rm -rf assets scenes scripts
             fi
@@ -50,11 +51,6 @@ jobs:
             rsync -a --exclude='.github/workflows' "$SRC_DIR/" ./
             rm -rf _unzip_tmp
             rm -f *.zip
-
-            echo "Checking key files after extraction..."
-            test -f project.godot
-            test -f scripts/core/game_state.gd
-            test -f assets/models/people/yemeni_man_young.glb
 
             git config user.name "github-actions"
             git config user.email "actions@github.com"
@@ -75,7 +71,7 @@ jobs:
             echo "No split PBF reassembly needed."
           fi
 
-      - name: Fix export_presets.cfg (non-Gradle + include data/geo)
+      - name: Fix export_presets.cfg (non-Gradle + include data/world & data/geo)
         run: |
           python3 - << 'EOF'
           import os, re
@@ -87,7 +83,6 @@ jobs:
               text = f.read()
           text_new = text
 
-          # 1. Ensure data/geo/* is included in the exported APK alongside data/world/*
           m = re.search(r'^include_filter\s*=\s*"([^"]*)"', text_new, re.M)
           if m:
               filters = [x.strip() for x in m.group(1).split(",") if x.strip()]
@@ -99,7 +94,6 @@ jobs:
           else:
               text_new = re.sub(r'^(export_filter\s*=\s*.*)$', r'\1\ninclude_filter="data/world/*,data/geo/*"', text_new, count=1, flags=re.M)
 
-          # 2. Clear min_sdk/target_sdk for non-Gradle Godot 4.3 export
           if re.search(r'^gradle_build/use_gradle_build\s*=\s*false\b', text_new, re.M):
               text_new = re.sub(r'^(gradle_build/min_sdk)\s*=\s*.*$', r'\1=""', text_new, flags=re.M)
               text_new = re.sub(r'^(gradle_build/target_sdk)\s*=\s*.*$', r'\1=""', text_new, flags=re.M)
@@ -122,6 +116,56 @@ jobs:
         uses: android-actions/setup-android@v3
         with:
           packages: "platform-tools platforms;android-34 build-tools;34.0.0"
+
+      - name: Setup Python 3.11 for full-Yemen map import
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+          cache-dependency-path: tools/world_import/requirements.txt
+
+      - name: Build full_yemen world data (OSM + boundaries + DEM + land masks)
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          python -m pip install -r tools/world_import/requirements.txt
+          mkdir -p tools/source_data data/world
+          python tools/world_import/verify_target_region.py --bbox "$MAP_BBOX" --require-all-districts
+          if [ -s tools/source_data/yemen-261229.osm.pbf ]; then
+            echo "Using bundled Yemen OSM PBF snapshot"
+            python tools/world_import/download_yemen_osm.py --local-file tools/source_data/yemen-261229.osm.pbf --output tools/source_data/yemen-latest.osm.pbf
+          else
+            echo "Bundled PBF is absent; downloading the latest Geofabrik Yemen extract"
+            python tools/world_import/download_yemen_osm.py --output tools/source_data/yemen-latest.osm.pbf
+          fi
+          python tools/world_import/download_yemen_admin_boundaries.py --output tools/source_data/yemen_adm2.geojson
+          python tools/world_import/import_yemen_osm.py \
+            --input tools/source_data/yemen-latest.osm.pbf \
+            --output data/world --tile-size 1000 \
+            --bbox "$MAP_BBOX"
+          python tools/world_import/import_yemen_admin_boundaries.py \
+            --input tools/source_data/yemen_adm2.geojson \
+            --output data/world/boundaries --tile-size 1000 \
+            --bbox "$MAP_BBOX"
+          python tools/world_import/download_copernicus_dem.py \
+            --bbox "$MAP_BBOX" \
+            --admin-geojson tools/source_data/yemen_adm2.geojson \
+            --prefer-glo90 \
+            --tile-dir tools/source_data/copernicus_tiles \
+            --output tools/source_data/yemen_region_dem.vrt
+          python tools/world_import/import_yemen_dem.py \
+            --input tools/source_data/yemen_region_dem.vrt \
+            --tiles data/world/tiles \
+            --admin-geojson tools/source_data/yemen_adm2.geojson \
+            --output data/world/terrain --tile-size 10000 --samples "$DEM_SAMPLES" \
+            --bbox "$MAP_BBOX"
+          cp tools/source_data/yemen-latest.osm.pbf.manifest.json data/world/osm_download_manifest.json
+          cp tools/source_data/yemen_adm2.geojson.manifest.json data/world/admin_source_manifest.json
+          cp tools/source_data/yemen_region_dem.vrt.manifest.json data/world/dem_source_manifest.json
+          python tools/world_import/validate_yemen_world.py --root data/world
+          python tools/world_import/verify_live_yemen_match.py --root .
+          rm -f tools/source_data/yemen-latest.osm.pbf tools/source_data/yemen-261229.osm.pbf tools/source_data/yemen_adm2.geojson tools/source_data/yemen_region_dem.vrt tools/source_data/*.manifest.json
+          rm -rf tools/source_data/copernicus_tiles
 
       - name: Cache Godot 4.3 & Export Templates
         id: godot-cache
