@@ -304,14 +304,21 @@ jobs:
           [preset.1]
 
           name="WorldPack"
-          platform="Linux/X11"
+          platform="Linux"
           runnable=false
           dedicated_server=false
           custom_features=""
-          export_filter="exclude"
+          export_filter="resources"
           include_filter="data/world/*"
-          exclude_filter="*"
+          exclude_filter=""
           export_path="data/world.pck"
+          encryption_include_filters=""
+          encryption_exclude_filters=""
+          encrypt_pck=false
+          encrypt_directory=false
+          export_files=PackedStringArray()
+
+          [preset.1.options]
           '''
               with open("export_presets.cfg", "w", encoding="utf-8") as f:
                   f.write(ep + pack_preset)
