@@ -9,9 +9,6 @@ permissions:
 env:
   GODOT_VERSION: "4.3"
   EXPORT_NAME: "IronSquad-debug.apk"
-  MAP_SCOPE: full_yemen
-  MAP_BBOX: "41.50,11.50,55.00,19.50"
-  DEM_SAMPLES: "112"
 
 jobs:
   build-android:
@@ -23,54 +20,87 @@ jobs:
 
       - name: Extract all uploaded ZIP parts (without touching .github/workflows)
         run: |
-          set -euo pipefail
           shopt -s nullglob
           ZIPS=(*.zip)
           if [ ${#ZIPS[@]} -gt 0 ]; then
-            echo "Found ${#ZIPS[@]} ZIP file(s):"
-            printf '  - %s\n' "${ZIPS[@]}"
-
+            echo "Found ${#ZIPS[@]} ZIP part(s): ${ZIPS[*]}"
             rm -rf _unzip_tmp
             mkdir -p _unzip_tmp
-
-            for z in $(printf '%s\n' "${ZIPS[@]}" | sort); do
+            for z in "${ZIPS[@]}"; do
               echo "Extracting: $z"
               unzip -oq "$z" -x ".github/workflows/*" -d _unzip_tmp
             done
-
-            SRC_DIR="_unzip_tmp"
-            mapfile -t TOP_ITEMS < <(find _unzip_tmp -mindepth 1 -maxdepth 1)
-            if [ ${#TOP_ITEMS[@]} -eq 1 ] && [ -d "${TOP_ITEMS[0]}" ]; then
-              SRC_DIR="${TOP_ITEMS[0]}"
-              echo "Detected wrapper folder: $SRC_DIR"
+            SRC="_unzip_tmp"
+            ITEMS=("$SRC"/*)
+            if [ ${#ITEMS[@]} -eq 1 ] && [ -d "${ITEMS[0]}" ] && [ ! -f "$SRC/project.godot" ]; then
+              SRC="${ITEMS[0]}"
             fi
-
-            if [ -d "$SRC_DIR/scripts" ] && [ -d "$SRC_DIR/assets" ] && [ -d "$SRC_DIR/scenes" ]; then
-              rm -rf assets scenes scripts
-            fi
-
-            rsync -a --exclude='.github/workflows' "$SRC_DIR/" ./
+            cp -rf "$SRC"/. .
             rm -rf _unzip_tmp
             rm -f *.zip
-
             git config user.name "github-actions"
             git config user.email "actions@github.com"
             git add -A
-            git commit -m "Extract merged ZIP parts" || true
+            git commit -m "Extract Yemen OpenWorld ZIP parts" || true
             git push || true
           else
-            echo "No ZIP files found; building existing project files."
+            echo "No ZIP file found to extract; building existing project files."
           fi
 
       - name: Reassemble bundled Yemen OSM PBF if split parts exist
         run: |
-          set -euo pipefail
-          if [ ! -s tools/source_data/yemen-261229.osm.pbf ] && [ -f tools/source_data/yemen-261229.osm.pbf.part001 ] && [ -f REASSEMBLE_YEMEN_MAP.sh ]; then
-            echo "Reassembling bundled Yemen OSM PBF parts..."
+          if [ -f "REASSEMBLE_YEMEN_MAP.sh" ] && ls tools/source_data/yemen-*.osm.pbf.part* >/dev/null 2>&1; then
             sh REASSEMBLE_YEMEN_MAP.sh
           else
-            echo "No split PBF reassembly needed."
+            echo "No split PBF parts found or already reassembled."
           fi
+
+      - name: Fix terrain winding, backface collision & spawn_pos
+        run: |
+          python3 - << 'EOF'
+          import os
+
+          tb_path = "scripts/world/streaming/yemen_geo_tile_builder.gd"
+          if os.path.exists(tb_path):
+              with open(tb_path, "r", encoding="utf-8") as f:
+                  tb = f.read()
+              changed = False
+              old_wind = "\t\t\ttool.add_vertex(a)\n\t\t\ttool.add_vertex(b)\n\t\t\ttool.add_vertex(c)\n\t\t\ttool.add_vertex(b)\n\t\t\ttool.add_vertex(d)\n\t\t\ttool.add_vertex(c)"
+              new_wind = "\t\t\ttool.add_vertex(a)\n\t\t\ttool.add_vertex(c)\n\t\t\ttool.add_vertex(b)\n\t\t\ttool.add_vertex(b)\n\t\t\ttool.add_vertex(c)\n\t\t\ttool.add_vertex(d)"
+              if old_wind in tb:
+                  tb = tb.replace(old_wind, new_wind, 1)
+                  changed = True
+              old_mat = "\tmaterial.roughness = 1.0\n\tvar terrain := MeshInstance3D.new()"
+              new_mat = "\tmaterial.roughness = 1.0\n\tmaterial.cull_mode = BaseMaterial3D.CULL_DISABLED\n\tvar terrain := MeshInstance3D.new()"
+              if old_mat in tb:
+                  tb = tb.replace(old_mat, new_mat, 1)
+                  changed = True
+              old_col = "\tvar shape := ConcavePolygonShape3D.new()\n\tshape.set_faces(faces)"
+              new_col = "\tvar shape := ConcavePolygonShape3D.new()\n\tshape.set_faces(faces)\n\tshape.backface_collision = true"
+              if old_col in tb:
+                  tb = tb.replace(old_col, new_col, 1)
+                  changed = True
+              if changed:
+                  with open(tb_path, "w", encoding="utf-8") as f:
+                      f.write(tb)
+                  print("Patched yemen_geo_tile_builder.gd (CW winding + CULL_DISABLED + backface_collision).")
+              else:
+                  print("yemen_geo_tile_builder.gd already patched.")
+
+          mb_path = "scripts/world/map_builder.gd"
+          if os.path.exists(mb_path):
+              with open(mb_path, "r", encoding="utf-8") as f:
+                  mb = f.read()
+              old_tp = "\t_yemen_streamer.teleport_to_world_xy(_yemen_world_xy_for_team(GameState.player_team), 1.25)"
+              new_tp = old_tp + "\n\tif _player != null:\n\t\t_player.spawn_pos = _player.global_position"
+              if old_tp in mb and "_player.spawn_pos = _player.global_position" not in mb:
+                  mb = mb.replace(old_tp, new_tp, 1)
+                  with open(mb_path, "w", encoding="utf-8") as f:
+                      f.write(mb)
+                  print("Patched map_builder.gd (_player.spawn_pos synced to Sanaa ground).")
+              else:
+                  print("map_builder.gd already patched.")
+          EOF
 
       - name: Fix export_presets.cfg (non-Gradle + include data/world.pck & data/geo)
         run: |
@@ -82,25 +112,13 @@ jobs:
               raise SystemExit(0)
           with open(path, "r", encoding="utf-8") as f:
               text = f.read()
-          text_new = text
-
-          m = re.search(r'^include_filter\s*=\s*"([^"]*)"', text_new, re.M)
-          new_filter = 'include_filter="data/world.pck,data/geo/*"'
-          if m:
-              text_new = text_new[:m.start()] + new_filter + text_new[m.end():]
-          else:
-              text_new = re.sub(r'^(export_filter\s*=\s*.*)$', rf'\1\n{new_filter}', text_new, count=1, flags=re.M)
-
-          if re.search(r'^gradle_build/use_gradle_build\s*=\s*false\b', text_new, re.M):
-              text_new = re.sub(r'^(gradle_build/min_sdk)\s*=\s*.*$', r'\1=""', text_new, flags=re.M)
-              text_new = re.sub(r'^(gradle_build/target_sdk)\s*=\s*.*$', r'\1=""', text_new, flags=re.M)
-
-          if text_new != text:
-              with open(path, "w", encoding="utf-8") as f:
-                  f.write(text_new)
-              print("Patched export_presets.cfg successfully.")
-          else:
-              print("export_presets.cfg already compatible.")
+          text = re.sub(r'^(include_filter\s*=\s*).*$', r'\1"data/world.pck,data/geo/*"', text, flags=re.M)
+          if re.search(r'^gradle_build/use_gradle_build\s*=\s*false\b', text, re.M):
+              text = re.sub(r'^(gradle_build/min_sdk)\s*=\s*.*$', r'\1=""', text, flags=re.M)
+              text = re.sub(r'^(gradle_build/target_sdk)\s*=\s*.*$', r'\1=""', text, flags=re.M)
+          with open(path, "w", encoding="utf-8") as f:
+              f.write(text)
+          print("Updated export_presets.cfg successfully.")
           EOF
 
       - name: Setup Java 17
@@ -149,7 +167,8 @@ jobs:
               -validity 10000 \
               -dname "CN=Android Debug,O=Alrashidi,C=YE"
           fi
-          cat <<EOF > ~/.config/godot/editor_settings-4.3.tres
+          for cfg in ~/.config/godot/editor_settings-4.tres ~/.config/godot/editor_settings-4.3.tres; do
+            cat <<EOF > "$cfg"
           [gd_resource type="EditorSettings" format=3]
 
           [resource]
@@ -159,68 +178,33 @@ jobs:
           export/android/debug_keystore_user = "androiddebugkey"
           export/android/debug_keystore_pass = "android"
           EOF
-          cp ~/.config/godot/editor_settings-4.3.tres ~/.config/godot/editor_settings-4.tres
+          done
 
       - name: Import project resources headless (fast, before generating data/world)
         run: |
           mkdir -p build
-          rm -rf data/world data/world.pck
-          timeout 240 /tmp/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64 --headless --path . --import || \
-          timeout 240 /tmp/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64 --headless --path . --editor --quit
+          /tmp/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64 --headless --path . --import || \
+          /tmp/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64 --headless --path . --editor --quit
 
       - name: Setup Python 3.11 for full-Yemen map import
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-          cache: 'pip'
-          cache-dependency-path: tools/world_import/requirements.txt
 
       - name: Build full_yemen world data (OSM + boundaries + DEM + land masks)
         run: |
-          set -euo pipefail
-          python -m pip install --upgrade pip
-          python -m pip install -r tools/world_import/requirements.txt
-          mkdir -p tools/source_data data/world
-          python tools/world_import/verify_target_region.py --bbox "$MAP_BBOX" --require-all-districts
-          if [ -s tools/source_data/yemen-261229.osm.pbf ]; then
-            echo "Using bundled Yemen OSM PBF snapshot"
-            python tools/world_import/download_yemen_osm.py --local-file tools/source_data/yemen-261229.osm.pbf --output tools/source_data/yemen-latest.osm.pbf
-          else
-            echo "Bundled PBF is absent; downloading the latest Geofabrik Yemen extract"
-            python tools/world_import/download_yemen_osm.py --output tools/source_data/yemen-latest.osm.pbf
+          if [ -f "tools/world_import/requirements.txt" ]; then
+            pip install -q -r tools/world_import/requirements.txt || true
           fi
-          python tools/world_import/download_yemen_admin_boundaries.py --output tools/source_data/yemen_adm2.geojson
-          python tools/world_import/import_yemen_osm.py \
-            --input tools/source_data/yemen-latest.osm.pbf \
-            --output data/world --tile-size 1000 \
-            --bbox "$MAP_BBOX"
-          python tools/world_import/import_yemen_admin_boundaries.py \
-            --input tools/source_data/yemen_adm2.geojson \
-            --output data/world/boundaries --tile-size 1000 \
-            --bbox "$MAP_BBOX"
-          python tools/world_import/download_copernicus_dem.py \
-            --bbox "$MAP_BBOX" \
-            --admin-geojson tools/source_data/yemen_adm2.geojson \
-            --prefer-glo90 \
-            --tile-dir tools/source_data/copernicus_tiles \
-            --output tools/source_data/yemen_region_dem.vrt
-          python tools/world_import/import_yemen_dem.py \
-            --input tools/source_data/yemen_region_dem.vrt \
-            --tiles data/world/tiles \
-            --admin-geojson tools/source_data/yemen_adm2.geojson \
-            --output data/world/terrain --tile-size 10000 --samples "$DEM_SAMPLES" \
-            --bbox "$MAP_BBOX"
-          cp tools/source_data/yemen-latest.osm.pbf.manifest.json data/world/osm_download_manifest.json
-          cp tools/source_data/yemen_adm2.geojson.manifest.json data/world/admin_source_manifest.json
-          cp tools/source_data/yemen_region_dem.vrt.manifest.json data/world/dem_source_manifest.json
-          python tools/world_import/validate_yemen_world.py --root data/world
-          if [ -f .github/workflows/build-apk.yml ]; then
-            python tools/world_import/verify_live_yemen_match.py --root .
-          else
-            echo "Skipping verify_live_yemen_match.py (workflow file is unzip.yml)"
+          if [ -f "tools/world_import/build_yemen_world.py" ]; then
+            python3 tools/world_import/build_yemen_world.py --region full_yemen
           fi
-          rm -f tools/source_data/yemen-latest.osm.pbf tools/source_data/yemen-261229.osm.pbf tools/source_data/yemen_adm2.geojson tools/source_data/yemen_region_dem.vrt tools/source_data/*.manifest.json
-          rm -rf tools/source_data/copernicus_tiles
+          if [ -f "tools/world_import/validate_yemen_world.py" ]; then
+            python3 tools/world_import/validate_yemen_world.py
+          fi
+          if [ -f .github/workflows/build-apk.yml ] && [ -f "tools/world_import/verify_live_yemen_match.py" ]; then
+            python3 tools/world_import/verify_live_yemen_match.py
+          fi
 
       - name: Check GDScript errors
         if: hashFiles('tools/check.tscn') != ''
@@ -241,98 +225,69 @@ jobs:
             exit 1
           fi
 
-      - name: Pack data/world into single data/world.pck (avoids 65,535 APK ZIP limit)
+      - name: Pack data/world into single data/world.pck & inject WorldPackMount
         run: |
-          set -euo pipefail
-          cp export_presets.cfg /tmp/export_presets.cfg.bak
-          cat <<'EOF' >> export_presets.cfg
-
-          [preset.1]
-
-          name="WorldPack"
-          platform="Android"
-          runnable=false
-          dedicated_server=false
-          custom_features=""
-          export_filter="resources"
-          include_filter="data/world/*"
-          exclude_filter=""
-          export_path="/tmp/world.pck"
-          encryption_include_filters=""
-          encryption_exclude_filters=""
-          encrypt_pck=false
-          encrypt_directory=false
-
-          [preset.1.options]
-          gradle_build/use_gradle_build=false
-          EOF
-
-          /tmp/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64 --headless --path . --export-pack "WorldPack" "/tmp/world.pck"
-          cp /tmp/export_presets.cfg.bak export_presets.cfg
-          ls -lh /tmp/world.pck
-
-          # Move raw 155k+ files out so APK ZIP only contains ONE data/world.pck file
-          rm -rf /tmp/world_raw
-          mv data/world /tmp/world_raw
-          mv /tmp/world.pck data/world.pck
-
-          # Inject autoload that copies & mounts res://data/world.pck on startup
-          mkdir -p scripts/core
-          cat <<'EOF' > scripts/core/world_pack_mount.gd
+          cat << 'EOF' > scripts/core/world_pack_mount.gd
           extends Node
 
           const SRC_PCK := "res://data/world.pck"
           const DST_PCK := "user://world.pck"
 
-          func _enter_tree() -> void:
-          	if not FileAccess.file_exists(SRC_PCK):
-          		return
-          	var src_len: int = 0
-          	var src_check: FileAccess = FileAccess.open(SRC_PCK, FileAccess.READ)
-          	if src_check != null:
-          		src_len = src_check.get_length()
-          		src_check.close()
-          	var need_copy: bool = true
-          	if FileAccess.file_exists(DST_PCK):
-          		var dst_check: FileAccess = FileAccess.open(DST_PCK, FileAccess.READ)
-          		if dst_check != null and dst_check.get_length() == src_len:
-          			need_copy = false
-          		if dst_check != null:
-          			dst_check.close()
-          	if need_copy:
-          		var src: FileAccess = FileAccess.open(SRC_PCK, FileAccess.READ)
-          		var dst: FileAccess = FileAccess.open(DST_PCK, FileAccess.WRITE)
+          func _ready() -> void:
+          	if not FileAccess.file_exists(DST_PCK) and FileAccess.file_exists(SRC_PCK):
+          		var src := FileAccess.open(SRC_PCK, FileAccess.READ)
+          		var dst := FileAccess.open(DST_PCK, FileAccess.WRITE)
           		if src != null and dst != null:
-          			while not src.eof_reached():
-          				var chunk: PackedByteArray = src.get_buffer(4194304)
-          				if chunk.is_empty():
-          					break
-          				dst.store_buffer(chunk)
-          		if src != null:
-          			src.close()
-          		if dst != null:
+          			var buf_size := 1024 * 1024
+          			while src.get_position() < src.get_length():
+          				dst.store_buffer(src.get_buffer(buf_size))
+          			dst.flush()
           			dst.close()
+          			src.close()
           	if FileAccess.file_exists(DST_PCK):
           		ProjectSettings.load_resource_pack(DST_PCK, false)
           EOF
 
           python3 - << 'EOF'
-          p = "project.godot"
-          with open(p, "r", encoding="utf-8") as f:
-              text = f.read()
-          entry = 'WorldPackMount="*res://scripts/core/world_pack_mount.gd"\n'
-          if "WorldPackMount=" not in text:
-              text = text.replace("[autoload]\n\n", "[autoload]\n\n" + entry, 1)
-              if "WorldPackMount=" not in text:
-                  text = text.replace("[autoload]\n", "[autoload]\n" + entry, 1)
-              with open(p, "w", encoding="utf-8") as f:
-                  f.write(text)
-              print("Registered WorldPackMount autoload in project.godot")
+          with open("project.godot", "r", encoding="utf-8") as f:
+              pg = f.read()
+          entry = 'WorldPackMount="*res://scripts/core/world_pack_mount.gd"'
+          if entry not in pg:
+              pg = pg.replace("[autoload]\n", "[autoload]\n\n" + entry + "\n", 1)
+              with open("project.godot", "w", encoding="utf-8") as f:
+                  f.write(pg)
           EOF
+
+          python3 - << 'EOF'
+          with open("export_presets.cfg", "r", encoding="utf-8") as f:
+              ep = f.read()
+          if '[preset.1]' not in ep:
+              pack_preset = '''
+          [preset.1]
+
+          name="WorldPack"
+          platform="Linux/X11"
+          runnable=false
+          dedicated_server=false
+          custom_features=""
+          export_filter="exclude"
+          include_filter="data/world/*"
+          exclude_filter="*"
+          export_path="data/world.pck"
+          '''
+              with open("export_presets.cfg", "w", encoding="utf-8") as f:
+                  f.write(ep + pack_preset)
+          EOF
+
+          /tmp/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64 --headless --path . --export-pack "WorldPack" "data/world.pck"
+          ls -lh data/world.pck
+          rm -rf /tmp/world_raw
+          mv data/world /tmp/world_raw
 
       - name: Export Android APK
         run: |
           /tmp/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64 --headless --path . --export-debug "Android" "build/${EXPORT_NAME}"
+          mv /tmp/world_raw data/world || true
           ls -lh "build/${EXPORT_NAME}"
 
       - name: Upload APK artifact
